@@ -313,26 +313,34 @@ fn the_world_is_drawn_from_everywhere() {
     }
 }
 
-/// One image for each biome, from above its trees.
+/// In several tests, for them to run at the same time.
 #[test]
 #[ignore = "needs a graphics card"]
-fn every_biome_is_drawn() {
+fn warm_biomes_are_drawn() {
     use worldgen::Biome::*;
+    draw_biomes(&[Islands, Desert, Canyon]);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn green_biomes_are_drawn() {
+    use worldgen::Biome::*;
+    draw_biomes(&[Plains, Savanna, Jungle, Swamp]);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn cold_biomes_are_drawn() {
+    use worldgen::Biome::*;
+    draw_biomes(&[SequoiaForest, SnowyForest, Mountains]);
+}
+
+/// One image for each biome, from above its trees.
+fn draw_biomes(biomes: &[worldgen::Biome]) {
     let (device, queue) = open_gpu();
     let generator = Generator::new(42);
     let mut renderer = new_renderer(&device, &queue);
-    for biome in [
-        Islands,
-        Plains,
-        Desert,
-        Canyon,
-        Savanna,
-        Jungle,
-        Swamp,
-        SequoiaForest,
-        SnowyForest,
-        Mountains,
-    ] {
+    for &biome in biomes {
         // A place with the same biome all around.
         let (x, z) = (0..250_000)
             .map(|i| (i % 500 * 32 - 8000, i / 500 * 32 - 8000))
@@ -341,7 +349,7 @@ fn every_biome_is_drawn() {
                     .iter()
                     .all(|(dx, dz)| generator.surface(x + dx, z + dz).biome == biome)
                     // Where snow starts.
-                    && (biome != Mountains || generator.surface(*x, *z).ground > 115)
+                    && (biome != worldgen::Biome::Mountains || generator.surface(*x, *z).ground > 115)
             })
             .unwrap();
         let ground = generator.surface(x, z).ground.max(world::SEA_LEVEL);
