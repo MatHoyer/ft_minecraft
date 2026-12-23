@@ -80,6 +80,7 @@ enum Shape {
     Fence,
     Gate { is_open: bool },
     Ladder,
+    Anvil,
 }
 
 impl Block {
@@ -100,6 +101,7 @@ impl Block {
             Self::FenceGate => Some(Shape::Gate { is_open: false }),
             Self::OpenGate => Some(Shape::Gate { is_open: true }),
             Self::Ladder => Some(Shape::Ladder),
+            Self::Anvil => Some(Shape::Anvil),
             _ => STAIRS
                 .iter()
                 .find(|(_, low, top)| *low == flat || *top == flat)
@@ -123,7 +125,8 @@ impl Block {
         let made_of = SLABS.iter().chain(&STAIRS).find(|(_, low, _)| *low == base);
         match made_of {
             Some((material, ..)) => *material,
-            None => Self::Planks,
+            None if base.is_shaped() && base != Self::Anvil => Self::Planks,
+            None => base,
         }
     }
 
@@ -250,6 +253,15 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             vec![half(is_top), ahead]
         }
         Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
+        Some(Shape::Anvil) => {
+            let parts = [
+                part([2, 0, 2], [14, 4, 14]),
+                part([3, 4, 4], [13, 5, 12]),
+                part([4, 5, 6], [12, 10, 10]),
+                part([0, 10, 3], [16, 16, 13]),
+            ];
+            parts.map(|part| part.facing(facing)).to_vec()
+        }
         Some(Shape::Fence) => {
             let mut parts = vec![part([6, 0, 6], [10, 16, 10])];
             let sides = FACINGS.into_iter().zip(rails(beside));

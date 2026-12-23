@@ -65,6 +65,15 @@ impl Block {
         }
     }
 
+    /// What repairs it on an anvil.
+    pub fn repaired_with(self) -> Option<Self> {
+        use Block::*;
+        const TOOLS: [Block; 4] = [Planks, Cobblestone, IronIngot, Diamond];
+        const ARMOR: [Block; 4] = [Leather, IronIngot, GoldIngot, Diamond];
+        let tool = self.tool().map(|(_, level)| TOOLS[level as usize - 1]);
+        tool.or(self.armor().map(|(material, _)| ARMOR[material]))
+    }
+
     /// What it can get: the main one first.
     pub fn powers(self) -> [Option<Power>; 4] {
         use Power::*;
@@ -104,6 +113,21 @@ impl Block {
         // Those two can't be together.
         if self.powers()[3] == Some(Power::SilkTouch) && levels[2] > 0 {
             levels[3] = 0;
+        }
+        levels
+    }
+
+    /// Those of two things of this kind, together: two of the same level make
+    /// the next one.
+    pub fn merged(self, first: Levels, second: Levels) -> Levels {
+        let mut levels: Levels = std::array::from_fn(|place| {
+            let most = self.powers()[place].map_or(0, Power::most);
+            let (a, b) = (first[place], second[place]);
+            let next = (a == b && a > 0) as u8;
+            (a.max(b) + next).min(most)
+        });
+        if self.powers()[3] == Some(Power::SilkTouch) && levels[2] > 0 && levels[3] > 0 {
+            levels[if first[2] > 0 { 3 } else { 2 }] = 0;
         }
         levels
     }

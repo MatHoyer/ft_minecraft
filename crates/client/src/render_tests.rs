@@ -802,6 +802,24 @@ fn new_screens_are_drawn() {
         &ui,
         "chests",
     );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let [first, second] = protocol::FORGED_SLOTS;
+    slots[first] = Stack {
+        wear: 200,
+        ..Stack::new(Block::IronPickaxe, 1)
+    };
+    slots[second] = Stack::new(Block::IronIngot, 7);
+    slots[protocol::RESULT_SLOT] = Stack::new(Block::IronPickaxe, 1);
+    hud::pockets(&mut ui, &slots, hud::Window::Anvil { levels: 5 }, mouse);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "anvil",
+    );
 }
 
 #[test]
@@ -955,6 +973,11 @@ fn shapes_are_drawn() {
         (4, 21, -5, Block::Ladder),
         (5, 21, -6, Block::WallTorch.facing_to(IVec3::X)),
         (1, 20, -8, Block::Fence),
+        (-1, 20, -4, Block::Anvil),
+        (0, 20, -5, Block::Anvil.facing_to(IVec3::X)),
+        (-2, 20, -3, Block::IronBlock),
+        (-1, 20, -2, Block::GoldBlock),
+        (0, 20, -3, Block::DiamondBlock),
         (2, 20, -8, Block::Fence),
         (3, 20, -8, Block::FenceGate),
         (4, 20, -8, Block::Fence),
@@ -986,7 +1009,7 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::FenceGate,
         Block::Ladder,
-        Block::Torch,
+        Block::Anvil,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     render_with(

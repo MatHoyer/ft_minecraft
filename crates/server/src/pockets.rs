@@ -3,8 +3,8 @@
 
 use glam::IVec3;
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, Click, FURNACE_START, GRID_START,
-    HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, Click, FORGED_SLOTS, FURNACE_START,
+    Forged, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack, forge,
 };
 use world::{Block, Power, Recipe};
 
@@ -26,6 +26,7 @@ pub enum Window {
     Trade(u32),
     /// The table there.
     Enchant(IVec3),
+    Anvil,
 }
 
 pub struct Pockets {
@@ -33,6 +34,9 @@ pub struct Pockets {
     /// of what is in the open furnace or chest.
     slots: Vec<Stack>,
     pub window: Window,
+    /// What they can pay on an anvil, and what they just paid.
+    pub levels: u32,
+    pub paid: u32,
 }
 
 impl Pockets {
@@ -45,6 +49,8 @@ impl Pockets {
         Self {
             slots: inventory,
             window: Window::Inventory,
+            levels: 0,
+            paid: 0,
         }
     }
 
@@ -58,6 +64,8 @@ impl Pockets {
         let mut closed = Self {
             slots: self.shown(),
             window: self.window,
+            levels: 0,
+            paid: 0,
         };
         closed.close();
         closed.slots.drain(INVENTORY_SLOTS..ARMOR_START);
@@ -263,6 +271,7 @@ impl Pockets {
                 let cell = slot - GRID_START;
                 match self.window {
                     Window::Table => true,
+                    Window::Anvil => FORGED_SLOTS.contains(&slot),
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
                     Window::Furnace(_)
                     | Window::Chest(..)
@@ -356,6 +365,12 @@ impl Pockets {
         if result.count == 0 {
             return;
         }
+        if self
+            .forged()
+            .is_some_and(|forged| forged.price > self.levels)
+        {
+            return;
+        }
         if !matches!(click, Click::Shift {}) {
             let carried = &self.slots[CARRIED_SLOT];
             let is_same = carried.block == result.block
@@ -378,7 +393,22 @@ impl Pockets {
         }
     }
 
+    fn forged(&self) -> Option<Forged> {
+        let [first, second] = FORGED_SLOTS.map(|slot| &self.slots[slot]);
+        (self.window == Window::Anvil)
+            .then(|| forge(first, second))
+            .flatten()
+    }
+
     fn use_grid(&mut self) {
+        if let Some(forged) = self.forged() {
+            let [first, second] = FORGED_SLOTS;
+            self.slots[first] = EMPTY;
+            take(&mut self.slots[second], forged.used);
+            self.levels = self.levels.saturating_sub(forged.price);
+            self.paid += forged.price;
+            return self.update_result();
+        }
         for slot in &mut self.slots[GRID_START..RESULT_SLOT] {
             take(slot, 1);
         }
@@ -386,6 +416,11 @@ impl Pockets {
     }
 
     fn update_result(&mut self) {
+        if self.window == Window::Anvil {
+            let forged = self.forged();
+            self.slots[RESULT_SLOT] = forged.map_or(EMPTY, |forged| forged.made);
+            return;
+        }
         let grid = std::array::from_fn(|i| self.slots[GRID_START + i].block);
         self.slots[RESULT_SLOT] =
             Recipe::find(&grid).map_or(EMPTY, |recipe| Stack::new(recipe.makes, recipe.count));
@@ -467,6 +502,31 @@ mod tests {
         let slots = pockets.slots.iter().enumerate();
         let same = slots.filter(|(i, slot)| *i != RESULT_SLOT && slot.block == block);
         same.map(|(_, slot)| slot.count).sum()
+    }
+
+    #[test]
+    fn an_anvil_takes_levels_once() {
+        let worn = Stack {
+            wear: 100,
+            ..Stack::new(Block::IronPickaxe, 1)
+        };
+        let mut pockets = Pockets::new(vec![worn.clone(), Stack::new(Block::IronIngot, 5)]);
+        pockets.window = Window::Anvil;
+        for (from, to) in [(0, FORGED_SLOTS[0]), (1, FORGED_SLOTS[1])] {
+            pockets.click(from, &Click::Left {});
+            pockets.click(to as u8, &Click::Left {});
+        }
+        let result = RESULT_SLOT as u8;
+        pockets.levels = 1;
+        pockets.click(result, &Click::Shift {});
+        assert_eq!((pockets.paid, pockets.block(0)), (0, None), "too poor");
+        pockets.levels = 7;
+        pockets.click(result, &Click::Shift {});
+        pockets.click(result, &Click::Shift {});
+        assert_eq!((pockets.paid, pockets.levels), (2, 5));
+        assert_eq!(pockets.stack(0), &Stack::new(Block::IronPickaxe, 1));
+        assert!(pockets.close().is_empty());
+        assert_eq!(pockets.stack(1).count, 3);
     }
 
     #[test]
@@ -604,6 +664,7 @@ mod tests {
             if random >> 26 == 1 {
                 pockets.window = [
                     Window::Table,
+                    Window::Anvil,
                     Window::Furnace(IVec3::ZERO),
                     Window::Chest(IVec3::ZERO, None),
                     Window::Chest(IVec3::ZERO, Some(IVec3::X)),

@@ -442,6 +442,7 @@ impl Game {
     fn window_of(&self, block: IVec3) -> Option<hud::Window> {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
+            kind if kind.base() == Block::Anvil => Some(hud::Window::Anvil { levels: 0 }),
             kind if kind.base() == Block::Chest => {
                 let (_, other) = world::chest_pair(&self.terrain.world, block);
                 let is_double = other.is_some();
@@ -935,7 +936,16 @@ impl Game {
         }
         if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
-            hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
+            let window = match pockets.window {
+                hud::Window::Anvil { .. } if self.player.creative => {
+                    hud::Window::Anvil { levels: u32::MAX }
+                }
+                hud::Window::Anvil { .. } => hud::Window::Anvil {
+                    levels: self.experience.0,
+                },
+                window => window,
+            };
+            hud::pockets(&mut ui, &self.inventory, window, mouse);
             if pockets.window == hud::Window::Trade {
                 hud::offers(
                     &mut ui,

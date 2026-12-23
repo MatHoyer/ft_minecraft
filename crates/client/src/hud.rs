@@ -1,8 +1,9 @@
 //! What is drawn over the world.
 
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS,
-    INVENTORY_SLOTS, MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FORGED_SLOTS, FURNACE_START, Forged,
+    GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS,
+    Stack, forge,
 };
 
 use world::Block;
@@ -15,6 +16,7 @@ use crate::{
 const SLOT: f32 = 20.0;
 const DARK: [u8; 4] = [0, 0, 0, 130];
 const GREEN: [u8; 4] = [140, 232, 84, 255];
+const RED: [u8; 4] = [216, 96, 88, 255];
 
 pub fn crosshair(ui: &mut Ui) {
     let (x, y) = ((ui.width / 2.0).floor(), (ui.height / 2.0).floor());
@@ -40,6 +42,10 @@ pub enum Window {
     },
     /// With a villager, see `offers`.
     Trade,
+    /// And the levels we have to pay it.
+    Anvil {
+        levels: u32,
+    },
     /// Every block there is, from this row on.
     Creative {
         row: usize,
@@ -76,7 +82,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let top = ((ui.height - window.height()) / 2.0).floor();
     let size = match window {
         Window::Inventory => 2,
-        Window::Table => 3,
+        Window::Table | Window::Anvil { .. } => 3,
         Window::Furnace { .. } | Window::Chest { .. } | Window::Trade | Window::Creative { .. } => {
             0
         }
@@ -107,6 +113,12 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
             CARRIED_SLOT => return None,
             RESULT_SLOT if size == 0 => return None,
             RESULT_SLOT => (6.5, 1.0),
+            GRID_START.. if matches!(window, Window::Anvil { .. }) => {
+                if !FORGED_SLOTS.contains(&slot) {
+                    return None;
+                }
+                (1.0 + (slot - FORGED_SLOTS[0]) as f32, 1.0)
+            }
             GRID_START.. => {
                 let cell = slot - GRID_START;
                 if cell % 3 >= size || cell / 3 >= size {
@@ -197,6 +209,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
     let title = match window {
         Window::Inventory => "Crafting",
         Window::Table => "Crafting table",
+        Window::Anvil { .. } => "Anvil",
         Window::Furnace { .. } => "Furnace",
         Window::Chest { is_double: false } => "Chest",
         Window::Chest { is_double: true } => "Large chest",
@@ -220,6 +233,19 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         let width = (done as f32 / 255.0 * 40.0).floor();
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, 40.0, 5.0, DARK);
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, width, 5.0, WHITE);
+    } else if let Window::Anvil { levels } = window {
+        let y = top + 23.0 + SLOT;
+        ui.text(left + 8.0 + 2.3 * SLOT, y, "+", WHITE);
+        ui.text(left + 8.0 + 5.2 * SLOT, y, "->", WHITE);
+        let forged = match FORGED_SLOTS.map(|slot| slots.get(slot)) {
+            [Some(first), Some(second)] => forge(first, second),
+            _ => None,
+        };
+        if let Some(Forged { price, .. }) = forged {
+            let color = if levels >= price { GREEN } else { RED };
+            let text = format!("Costs {price} levels");
+            ui.text(left + 8.0 + SLOT, y + 0.9 * SLOT, &text, color);
+        }
     } else if matches!(window, Window::Inventory | Window::Table) {
         ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
     }
@@ -330,11 +356,7 @@ pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], level: u32, mouse:
         let arrow = if offer.left > 0 { "->" } else { "x" };
         if offer.levels > 0 {
             // The level it takes.
-            let color = if level >= offer.levels {
-                GREEN
-            } else {
-                [216, 96, 88, 255]
-            };
+            let color = if level >= offer.levels { GREEN } else { RED };
             ui.text(x + 1.9 * SLOT, y + 8.0, &offer.levels.to_string(), color);
         } else {
             ui.text(x + 1.9 * SLOT, y + 8.0, arrow, WHITE);

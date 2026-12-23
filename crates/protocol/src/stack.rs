@@ -47,6 +47,59 @@ impl Stack {
     }
 }
 
+/// What an anvil makes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Forged {
+    pub made: Stack,
+    /// The levels it takes.
+    pub price: u32,
+    /// How many of the second things it takes.
+    pub used: u32,
+}
+
+/// Repairs the first with what it is made of, or puts two of the same together.
+pub fn forge(first: &Stack, second: &Stack) -> Option<Forged> {
+    let most = first.block.durability().filter(|_| first.count > 0)?;
+    if second.count == 0 {
+        return None;
+    }
+    if first.block.repaired_with() == Some(second.block) {
+        let per_unit = most.div_ceil(4);
+        let used = (first.wear.div_ceil(per_unit) as u32).min(second.count);
+        let wear = first.wear.saturating_sub(per_unit * used as u16);
+        let made = Stack {
+            wear,
+            ..first.clone()
+        };
+        return (used > 0).then_some(Forged {
+            made,
+            price: used,
+            used,
+        });
+    }
+    if second.block != first.block {
+        return None;
+    }
+    let left = |stack: &Stack| most.saturating_sub(stack.wear) as u32;
+    let together = left(first) + left(second) + most as u32 * 12 / 100;
+    let made = Stack {
+        wear: most - together.min(most as u32) as u16,
+        levels: first.block.merged(first.levels, second.levels),
+        ..first.clone()
+    };
+    let raised = made.levels.iter().zip(first.levels);
+    let raised: u32 = raised
+        .filter(|(new, old)| *new > old)
+        .map(|(new, _)| *new as u32)
+        .sum();
+    let price = 2 * raised + if made.wear < first.wear { 2 } else { 0 };
+    (price > 0).then_some(Forged {
+        made,
+        price,
+        used: 1,
+    })
+}
+
 /// 8 bits for the count, 12 for the wear, and 3 for each level. Worlds from
 /// before tools could wear out only have the count, and this is the same number.
 impl Wire for Stack {
@@ -74,6 +127,32 @@ impl Wire for Stack {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anvils_repair_and_put_powers_together() {
+        let tool = |wear, levels| Stack {
+            wear,
+            levels,
+            ..Stack::new(Block::IronPickaxe, 1)
+        };
+        let iron = |count| Stack::new(Block::IronIngot, count);
+        // 63 uses for each of 250.
+        let forged = forge(&tool(100, [3, 0, 0, 0]), &iron(5)).unwrap();
+        assert_eq!((forged.used, forged.price), (2, 2));
+        assert_eq!(forged.made, tool(0, [3, 0, 0, 0]));
+        assert_eq!(forge(&tool(200, [0; 4]), &iron(1)).unwrap().made.wear, 137);
+        assert_eq!(forge(&tool(0, [0; 4]), &iron(1)), None);
+        assert_eq!(
+            forge(&tool(9, [0; 4]), &Stack::new(Block::Diamond, 1)),
+            None
+        );
+
+        let forged = forge(&tool(200, [3, 1, 2, 0]), &tool(200, [3, 2, 0, 1])).unwrap();
+        assert_eq!(forged.made, tool(120, [4, 2, 2, 0]), "one of the last two");
+        assert_eq!((forged.used, forged.price), (1, 2 * (4 + 2) + 2));
+        let best = tool(0, [5, 3, 0, 1]);
+        assert_eq!(forge(&best, &best), None, "nothing gets better");
+    }
 
     #[test]
     fn everything_fits_and_old_worlds_can_be_read() {
