@@ -18,6 +18,8 @@ const WOLF_SPEED: f64 = 6.0;
 const HEALTH_OF_TAME_WOLVES: u8 = 20;
 /// Of cats.
 pub const CAT_COATS: u8 = 6;
+/// Of the cats of witches.
+pub const BLACK_COAT: u8 = 1;
 const SECONDS_OF_FEAR: f64 = 5.0;
 /// Sheep eat some grass this often, which gives them wool again.
 const SECONDS_BETWEEN_MEALS: f64 = 50.0;
