@@ -120,6 +120,7 @@ impl Block {
         Some(match self {
             TallGrass | DryGrass | Fern if held == Shears => return None,
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
+            Cobweb if held != Shears => [(String, 1), (Air, 0)],
             _ if self.is_leaves() && held != Shears => {
                 let sapling = match self {
                     OakLeaves => OakSapling,
@@ -212,6 +213,7 @@ mod tests {
         let [wheat, seeds] = Block::WheatStage7.harvest(Block::Air, 5).unwrap();
         assert_eq!((wheat, seeds), ((Block::Wheat, 1), (Block::Seeds, 3)));
         assert!(Block::TallGrass.harvest(Block::Shears, 0).is_none());
+        assert!(Block::Cobweb.harvest(Block::Shears, 0).is_none());
         assert!(Block::Dirt.harvest(Block::Air, 0).is_none());
     }
 }

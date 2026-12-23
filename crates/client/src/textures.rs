@@ -968,6 +968,16 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let [r, g, b] = rough(color, x, y, 0.2);
             [r, g, b, if is_there { 255 } else { 0 }]
         }
+        Cobweb => {
+            let (dx, dy) = (2 * x - 15, 2 * y - 15);
+            let (wide, high) = (dx.abs(), dy.abs());
+            // Threads from the middle, and rings that hang between them.
+            let is_ray = wide == high || wide == 1 || high == 1;
+            let ring = wide.max(high) + wide.min(high) / 2;
+            let is_ring = matches!(ring, 7 | 8 | 13 | 14 | 19 | 20) && random(x, y, 61) > 0.15;
+            let [r, g, b] = rough([226, 228, 230], x, y, 0.08);
+            [r, g, b, (is_ray || is_ring) as u8 * 255]
+        }
         TallGrass => blades(shade(GREEN, 1.05), x, y, 13),
         DryGrass => blades(SAVANNA_GREEN, x, y, 14),
         Fern => blades([82, 128, 74], x, y, 11),

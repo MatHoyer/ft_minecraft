@@ -126,6 +126,7 @@ impl Player {
             glide: self.gliding.then(|| self.camera.look().as_dvec3()),
             boost: self.boost > 0.0,
             lift: self.lift,
+            weaves: false,
         };
         self.boost -= seconds;
         let (was_on_ground, before) = (self.body.on_ground, self.body.position.y);
@@ -157,7 +158,8 @@ impl Player {
         self.camera.position = self.body.position + DVec3::Y * (EYE_HEIGHT - self.climb);
         self.top = self.top.max(self.body.position.y);
         let fallen = self.top - self.body.position.y;
-        let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
+        let body = &self.body;
+        let is_held = body.in_water || body.in_lava || body.on_ladder || body.in_web;
         if self.body.on_ground || is_held || self.flying || self.lift > 0.0 {
             self.top = self.body.position.y;
         }
@@ -208,7 +210,8 @@ impl Player {
     }
 
     fn can_glide(&self) -> bool {
-        let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
+        let body = &self.body;
+        let is_held = body.in_water || body.in_lava || body.on_ladder || body.in_web;
         self.has_wings && !self.body.on_ground && !is_held && !self.flying
     }
 

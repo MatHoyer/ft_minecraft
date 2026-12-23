@@ -24,7 +24,7 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
     VIEW_COLUMNS, World, background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Biome, City, Dungeon, Generator, Stronghold};
+use worldgen::{ARRIVAL, Biome, City, Dungeon, Generator, Mineshaft, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
@@ -140,6 +140,8 @@ pub struct Game {
     spawners: HashMap<IVec3, f64>,
     /// Of the columns that someone came close to.
     dungeons: HashMap<IVec2, Option<Dungeon>>,
+    /// By square, see `Mineshaft::square`.
+    mines: HashMap<IVec2, Option<Mineshaft>>,
     next_id: u32,
     /// For what changes alone.
     random: u32,
@@ -216,6 +218,7 @@ impl Game {
             clouds: Vec::new(),
             spawners: HashMap::new(),
             dungeons: HashMap::new(),
+            mines: HashMap::new(),
             next_id: id_of_boat + boats.len() as u32,
             boats,
             bobbers: Vec::new(),
@@ -940,8 +943,12 @@ impl Game {
         if !self.save.is_touched(position) {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
-                let dungeon = self.dungeon(world::split(position).0.xz());
-                let is_in_dungeon = dungeon.is_some_and(|d| d.chests().contains(&position));
+                let column = world::split(position).0.xz();
+                let dungeon = self.dungeon(column);
+                let is_in_dungeon = dungeon.is_some_and(|d| d.chests().contains(&position))
+                    || self
+                        .mine(column)
+                        .is_some_and(|mine| mine.chests().any(|chest| chest == position));
                 stacks[slot] = treasure(position, is_in_dungeon, self.luck());
             }
             let column = world::split(position).0.xz();
@@ -2705,6 +2712,14 @@ impl Game {
         *self.dungeons.entry(column).or_insert_with(find)
     }
 
+    /// Finds it only once.
+    fn mine(&mut self, column: IVec2) -> Option<&Mineshaft> {
+        let generator = &self.generator;
+        let find = || generator.mineshaft(column);
+        let square = Mineshaft::square(column);
+        self.mines.entry(square).or_insert_with(find).as_ref()
+    }
+
     /// Cages that make monsters while someone is near.
     fn tick_spawners(&mut self, seconds: f64) {
         const NEAR: f64 = 16.0;
@@ -2729,6 +2744,9 @@ impl Game {
                         _ => MonsterKind::Spider,
                     };
                     near.insert(dungeon.spawner(), kind);
+                }
+                if let Some(mine) = self.mine(column + side) {
+                    near.extend(mine.spawners().map(|place| (place, MonsterKind::Spider)));
                 }
             }
         }
@@ -3078,7 +3096,7 @@ impl Game {
     }
 }
 
-/// What can be in the chests of a fortress, a stronghold or a house. `luck` is any number.
+/// What can be in the chests of a fortress, a stronghold, a mine or a house. `luck` is any number.
 fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
     use Block::*;
     let fortress = [
@@ -4564,6 +4582,47 @@ mod tests {
         game.monsters.clear();
         game.tick_spawners(13.0);
         assert!(game.monsters.is_empty(), "it was broken");
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn mines_have_spiders_and_chests() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_mine_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let square = columns_around(2)
+            .into_iter()
+            .find(|square| game.mine(*square * 20).is_some())
+            .unwrap();
+        let mine = game.mine(square * 20).unwrap().clone();
+        let spawner = mine.spawners().next().unwrap();
+        for side in columns_around(1) {
+            let column = world::split(spawner).0.xz() + side;
+            game.world
+                .columns
+                .insert(column, game.generator.column(column));
+        }
+        let (outbox, _messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: spawner.as_dvec3() + DVec3::new(0.5, 1.0, 0.5),
+            health: MAX_HEALTH,
+            inventory: Vec::new(),
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+            creative: false,
+            effects: Effects::default(),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        for _ in 0..5 {
+            game.tick_spawners(13.0);
+        }
+        let is_spider = |monster: &Monster| monster.kind == MonsterKind::Spider;
+        assert!(!game.monsters.is_empty() && game.monsters.iter().all(is_spider));
+        let chest = mine.chests().next().unwrap();
+        game.fill_chest(chest);
+        assert!(game.chests[&chest].iter().any(|stack| stack.count > 0));
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

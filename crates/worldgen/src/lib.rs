@@ -3,6 +3,7 @@ mod city;
 mod dungeon;
 mod end;
 mod features;
+mod mineshaft;
 mod nether;
 mod noise;
 mod stronghold;
@@ -17,6 +18,7 @@ pub use dungeon::Dungeon;
 pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
+pub use mineshaft::Mineshaft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
 pub use stronghold::Stronghold;
@@ -120,6 +122,9 @@ impl Generator {
         for column in around() {
             features::add_trees(self, &mut draft, column);
         }
+        if let Some(mine) = self.mineshaft(position) {
+            mine.draw(self.seed, &mut draft);
+        }
         if let Some(dungeon) = self.dungeon(position) {
             dungeon.draw(self.seed, &mut draft);
         }
@@ -158,6 +163,12 @@ impl Generator {
     pub fn dungeon(&self, column: IVec2) -> Option<Dungeon> {
         let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
         is_here.then(|| Dungeon::find(self, column)).flatten()
+    }
+
+    /// The mine that can cross a column. Too slow to be asked for all the time.
+    pub fn mineshaft(&self, column: IVec2) -> Option<Mineshaft> {
+        let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
+        is_here.then(|| Mineshaft::near(self, column)).flatten()
     }
 
     /// The monster spawners of the fortress around a column.

@@ -130,7 +130,7 @@ pub fn chunk_mesh(
                 if block == Block::Air || block.is_model() {
                     continue;
                 }
-                if block.is_plant() {
+                if block.is_plant() || block == Block::Cobweb {
                     let lamp = lamps.at(origin + local);
                     add_plant(&mut mesh.solid, local, block, light_at(local), lamp);
                     mesh.cubes += 1;

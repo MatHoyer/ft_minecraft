@@ -640,11 +640,12 @@ pub enum Block {
     GreenCarpet,
     RedCarpet,
     BlackCarpet,
+    Cobweb,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 636] = {
+    pub const ALL: [Self; 637] = {
         use Block::*;
         [
             Air,
@@ -1283,6 +1284,7 @@ impl Block {
             GreenCarpet,
             RedCarpet,
             BlackCarpet,
+            Cobweb,
         ]
     };
 
@@ -1345,7 +1347,7 @@ impl Block {
             && self.wall().is_none()
             && !self.is_liquid()
             && !self.is_portal()
-            && self != Self::EndPortal
+            && !matches!(self, Self::EndPortal | Self::Cobweb)
     }
 
     /// Completely hides what is behind.
@@ -1360,7 +1362,7 @@ impl Block {
     /// Can be replaced when placing another block there.
     pub fn is_replaceable(self) -> bool {
         !self.is_solid()
-            && !matches!(self, Self::Torch | Self::SugarCane)
+            && !matches!(self, Self::Torch | Self::SugarCane | Self::Cobweb)
             && self.base() != Self::RedstoneTorch
             && !self.is_sapling()
             && !self.is_crop()
@@ -1392,7 +1394,7 @@ impl Block {
             Purpur | PurpurPillar => 1.5,
             EndRod => 0.0,
             ShulkerBox => 2.0,
-            Sign => 1.0,
+            Sign | Cobweb => 1.0,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
@@ -1450,11 +1452,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::BlackCarpet),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Cobweb), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

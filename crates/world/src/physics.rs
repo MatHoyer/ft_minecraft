@@ -23,6 +23,9 @@ const DRAG_SPEED: f64 = 1.2;
 const DRAFT: f64 = 0.12;
 /// Water slows walking down.
 const WATER_SLOWDOWN: f64 = 0.7;
+/// Of webs.
+const WEB_SLOWDOWN: f64 = 0.2;
+const WEB_SPEED: f64 = 1.0;
 /// Bigger moves are cut into pieces, or they would jump over walls.
 const MAX_STEP: f64 = 0.4;
 const CLIMB_SPEED: f64 = 2.8;
@@ -43,6 +46,7 @@ pub struct Body {
     pub in_water: bool,
     pub in_lava: bool,
     pub on_ladder: bool,
+    pub in_web: bool,
     /// Walked into a wall during the last move.
     pub blocked: bool,
 }
@@ -62,6 +66,8 @@ pub struct Motion {
     pub lift: f64,
     /// Pushed by a rocket. Only when gliding.
     pub boost: bool,
+    /// Not held by webs.
+    pub weaves: bool,
 }
 
 impl Body {
@@ -75,6 +81,7 @@ impl Body {
             in_water: false,
             in_lava: false,
             on_ladder: false,
+            in_web: false,
             blocked: false,
         }
     }
@@ -89,6 +96,7 @@ impl Body {
         self.in_lava = block.is_lava();
         let feet = (self.position + DVec3::Y * 0.1).floor().as_ivec3();
         self.on_ladder = world.block(feet).base() == Block::Ladder;
+        self.in_web = [block, world.block(feet)].contains(&Block::Cobweb);
         middle
     }
 
@@ -107,6 +115,12 @@ impl Body {
             if world.block(ground) == Block::SoulSand {
                 motion.walk *= SAND_SLOWDOWN;
             }
+        }
+
+        let in_web = self.in_web && !motion.fly && !motion.weaves;
+        if in_web {
+            motion.walk *= WEB_SLOWDOWN;
+            motion.glide = None;
         }
 
         // Quickly reach the wanted speed, but let knockback be felt.
@@ -155,6 +169,10 @@ impl Body {
 
         if let Some(look) = motion.glide {
             self.velocity = glide(before_all, look, motion.boost, seconds);
+            travel_y = None;
+        }
+        if in_web {
+            self.velocity.y = self.velocity.y.clamp(-WEB_SPEED, WEB_SPEED);
             travel_y = None;
         }
         let mut travel = self.velocity * seconds;
@@ -668,6 +686,25 @@ mod tests {
         let mut body = Body::new(DVec3::new(8.5, 14.0, 15.5), 0.3, 1.8);
         simulate(&mut body, &world, walk(0.0), 2.0);
         assert!((body.position.y - 11.5).abs() < 0.01, "{}", body.position);
+    }
+
+    #[test]
+    fn webs_hold_all_but_spiders() {
+        let mut world = flat_world();
+        for y in 1..9 {
+            world.set_block(IVec3::new(4, y, 4), Block::Cobweb);
+        }
+        let fall = |weaves: bool| {
+            let mut body = Body::new(DVec3::new(4.5, 7.0, 4.5), 0.3, 1.8);
+            let motion = Motion {
+                weaves,
+                ..Default::default()
+            };
+            (0..60).for_each(|_| body.step(&world, motion, 1.0 / 60.0));
+            7.0 - body.position.y
+        };
+        assert!((0.5..1.2).contains(&fall(false)), "{}", fall(false));
+        assert!(fall(true) > 4.0, "{}", fall(true));
     }
 
     #[test]

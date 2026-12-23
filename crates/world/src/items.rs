@@ -103,6 +103,7 @@ impl Block {
             | JackOLantern => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
+            Cobweb => Some(Tool::Sword),
             _ => None,
         }
     }
@@ -193,7 +194,6 @@ impl Block {
         }
     }
 
-    /// "WoodPickaxe" becomes "Wood pickaxe".
     /// What those who never run out can choose from: neither what only the world
     /// makes, nor what nobody could break.
     pub fn is_offered(self) -> bool {
@@ -210,6 +210,7 @@ impl Block {
             && self != Self::EndGateway
     }
 
+    /// "WoodPickaxe" becomes "Wood pickaxe".
     pub fn name(self) -> String {
         if self.base() == Self::Bed {
             return "Red bed".into();

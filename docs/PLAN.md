@@ -96,6 +96,7 @@ Part 6, a richer world:
 42. [x] Golden apples, milk, eggs and cakes
 43. [x] Dungeons
 44. [x] Carpets
+45. [x] Abandoned mines, and cobwebs
 
 ## Rules
 
