@@ -161,6 +161,17 @@ impl Body {
         })
     }
 
+    /// How far a line goes before it enters this body. `direction` has length 1.
+    pub fn enter(&self, start: DVec3, direction: DVec3) -> Option<f64> {
+        let per_block = direction.recip();
+        let side = DVec3::new(self.half_width, 0.0, self.half_width);
+        let near = (self.position - side - start) * per_block;
+        let far = (self.position + side + DVec3::Y * self.height - start) * per_block;
+        let enter = near.min(far).max_element().max(0.0);
+        let leave = near.max(far).min_element();
+        (enter <= leave).then_some(enter)
+    }
+
     pub fn touches(&self, position: DVec3, block: IVec3) -> bool {
         let (min, max) = self.corners(position);
         block.cmpge(min).all() && block.cmple(max).all()
@@ -193,6 +204,17 @@ impl World {
 
     /// The first breakable block along a line. `direction` has length 1.
     pub fn raycast(&self, start: DVec3, direction: DVec3, max_distance: f64) -> Option<Hit> {
+        self.trace(start, direction, max_distance, Block::is_breakable)
+    }
+
+    /// The first block along a line that stops it.
+    pub fn trace(
+        &self,
+        start: DVec3,
+        direction: DVec3,
+        max_distance: f64,
+        stops: impl Fn(Block) -> bool,
+    ) -> Option<Hit> {
         let mut block = start.floor().as_ivec3();
         let step = direction.signum().as_ivec3();
         let per_block = direction.recip().abs();
@@ -209,7 +231,7 @@ impl World {
         let mut before = block;
         let mut distance = 0.0;
         while distance <= max_distance {
-            if self.block(block).is_breakable() && block.y >= 0 {
+            if stops(self.block(block)) && block.y >= 0 {
                 return Some(Hit {
                     block,
                     before,

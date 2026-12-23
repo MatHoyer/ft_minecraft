@@ -136,11 +136,20 @@ pub enum Block {
     CarrotStage1,
     CarrotStage2,
     CarrotStage3,
+    Bow,
+    Arrow,
+    String,
+    Flint,
+    Bone,
+    BoneMeal,
+    Gunpowder,
+    EnderPearl,
+    Gravel,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 132] = {
+    pub const ALL: [Self; 141] = {
         use Block::*;
         [
             Air,
@@ -275,6 +284,15 @@ impl Block {
             CarrotStage1,
             CarrotStage2,
             CarrotStage3,
+            Bow,
+            Arrow,
+            String,
+            Flint,
+            Bone,
+            BoneMeal,
+            Gunpowder,
+            EnderPearl,
+            Gravel,
         ]
     };
 
@@ -333,7 +351,7 @@ impl Block {
 
     /// Found in new worlds, not only made by players.
     pub fn is_natural(self) -> bool {
-        self.is_breakable() && (self as u8) < Self::Planks as u8
+        self.is_breakable() && (self as u8) < Self::Planks as u8 || self == Self::Gravel
     }
 
     /// See `seconds_to_break`.
@@ -349,7 +367,9 @@ impl Block {
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
             Sandstone | Wool => 0.8,
-            Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => 0.6,
+            Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland | Gravel => {
+                0.6
+            }
             Cactus => 0.4,
             Glass => 0.3,
             Snow => 0.2,
@@ -374,11 +394,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::CarrotStage3),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Gravel), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

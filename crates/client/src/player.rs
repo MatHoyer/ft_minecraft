@@ -10,12 +10,15 @@ use crate::camera::{Camera, FOV_DEGREES};
 /// Blocks per second.
 const WALK_SPEED: f64 = 4.3;
 const SPRINT_SPEED: f64 = 6.2;
+const DRAWN_SPEED: f64 = 1.4;
 const FLY_SPEED: f64 = 20.0;
 const FAST_FLY_SPEED: f64 = 40.0;
 /// How far the head moves while walking, in blocks.
 const BOB: f64 = 0.05;
 /// We see wider while sprinting: it feels faster.
 const SPRINT_FOV: f32 = 8.0;
+/// And closer while aiming.
+const DRAWN_FOV: f32 = -14.0;
 
 /// The person playing on this computer.
 pub struct Player {
@@ -26,6 +29,8 @@ pub struct Player {
     pub sprinting: bool,
     /// Not when hungry.
     pub can_sprint: bool,
+    /// How far our bow is drawn, from 0 to 1. We walk slowly then.
+    pub drawn: f64,
     /// From 0, standing still, to 1.
     bob: f64,
 }
@@ -38,6 +43,7 @@ impl Player {
             flying: false,
             sprinting: false,
             can_sprint: true,
+            drawn: 0.0,
             bob: 0.0,
         }
     }
@@ -50,6 +56,7 @@ impl Player {
         let speed = match (self.flying, sprints) {
             (true, false) => FLY_SPEED,
             (true, true) => FAST_FLY_SPEED,
+            _ if self.drawn > 0.0 => DRAWN_SPEED,
             (false, false) => WALK_SPEED,
             (false, true) => SPRINT_SPEED,
         };
@@ -70,8 +77,9 @@ impl Player {
             fly: self.flying,
         };
         self.body.step(world, motion, seconds);
-        let is_fast = sprints && direction != DVec3::ZERO;
-        let fov = FOV_DEGREES + if is_fast { SPRINT_FOV } else { 0.0 };
+        let is_fast = sprints && direction != DVec3::ZERO && self.drawn == 0.0;
+        let fov =
+            FOV_DEGREES + if is_fast { SPRINT_FOV } else { 0.0 } + DRAWN_FOV * self.drawn as f32;
         self.camera.fov_degrees +=
             (fov - self.camera.fov_degrees) * (1.0 - (-10.0 * seconds).exp()) as f32;
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;

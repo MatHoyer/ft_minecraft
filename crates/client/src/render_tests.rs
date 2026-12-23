@@ -386,11 +386,21 @@ fn creatures_and_broken_blocks_are_drawn() {
         animal(Species::Cow {}, true),
         animal(Species::Pig {}, false),
         animal(Species::Chicken {}, false),
+        EntityKind::Skeleton {},
+        EntityKind::Spider {},
+        EntityKind::Enderman { angry: true },
+        EntityKind::Arrow {},
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
         kind: kind.clone(),
-        position: spawn + DVec3::new(i as f64 * 1.15 - 3.6, 0.0, -4.0 + moved),
+        // The last ones behind the others.
+        position: spawn
+            + DVec3::new(
+                (i % 8) as f64 * 1.15 - 3.6 + (i / 8) as f64 * 1.8,
+                (i / 8) as f64 * 0.01 + (i / 11) as f64,
+                -4.0 - (i / 8) as f64 * 2.5 + moved,
+            ),
         yaw: 2.7,
         pitch: 0.0,
         swings: 0,

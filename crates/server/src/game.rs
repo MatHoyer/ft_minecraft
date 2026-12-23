@@ -18,6 +18,7 @@ use crate::{
     player::Player,
     pockets::{EMPTY, Window},
     save::{Save, SavedPlayer},
+    shots::{End, FULL_SPEED, Shot, aim},
 };
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
@@ -53,6 +54,7 @@ pub struct Game {
     players: Vec<Player>,
     items: Vec<Item>,
     monsters: Vec<Monster>,
+    shots: Vec<Shot>,
     animals: Vec<Animal>,
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
@@ -82,6 +84,7 @@ impl Game {
             players: Vec::new(),
             items: Vec::new(),
             monsters: Vec::new(),
+            shots: Vec::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
             next_id: FIRST_ENTITY_ID + animals.len() as u32,
@@ -257,21 +260,9 @@ impl Game {
                     self.make_noise(Noise::Break {}, position);
                 }
             }
-            ToServer::Till { block } => {
-                let is_free = !self.world.block(block + IVec3::Y).is_opaque();
-                if player.in_hand().is_hoe()
-                    && player.can_reach(block)
-                    && self.world.block(block).can_be_tilled()
-                    && is_free
-                {
-                    // The grass on it goes away.
-                    if self.world.block(block + IVec3::Y).is_plant() {
-                        self.break_block(block + IVec3::Y, Block::Air);
-                    }
-                    self.set_block(block, Block::Farmland);
-                    self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
-                }
-            }
+            ToServer::UseOn { block } if player.can_reach(block) => self.use_on(index, block),
+            ToServer::UseOn { .. } => {}
+            ToServer::Shoot { power } => self.shoot_from_hand(index, power),
             ToServer::Eat { slot } => {
                 if let Some(block) = player.pockets.block(slot)
                     && let Some(food) = block.food()
@@ -292,6 +283,53 @@ impl Game {
                     self.make_noise(Noise::Attack {}, position);
                     self.attack(index, target);
                 }
+            }
+        }
+    }
+
+    fn use_on(&mut self, index: usize, position: IVec3) {
+        let held = self.players[index].in_hand();
+        let block = self.world.block(position);
+        let above = self.world.block(position + IVec3::Y);
+        if held.is_hoe() && block.can_be_tilled() && !above.is_opaque() {
+            // The grass on it goes away.
+            if above.is_plant() {
+                self.break_block(position + IVec3::Y, Block::Air);
+            }
+            self.set_block(position, Block::Farmland);
+        } else if held == Block::BoneMeal && (block.grown().is_some() || block.is_grass()) {
+            self.fertilize(position);
+            self.players[index].take_from_hand();
+        } else {
+            return;
+        }
+        self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
+    }
+
+    /// Crops grow a few times, and plants come out of grass.
+    fn fertilize(&mut self, position: IVec3) {
+        let luck = self.luck();
+        if let Some(mut crop) = self.world.block(position).grown() {
+            for _ in 0..1 + luck % 4 {
+                crop = crop.grown().unwrap_or(crop);
+            }
+            self.set_block(position, crop);
+            return;
+        }
+        for _ in 0..24 {
+            let luck = self.luck();
+            let pick = |shift: u32| (luck >> shift) as i32 % 7 - 3;
+            let ground = position + IVec3::new(pick(0), pick(4) / 2, pick(8));
+            let grass = self.world.block(ground);
+            if grass.is_grass() && self.world.block(ground + IVec3::Y) == Block::Air {
+                let plant = match (luck >> 12) % 20 {
+                    0 => Block::RedFlower,
+                    1 => Block::YellowFlower,
+                    2 => Block::BlueFlower,
+                    _ if grass == Block::SavannaGrass => Block::DryGrass,
+                    _ => Block::TallGrass,
+                };
+                self.set_block(ground + IVec3::Y, plant);
             }
         }
     }
@@ -590,34 +628,34 @@ impl Game {
     }
 
     fn attack(&mut self, attacker: usize, target: u32) {
-        let from = self.players[attacker].body.position;
-        let damage = self.players[attacker].in_hand().damage();
-        if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
-            if from.distance(monster.body.position) < REACH + 1.5 {
-                monster.hurt(damage, from);
-                let position = monster.body.position;
-                self.make_noise(Noise::Hurt {}, position);
-            }
-            return;
+        let player = &self.players[attacker];
+        let (from, damage) = (player.body.position, player.in_hand().damage());
+        let players = self.players.iter().map(|p| (p.id, p.body.position));
+        let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
+        let animals = self.animals.iter().map(|a| (a.id, a.body.position));
+        let mut all = players.chain(monsters).chain(animals);
+        let is_close = all.any(|(id, place)| id == target && from.distance(place) < REACH + 1.5);
+        if is_close && target != player.id {
+            self.strike(target, damage, from);
         }
-        if let Some(index) = self.animals.iter().position(|a| a.id == target) {
+    }
+
+    /// Hurts anyone, whatever it is.
+    fn strike(&mut self, target: u32, damage: u8, from: DVec3) {
+        if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
+            monster.hurt(damage, from);
+            let position = monster.body.position;
+            self.make_noise(Noise::Hurt {}, position);
+        } else if let Some(index) = self.animals.iter().position(|a| a.id == target) {
             let animal = &mut self.animals[index];
             let position = animal.body.position;
-            if from.distance(position) < REACH + 1.5 {
-                animal.hurt(damage, from);
-                if animal.health == 0 {
-                    let animal = self.animals.swap_remove(index);
-                    self.drop_loot(&animal);
-                }
-                self.make_noise(Noise::Hurt {}, position);
+            animal.hurt(damage, from);
+            if animal.health == 0 {
+                let animal = self.animals.swap_remove(index);
+                self.drop_loot(&animal);
             }
-            return;
-        }
-        let Some(victim) = self.players.iter().position(|p| p.id == target) else {
-            return;
-        };
-        let distance = from.distance(self.players[victim].body.position);
-        if victim != attacker && distance < REACH + 1.5 {
+            self.make_noise(Noise::Hurt {}, position);
+        } else if let Some(victim) = self.players.iter().position(|p| p.id == target) {
             self.hurt_player(victim, damage, from);
         }
     }
@@ -814,37 +852,214 @@ impl Game {
     fn move_monsters(&mut self, seconds: f64) {
         let targets: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
         let is_night = world::is_night(self.time);
+        self.mind_stares();
         let mut deeds = Vec::new();
         self.monsters.retain_mut(|monster| {
-            let deed = monster.tick(&self.world, &targets, seconds);
-            if !is_night
-                && self
-                    .world
-                    .sees_sky(monster.body.position.floor().as_ivec3())
-            {
-                monster.burn(seconds);
-            }
+            let place = monster.body.position.floor().as_ivec3();
+            let is_sunny = !is_night && self.world.sees_sky(place);
+            let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
             let leaves = matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
-            deeds.push((deed, monster.body.position));
+            if deed != Deed::Nothing {
+                deeds.push((deed, monster.id, monster.kind, monster.body.position));
+            }
             !leaves
         });
-        for (deed, position) in deeds {
+        for (deed, id, kind, position) in deeds {
             match deed {
                 Deed::Nothing | Deed::Leave => {}
                 Deed::Die => {
                     let luck = self.luck();
-                    self.drop(Block::RottenFlesh, luck % 3, position);
-                    // Rare, and the only way to get the first one.
-                    self.drop(Block::Carrot, luck.is_multiple_of(40) as u32, position);
+                    for (block, count) in kind.loot(luck) {
+                        self.drop(block, count, position);
+                    }
                 }
-                Deed::Groan => self.make_noise(Noise::Groan {}, position),
-                Deed::Hiss => self.make_noise(Noise::Hiss {}, position),
+                Deed::Call => self.make_noise(kind.voice(), position),
                 Deed::Hit { player, damage } => {
                     self.make_noise(Noise::Attack {}, position);
                     self.hurt_player(player, damage, position);
                 }
+                Deed::Shoot(player) => {
+                    const SPEED: f64 = 32.0;
+                    let from = position + DVec3::Y * 1.4;
+                    let luck = self.luck();
+                    // They miss sometimes.
+                    let miss = |shift: u32| ((luck >> shift) % 100) as f64 / 100.0 - 0.5;
+                    let target = targets[player] + DVec3::new(miss(0), 1.2 + miss(7), miss(14));
+                    self.shoot(Block::Arrow, from, aim(from, target, SPEED), id);
+                }
                 Deed::Explode => self.explode(position),
+                Deed::Teleport => self.warp(id),
             }
+        }
+    }
+
+    /// Endermen hate being looked at.
+    fn mind_stares(&mut self) {
+        const FURTHEST: f64 = 40.0;
+        let mut offended = Vec::new();
+        for monster in &mut self.monsters {
+            if monster.kind != MonsterKind::Enderman || monster.is_angry {
+                continue;
+            }
+            let is_stared_at = self.players.iter().any(|player| {
+                let line = monster.eyes() - player.eyes();
+                let (direction, length) = (line.normalize_or_zero(), line.length());
+                length < FURTHEST
+                    && player.look().dot(direction) > 1.0 - 0.025 / length.max(0.1)
+                    && self
+                        .world
+                        .trace(player.eyes(), direction, length, Block::is_opaque)
+                        .is_none()
+            });
+            if is_stared_at {
+                monster.is_angry = true;
+                offended.push(monster.body.position);
+            }
+        }
+        for position in offended {
+            self.make_noise(Noise::Warp {}, position);
+        }
+    }
+
+    /// Puts an enderman somewhere else, close by.
+    fn warp(&mut self, id: u32) {
+        const FURTHEST: f64 = 12.0;
+        for _ in 0..8 {
+            let luck = self.luck();
+            let part = |shift: u32| ((luck >> shift) % 256) as f64 / 128.0 - 1.0;
+            let Some(monster) = self.monsters.iter().find(|m| m.id == id) else {
+                return;
+            };
+            let place = monster.body.position + DVec3::new(part(0), 0.0, part(8)) * FURTHEST;
+            let Some(place) = self.floor_near(place).filter(|place| self.is_high(*place)) else {
+                continue;
+            };
+            self.make_noise(Noise::Warp {}, place);
+            if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == id) {
+                monster.body.position = place;
+            }
+            return;
+        }
+    }
+
+    /// Enough room for an enderman.
+    fn is_high(&self, feet: DVec3) -> bool {
+        !self.world.is_solid(feet.floor().as_ivec3() + IVec3::Y * 2)
+    }
+
+    fn shoot(&mut self, item: Block, from: DVec3, velocity: DVec3, owner: u32) {
+        const MAX_SHOTS: usize = 200;
+        if self.shots.len() >= MAX_SHOTS {
+            self.shots.remove(0);
+        }
+        let id = self.new_id();
+        self.shots.push(Shot::new(id, item, from, velocity, owner));
+        self.make_noise(Noise::Shoot {}, from);
+    }
+
+    /// With what the player holds. `power` goes from 0 to 1.
+    fn shoot_from_hand(&mut self, index: usize, power: f32) {
+        const PEARL_SPEED: f64 = 30.0;
+        let player = &mut self.players[index];
+        let (id, eyes, look) = (player.id, player.eyes(), player.look());
+        match player.in_hand() {
+            Block::Bow => {
+                let Some(slot) = player.pockets.find(Block::Arrow) else {
+                    return;
+                };
+                player.pockets.take_one(slot);
+                player.send_inventory();
+                let speed = power.clamp(0.1, 1.0) as f64 * FULL_SPEED;
+                self.shoot(Block::Arrow, eyes, look * speed, id);
+                if let Some(shot) = self.shots.last_mut() {
+                    shot.is_free = true;
+                }
+            }
+            Block::EnderPearl => {
+                player.take_from_hand();
+                self.shoot(Block::EnderPearl, eyes, look * PEARL_SPEED, id);
+            }
+            _ => {}
+        }
+    }
+
+    fn move_shots(&mut self, seconds: f64) {
+        if self.shots.is_empty() {
+            return;
+        }
+        let players = self.players.iter().map(|p| (p.id, p.body));
+        let monsters = self.monsters.iter().map(|m| (m.id, m.body));
+        let animals = self.animals.iter().map(|a| (a.id, a.body));
+        let bodies: Vec<_> = players.chain(monsters).chain(animals).collect();
+        let mut kept = Vec::new();
+        for mut shot in std::mem::take(&mut self.shots) {
+            let end = shot.tick(&self.world, &bodies, seconds);
+            let is_pearl = shot.item == Block::EnderPearl;
+            match end {
+                End::Gone => {}
+                End::Hit(_) | End::Wall if is_pearl => self.land_pearl(&shot),
+                End::Hit(id) => {
+                    let monster = self.monsters.iter().find(|m| m.id == id);
+                    if monster.is_some_and(|m| m.kind == MonsterKind::Enderman) {
+                        // Too quick for arrows.
+                        self.warp(id);
+                        kept.push(shot);
+                        continue;
+                    }
+                    let from = shot.position - shot.velocity;
+                    self.strike(id, shot.damage(), from);
+                }
+                End::Wall => {
+                    self.make_noise(Noise::Thud {}, shot.position);
+                    kept.push(shot);
+                }
+                End::None if shot.is_stuck() && shot.is_free => {
+                    if !self.take_back(&shot) {
+                        kept.push(shot);
+                    }
+                }
+                End::None => kept.push(shot),
+            }
+        }
+        self.shots = kept;
+    }
+
+    /// Someone close takes the arrow out of the wall.
+    fn take_back(&mut self, shot: &Shot) -> bool {
+        let near = |player: &&mut Player| {
+            let middle = player.body.position + DVec3::Y;
+            middle.distance(shot.position) < PICKUP_DISTANCE
+        };
+        let Some(player) = self.players.iter_mut().find(near) else {
+            return false;
+        };
+        let (block, count) = (shot.item, 1);
+        if player.pockets.give(Stack { block, count }).count > 0 {
+            return false;
+        }
+        player.send_inventory();
+        self.make_noise(Noise::Pickup {}, shot.position);
+        true
+    }
+
+    /// Who threw it is there now, a bit hurt.
+    fn land_pearl(&mut self, shot: &Shot) {
+        const DAMAGE: u8 = 5;
+        let Some(index) = self.players.iter().position(|p| p.id == shot.owner) else {
+            return;
+        };
+        let place = shot.position - shot.velocity.normalize_or_zero() * 0.5;
+        let feet = place.floor().as_ivec3();
+        let has_room = !self.world.is_solid(feet) && !self.world.is_solid(feet + IVec3::Y);
+        let place = if has_room {
+            Some(place)
+        } else {
+            self.floor_near(place)
+        };
+        if let Some(place) = place {
+            self.players[index].teleport(place);
+            self.make_noise(Noise::Warp {}, place);
+            self.hurt_player(index, DAMAGE, place);
         }
     }
 
@@ -893,8 +1108,11 @@ impl Game {
             let distance = 16.0 + (luck % 16) as f64;
             let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
             if let Some(place) = self.floor_near(place).filter(|place| self.is_dark(*place)) {
-                let kind = match luck % 5 {
-                    0 | 1 => MonsterKind::Creeper,
+                let kind = match luck % 20 {
+                    0 if self.is_high(place) => MonsterKind::Enderman,
+                    0..4 => MonsterKind::Creeper,
+                    4..8 => MonsterKind::Spider,
+                    8..13 => MonsterKind::Skeleton,
                     _ => MonsterKind::Zombie,
                 };
                 self.monsters.push(Monster::new(id, kind, place));
@@ -974,6 +1192,7 @@ impl Game {
         self.pick_up_items();
         self.tick_furnaces(seconds);
         self.move_monsters(seconds);
+        self.move_shots(seconds);
         self.move_animals(seconds);
         self.grow();
         self.spawn_monsters(seconds);
@@ -1029,6 +1248,7 @@ impl Game {
             .map(Player::entity)
             .chain(self.items.iter().map(Item::entity))
             .chain(self.monsters.iter().map(Monster::entity))
+            .chain(self.shots.iter().map(Shot::entity))
             .chain(self.animals.iter().map(Animal::entity))
             .collect();
         for player in &mut self.players {
@@ -1198,6 +1418,57 @@ mod tests {
     }
 
     #[test]
+    fn bows_need_arrows_and_pearls_carry_their_owner() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_bow_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let one = |block| Stack { block, count: 1 };
+        let start = DVec3::new(4.5, 32.0, 16.5);
+        let saved = SavedPlayer {
+            position: start,
+            health: MAX_HEALTH,
+            inventory: [Block::Bow, Block::EnderPearl, Block::Arrow]
+                .map(one)
+                .into(),
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        // Toward +x.
+        game.players[0].yaw = std::f32::consts::FRAC_PI_2;
+        // Down to where the pig is.
+        game.players[0].pitch = -0.1;
+        let pig = Animal::new(7, AnimalKind::Pig, DVec3::new(14.5, 32.0, 16.5));
+        let health = pig.health;
+        game.animals.push(pig);
+        for _ in 0..2 {
+            game.act(0, ToServer::Shoot { power: 1.0 });
+        }
+        assert_eq!(game.shots.len(), 1, "only one arrow");
+        for _ in 0..20 {
+            game.move_shots(0.05);
+        }
+        assert!(game.shots.is_empty());
+        assert!(game.animals[0].health < health);
+        game.animals.clear();
+        game.players[0].pitch = 0.0;
+        game.act(0, ToServer::Hold { slot: 1 });
+        game.act(0, ToServer::Shoot { power: 1.0 });
+        for _ in 0..40 {
+            game.move_shots(0.05);
+        }
+        let player = &game.players[0];
+        assert!(player.body.position.x > start.x + 8.0);
+        assert_eq!(player.health, MAX_HEALTH - 5);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_field_is_tilled_planted_and_harvested() {
         let folder =
             std::env::temp_dir().join(format!("ft_minecraft_field_{}", std::process::id()));
@@ -1220,7 +1491,7 @@ mod tests {
         let seeds = 1;
         game.place(0, crop, seeds);
         assert_eq!(game.world.block(crop), Block::Air, "not on dirt");
-        game.act(0, ToServer::Till { block: soil });
+        game.act(0, ToServer::UseOn { block: soil });
         assert_eq!(game.world.block(soil), Block::Farmland);
         game.place(0, crop, seeds);
         assert_eq!(game.world.block(crop), Block::WheatStage0);

@@ -11,6 +11,7 @@ mod network;
 mod player;
 mod pockets;
 mod save;
+mod shots;
 
 use std::{
     io,

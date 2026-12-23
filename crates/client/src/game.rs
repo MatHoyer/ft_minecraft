@@ -4,7 +4,10 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
-use protocol::{Click, HAND_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use protocol::{
+    Click, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient,
+    ToServer,
+};
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, DAY_SECONDS, Hit, MORNING};
 
@@ -32,6 +35,7 @@ const SWING_SECONDS: f64 = 0.3;
 const DOUBLE_PRESS: Duration = Duration::from_millis(300);
 const SECONDS_OF_NAME: f64 = 1.5;
 const SECONDS_TO_EAT: f64 = 1.6;
+const SECONDS_TO_DRAW: f64 = 1.0;
 const SECONDS_PER_BITE: f64 = 0.32;
 /// With this much food or less, we can't sprint.
 const HUNGRY: u8 = 6;
@@ -158,6 +162,7 @@ impl Game {
         self.until_action -= seconds;
         self.dig(seconds);
         self.eat(seconds);
+        self.draw(seconds);
         if let Some(button) = self.held_button
             && self.until_action <= 0.0
         {
@@ -167,12 +172,38 @@ impl Game {
         self.until_move -= seconds;
         if self.until_move <= 0.0 {
             self.until_move = SECONDS_PER_MOVE;
-            self.connection.send(ToServer::Move {
-                position: self.player.body.position,
-                yaw: self.player.camera.yaw,
-                pitch: self.player.camera.pitch,
-            });
+            self.send_move();
         }
+    }
+
+    fn send_move(&self) {
+        self.connection.send(ToServer::Move {
+            position: self.player.body.position,
+            yaw: self.player.camera.yaw,
+            pitch: self.player.camera.pitch,
+        });
+    }
+
+    /// Holding the button with a bow draws it.
+    fn draw(&mut self, seconds: f64) {
+        let has_arrow = || {
+            let slots = self.inventory.iter().take(INVENTORY_SLOTS);
+            slots.into_iter().any(|slot| slot.block == Block::Arrow)
+        };
+        let is_drawing = self.held_button == Some(MouseButton::Right)
+            && self.in_hand() == Block::Bow
+            && has_arrow();
+        self.player.drawn = if is_drawing {
+            (self.player.drawn + seconds / SECONDS_TO_DRAW).min(1.0)
+        } else {
+            0.0
+        };
+    }
+
+    fn shoot(&mut self, power: f32) {
+        // Exactly where we look now.
+        self.send_move();
+        self.connection.send(ToServer::Shoot { power });
     }
 
     fn play_steps(&mut self, travel: DVec3) {
@@ -266,6 +297,11 @@ impl Game {
                     Noise::Oink {} => Effect::Oink,
                     Noise::Cluck {} => Effect::Cluck,
                     Noise::Eat {} => Effect::Eat,
+                    Noise::Shoot {} => Effect::Shoot,
+                    Noise::Thud {} => Effect::Thud,
+                    Noise::Rattle {} => Effect::Rattle,
+                    Noise::Chirp {} => Effect::Chirp,
+                    Noise::Warp {} => Effect::Warp,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -340,6 +376,15 @@ impl Game {
 
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
+        if button == MouseButton::Right && self.in_hand() == Block::Bow {
+            return;
+        }
+        if button == MouseButton::Right && self.in_hand() == Block::EnderPearl {
+            self.swing = SWING_SECONDS;
+            // Once per press.
+            self.held_button = None;
+            return self.shoot(1.0);
+        }
         if button == MouseButton::Right
             && let Some(target) = creature
         {
@@ -379,9 +424,11 @@ impl Game {
                 }
             }
             (MouseButton::Right, _) if self.in_hand().food().is_some() && !self.can_plant() => {}
-            (MouseButton::Right, Some(hit)) if self.in_hand().is_hoe() => {
+            (MouseButton::Right, Some(hit))
+                if self.in_hand().is_hoe() || self.in_hand() == Block::BoneMeal =>
+            {
                 self.swing = SWING_SECONDS;
-                self.connection.send(ToServer::Till { block: hit.block });
+                self.connection.send(ToServer::UseOn { block: hit.block });
             }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
@@ -417,6 +464,12 @@ impl Game {
             self.held_button = Some(button);
             self.until_action = 0.0;
         } else if self.held_button == Some(button) {
+            let drawn = self.player.drawn as f32;
+            if drawn > 0.1 {
+                self.player.drawn = 0.0;
+                // Slow at first, like in Minecraft.
+                self.shoot((drawn * drawn + drawn * 2.0) / 3.0);
+            }
             self.held_button = None;
         }
     }
@@ -560,10 +613,12 @@ impl Game {
                 boxes.cracks(block, corner, broken, self.light_at(hit.before.as_dvec3()));
             }
         }
+        // Toward our eye.
+        let drawn = Vec3::new(-0.2, 0.08, 0.12) * self.player.drawn as f32;
         let held = Some(self.in_hand()).filter(|block| *block != Block::Air);
         let swing = 1.0 - (self.swing.max(0.0) / SWING_SECONDS) as f32;
         boxes.hand(
-            camera.eyes_matrix() * Mat4::from_translation(self.sway),
+            camera.eyes_matrix() * Mat4::from_translation(self.sway + drawn),
             held,
             swing,
             self.light_at(camera.position),

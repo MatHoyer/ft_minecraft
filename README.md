@@ -55,6 +55,8 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |
 | Right button (hold) with food | Eat. With 9 legs of meat or more, wounds heal |
 | Right button on grass or dirt, with a hoe | Make farmland, for seeds and carrots |
+| Hold the right button with a bow, then release | Shoot an arrow |
+| Right button with an ender pearl | Throw it, and land where it does |
 | Right button on an animal, with its food | Two fed animals have a young one |
 | Right button on a sheep, with shears | Take its wool |
 | Q | Throw one of what you hold |

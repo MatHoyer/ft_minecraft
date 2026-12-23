@@ -95,6 +95,11 @@ impl Pockets {
         (slot.count > 0).then_some(slot.block)
     }
 
+    /// The first slot of the inventory with this.
+    pub fn find(&self, block: Block) -> Option<u8> {
+        (0..INVENTORY_SLOTS as u8).find(|slot| self.block(*slot) == Some(block))
+    }
+
     /// Removes one from a slot of the inventory.
     pub fn take_one(&mut self, slot: u8) {
         if self.block(slot).is_some() {

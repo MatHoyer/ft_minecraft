@@ -530,6 +530,112 @@ impl Boxes {
                     look(Skin::CreeperFace, skin),
                 );
             }
+            EntityKind::Arrow {} => {
+                let flight = feet * head;
+                let mut bit = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(flight, min.into(), max.into(), look);
+                };
+                bit(
+                    [-0.02, -0.02, -0.3],
+                    [0.02, 0.02, 0.3],
+                    plain([132, 100, 66]),
+                );
+                bit(
+                    [-0.04, -0.04, -0.38],
+                    [0.04, 0.04, -0.3],
+                    plain([120, 122, 128]),
+                );
+                let feather = plain([232, 232, 228]);
+                bit([-0.07, -0.01, 0.16], [0.07, 0.01, 0.32], feather);
+                bit([-0.01, -0.07, 0.16], [0.01, 0.07, 0.32], feather);
+            }
+            EntityKind::Skeleton {} => {
+                let bones = look(Skin::Bones, Skin::Bones);
+                limb(-0.12, 0.72, 0.0, step, 0.06, 0.72, bones);
+                limb(0.12, 0.72, 0.0, -step, 0.06, 0.72, bones);
+                limb(-0.3, 1.33, 0.0, 1.3, 0.06, 0.62, bones);
+                limb(0.3, 1.33, 0.0, 1.45, 0.06, 0.62, bones);
+                self.part(
+                    feet,
+                    Vec3::new(-0.22, 0.72, -0.1),
+                    Vec3::new(0.22, 1.37, 0.1),
+                    look(Skin::Ribs, Skin::Ribs),
+                );
+                self.part(
+                    feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
+                    Vec3::new(-0.22, 0.0, -0.22),
+                    Vec3::new(0.22, 0.44, 0.22),
+                    look(Skin::SkeletonFace, Skin::Bones),
+                );
+                let hand = feet
+                    * Mat4::from_translation(Vec3::new(0.3, 1.38, -0.62))
+                    * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
+                    * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
+                self.item(hand, Block::Bow, 0.8, light);
+            }
+            EntityKind::Spider {} => {
+                let hide = look(Skin::SpiderHide, Skin::SpiderHide);
+                for i in 0..8 {
+                    let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+                    let pair = (i / 2) as f32;
+                    // Neighbours don't move together.
+                    let phase = creature.step * 1.5 + pair * 1.6 + side;
+                    let turn = (pair - 1.5) * -0.45 + phase.sin() * creature.step_size * 0.4;
+                    let lift = phase.cos().max(0.0) * creature.step_size * 0.3;
+                    let hip = feet
+                        * Mat4::from_translation(Vec3::new(side * 0.14, 0.45, pair * 0.1 - 0.2))
+                        * Mat4::from_rotation_y(turn * side)
+                        * Mat4::from_rotation_z(side * (lift - 0.42));
+                    let (from, to) = (side.min(0.0) * 0.95, side.max(0.0) * 0.95);
+                    self.part(
+                        hip,
+                        Vec3::new(from, -0.05, -0.05),
+                        Vec3::new(to, 0.05, 0.05),
+                        hide,
+                    );
+                }
+                for (min, max) in [
+                    (Vec3::new(-0.18, 0.28, -0.25), Vec3::new(0.18, 0.62, 0.2)),
+                    (Vec3::new(-0.34, 0.26, 0.15), Vec3::new(0.34, 0.8, 0.85)),
+                ] {
+                    self.part(feet, min, max, hide);
+                }
+                self.part(
+                    feet * Mat4::from_translation(Vec3::new(0.0, 0.45, -0.22)) * head,
+                    Vec3::new(-0.25, -0.22, -0.46),
+                    Vec3::new(0.25, 0.24, 0.0),
+                    look(Skin::SpiderFace, Skin::SpiderHide),
+                );
+            }
+            EntityKind::Enderman { angry } => {
+                let dark = look(Skin::EndermanHide, Skin::EndermanHide);
+                limb(-0.12, 1.3, 0.0, step * 0.6, 0.065, 1.3, dark);
+                limb(0.12, 1.3, 0.0, step * -0.6, 0.065, 1.3, dark);
+                let hands = hit * 1.6;
+                limb(-0.31, 2.1, 0.0, step * -0.5 + hands, 0.065, 1.35, dark);
+                limb(0.31, 2.1, 0.0, step * 0.5 + hands, 0.065, 1.35, dark);
+                self.part(
+                    feet,
+                    Vec3::new(-0.24, 1.3, -0.13),
+                    Vec3::new(0.24, 2.12, 0.13),
+                    dark,
+                );
+                let neck = feet * Mat4::from_translation(Vec3::Y * 2.12) * head;
+                // Its mouth opens wide.
+                let open = if *angry { 0.14 } else { 0.0 };
+                self.part(
+                    neck,
+                    Vec3::new(-0.23, 0.0, -0.23),
+                    Vec3::new(0.23, 0.08, 0.23),
+                    dark,
+                );
+                self.part(
+                    neck,
+                    Vec3::new(-0.24, 0.06 + open, -0.24),
+                    Vec3::new(0.24, 0.5 + open, 0.24),
+                    look(Skin::EndermanFace, Skin::EndermanHide),
+                );
+            }
             EntityKind::Player { .. } | EntityKind::Zombie {} => {
                 let is_zombie = matches!(creature.kind, EntityKind::Zombie {});
                 let (face, back, arm, shirt) = if is_zombie {

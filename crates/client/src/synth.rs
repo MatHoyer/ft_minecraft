@@ -23,6 +23,11 @@ pub enum Effect {
     Oink,
     Cluck,
     Eat,
+    Shoot,
+    Thud,
+    Rattle,
+    Chirp,
+    Warp,
 }
 
 struct Random(u32);
@@ -59,7 +64,8 @@ fn loudness(effect: Effect) -> f32 {
     match effect {
         Effect::Step | Effect::Attack => 0.08,
         Effect::Swim | Effect::Pickup | Effect::Oink | Effect::Cluck | Effect::Eat => 0.1,
-        Effect::Place | Effect::Break | Effect::Bleat | Effect::Moo => 0.16,
+        Effect::Shoot | Effect::Thud | Effect::Rattle | Effect::Chirp => 0.12,
+        Effect::Place | Effect::Warp | Effect::Break | Effect::Bleat | Effect::Moo => 0.16,
         Effect::Hurt | Effect::Groan | Effect::Hiss => 0.18,
         Effect::Explosion => 0.4,
     }
@@ -162,6 +168,30 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
         Effect::Eat => play(0.28, &mut |_, part, _| {
             let bite = (part * 2.0).fract();
             muffle.pass(random.noise(), 0.22) * (-bite * 5.0).exp()
+        }),
+        Effect::Shoot => play(0.3, &mut |t, _, turn| {
+            // The string, then the air.
+            let string = tone(turn, 170.0 - t * 180.0) * (-t * 14.0).exp();
+            string + muffle.pass(random.noise(), 0.3) * (-t * 9.0).exp() * 0.5
+        }),
+        Effect::Thud => play(0.16, &mut |t, _, turn| {
+            let knock = tone(turn, 210.0 - t * 400.0);
+            (knock + muffle.pass(random.noise(), 0.2)) * (-t * 28.0).exp()
+        }),
+        Effect::Rattle => play(0.7, &mut |t, part, turn| {
+            // Bones that knock on each other.
+            let beat = (t * 13.0 + (t * 5.0).sin() * 0.8).fract();
+            tone(turn, 430.0 + 90.0 * (t * 31.0).sin()) * (-beat * 9.0).exp() * (1.0 - part)
+        }),
+        Effect::Chirp => play(0.6, &mut |t, part, turn| {
+            let voice = tone(turn, 240.0 - part * 70.0);
+            let buzz = 0.5 + 0.5 * (t * 160.0).sin();
+            let air = muffle.pass(random.noise(), 0.4);
+            (voice * 0.6 + air * 0.6) * buzz * (part * std::f32::consts::PI).sin()
+        }),
+        Effect::Warp => play(0.7, &mut |t, part, turn| {
+            let voice = tone(turn, 180.0 + 260.0 * part + 30.0 * (t * 42.0).sin());
+            voice * (part * std::f32::consts::PI).sin() * (1.0 - part * 0.6)
         }),
         Effect::Step => play(0.09, &mut |t, _, _| {
             muffle.pass(random.noise(), 0.16) * (-t * 38.0).exp() * 1.3
@@ -446,7 +476,7 @@ mod tests {
         use Effect::*;
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
-            Oink, Cluck, Eat,
+            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp,
         ]
         .into_iter()
         .enumerate()

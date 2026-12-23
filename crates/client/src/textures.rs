@@ -78,6 +78,13 @@ pub enum Skin {
     CowHide,
     PigFace,
     PigHide,
+    SkeletonFace,
+    Bones,
+    Ribs,
+    SpiderFace,
+    SpiderHide,
+    EndermanFace,
+    EndermanHide,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -86,7 +93,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 21] = [
+    const ALL: [Self; 28] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -104,6 +111,13 @@ impl Skin {
         Self::CowHide,
         Self::PigFace,
         Self::PigHide,
+        Self::SkeletonFace,
+        Self::Bones,
+        Self::Ribs,
+        Self::SpiderFace,
+        Self::SpiderHide,
+        Self::EndermanFace,
+        Self::EndermanHide,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -308,6 +322,21 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         RedClay => opaque(rough([152, 88, 68], x, y, 0.12)),
         OrangeClay => opaque(rough([182, 118, 78], x, y, 0.12)),
         PaleClay => opaque(rough([208, 182, 160], x, y, 0.1)),
+        Gravel => {
+            // Small stones of different colors.
+            let cell = random((x + y / 3) / 3, y / 3, 24);
+            let edge = if y % 3 == 0 || (x + y / 3) % 3 == 0 {
+                0.86
+            } else {
+                1.0
+            };
+            let color = if cell > 0.6 {
+                [146, 136, 130]
+            } else {
+                [124, 122, 122]
+            };
+            opaque(rough(shade(color, edge * (0.88 + cell * 0.2)), x, y, 0.2))
+        }
         Snow => opaque(rough([240, 244, 250], x, y, 0.05)),
         CoalOre => opaque(ore([62, 62, 66])),
         IronOre => opaque(ore([204, 172, 148])),
@@ -561,6 +590,61 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => [0; 4],
             };
         }
+        Block::Bow => {
+            // The string goes straight between the ends of the wood.
+            let (far, up) = (x + y - 15, (x - y).abs());
+            let bend = 8 - up.pow(2) / 22;
+            let is_wood = (bend - 1..=bend + 1).contains(&-far) && up < 14;
+            let is_string = far.abs() < 2 && up < 13 && !is_wood && far >= 0;
+            return match (is_wood, is_string) {
+                (true, _) => opaque(rough([138, 100, 62], x, y, 0.2)),
+                (_, true) => [226, 226, 226, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::Arrow => {
+            let is_point = along > 24 && aside.abs() < 29 - along;
+            let is_feather = along < 8 && along > 1 && aside.abs() < 4 && aside.abs() > 1;
+            return match (
+                is_point,
+                is_feather,
+                aside.abs() < 2 && (3..26).contains(&along),
+            ) {
+                (true, ..) => opaque(rough([120, 122, 128], x, y, 0.15)),
+                (_, true, _) => [232, 232, 228, 255],
+                (.., true) => [132, 100, 66, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::String => {
+            let wave = ((x as f32) * 0.8).sin() * 2.5 + 13.0 - x as f32 * 0.8;
+            let is_there = (y as f32 - wave).abs() < 1.0 && (1..15).contains(&x);
+            return [232, 232, 232, if is_there { 255 } else { 0 }];
+        }
+        Block::Flint => return lump([82, 82, 90], x + (y - 8) / 3, y),
+        Block::Bone => {
+            let is_knob = [(5, 1), (5, 3), (25, 1), (25, 3)]
+                .iter()
+                .any(|(end, side)| {
+                    let turn = if *side == 1 { -3 } else { 3 };
+                    (along - end).abs() + (aside - turn).abs() < 4
+                });
+            let is_there = is_knob || aside.abs() < 2 && (4..27).contains(&along);
+            let [r, g, b] = rough([226, 224, 208], x, y, 0.12);
+            return [r, g, b, if is_there { 255 } else { 0 }];
+        }
+        Block::BoneMeal => return heap([232, 232, 226], x, y),
+        Block::Gunpowder => return heap([104, 104, 108], x, y),
+        Block::EnderPearl => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let light = 1.3 - distance as f32 * 0.004 - (x + y) as f32 * 0.02;
+            let color = rough(shade([44, 128, 112], light), x, y, 0.25);
+            return if distance < 130 {
+                opaque(color)
+            } else {
+                [0; 4]
+            };
+        }
         Block::Leather => return hide([164, 104, 66], x, y),
         Block::Feather => return feather(x, y),
         Block::Diamond => return gem([126, 208, 208], x, y),
@@ -687,6 +771,14 @@ fn feather(x: i32, y: i32) -> [u8; 4] {
     }
 }
 
+/// Some powder.
+fn heap(color: Color, x: i32, y: i32) -> [u8; 4] {
+    let distance = (x * 2 - 15).pow(2) + (y * 2 - 20).pow(2) * 3;
+    let is_there = distance < 150 && random(x, y, 23) > distance as f32 / 150.0 - 0.4;
+    let [r, g, b] = rough(shade(color, 1.1 - y as f32 * 0.015), x, y, 0.4);
+    [r, g, b, if is_there { 255 } else { 0 }]
+}
+
 fn bread(x: i32, y: i32) -> [u8; 4] {
     let (along, aside) = (x - y, x - (15 - y));
     let distance = along * along + aside * aside * 5;
@@ -798,6 +890,30 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => face([236, 172, 166], [250; 3], [24; 3], [236, 172, 166]),
         },
         Skin::PigHide => rough([236, 172, 166], x, y, 0.07),
+        Skin::Bones => rough([206, 206, 200], x, y, 0.14),
+        Skin::Ribs => match (x, y) {
+            (6..=9, _) => rough([206, 206, 200], x, y, 0.14),
+            (1..=14, 1 | 2 | 5 | 6 | 9 | 10) => rough([198, 198, 192], x, y, 0.14),
+            _ => [84, 84, 84],
+        },
+        Skin::SkeletonFace => match (x, y) {
+            (2..=5 | 10..=13, 6..=8) => [48, 48, 50],
+            (7 | 8, 9 | 10) => [96, 96, 96],
+            (3..=12, 12) => [84, 84, 84],
+            _ => rough([206, 206, 200], x, y, 0.14),
+        },
+        Skin::SpiderFace => match (x, y) {
+            (3..=5 | 10..=12, 6..=8) | (1 | 14, 5) | (6 | 9, 3) => [196, 52, 48],
+            (4 | 5 | 10 | 11, 13..) => [150, 140, 130],
+            _ => rough([66, 58, 54], x, y, 0.35),
+        },
+        Skin::SpiderHide => rough([66, 58, 54], x, y, 0.35),
+        Skin::EndermanFace => match (x, y) {
+            (6 | 9, 9 | 10) => [170, 70, 200],
+            (2..=5 | 10..=13, 9 | 10) => [226, 150, 240],
+            _ => rough([30, 28, 36], x, y, 0.2),
+        },
+        Skin::EndermanHide => rough([30, 28, 36], x, y, 0.2),
         Skin::ShornSheep => rough([222, 196, 172], x, y, 0.08),
         Skin::CreeperBody => rough([108, 164, 96], x, y, 0.3),
         _ => [255; 3],
