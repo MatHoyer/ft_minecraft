@@ -318,6 +318,22 @@ fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
 
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     use Block::*;
+    if block.is_shaped() {
+        // What it looks like from the side: in the world, it has its material.
+        let is_there = match block {
+            Fence => matches!(x, 2..5 | 11..14) || matches!(y, 3..6 | 9..12),
+            FenceGate => {
+                matches!(x, 1..3 | 13..15) && y > 2
+                    || matches!(y, 4..6 | 11..13) && (1..15).contains(&x)
+                    || matches!(x, 6..10) && matches!(y, 6..11)
+            }
+            Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
+            _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
+            _ => (5..12).contains(&y),
+        };
+        let [r, g, b, _] = paint_block(block.material(), Side::Around, x, y);
+        return [r, g, b, if is_there { 255 } else { 0 }];
+    }
     let grass = |green: Color| {
         let depth = 3 + (random(x, 0, 3) * 3.0) as i32;
         match side {

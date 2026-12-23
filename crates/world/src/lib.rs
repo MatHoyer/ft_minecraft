@@ -13,6 +13,7 @@ mod portal;
 mod realm;
 mod recipes;
 mod redstone;
+mod shapes;
 mod smelting;
 mod turned;
 
@@ -37,6 +38,7 @@ pub use recipes::{RECIPES, Recipe};
 pub use redstone::{
     dust_arms, is_extended, is_powered, is_pulled, near, pushed, react, settle_dust,
 };
+pub use shapes::{Part, shown_parts};
 pub use smelting::SECONDS_TO_SMELT;
 pub use turned::FACINGS;
 
@@ -104,7 +106,7 @@ impl World {
             .filter(|(_, blocks)| !blocks.is_only(Block::Air))
             .any(|(y, blocks)| {
                 let start = if y as i32 == chunk.y { local.y } else { 0 };
-                (start..CHUNK_SIZE).any(|y| blocks.get(local.with_y(y)).is_opaque())
+                (start..CHUNK_SIZE).any(|y| blocks.get(local.with_y(y)).is_roof())
             })
     }
 

@@ -179,6 +179,26 @@ impl Boxes {
             }
             return;
         }
+        if block.base() == Block::Torch {
+            // Leaning out of the wall behind it.
+            let stick = transform
+                * Mat4::from_translation(Vec3::new(0.0, 0.2, -0.47))
+                * Mat4::from_rotation_x(0.38);
+            let mut part = |bottom: f32, top: f32, block, light| {
+                let layer = block_layer(block, IVec3::X);
+                let look = Look {
+                    front: layer,
+                    rest: layer,
+                    tint: NO_TINT,
+                    light,
+                };
+                let half = 1.0 / 16.0;
+                let (min, max) = (Vec3::new(-half, bottom, -half), Vec3::new(half, top, half));
+                self.part(stick, min, max, look);
+            };
+            part(0.0, 0.5, Block::Planks, light);
+            return part(0.5, 0.625, Block::Glowstone, Light::FULL);
+        }
         if block.base() == Block::Door {
             let is_top = block.other_half() == Some(IVec3::NEG_Y);
             let layer = if is_top { second } else { first };
@@ -328,9 +348,10 @@ impl Boxes {
     }
 
     /// Black lines around the block we point at.
-    pub fn outline(&mut self, block: IVec3, camera_chunk_corner: DVec3) {
+    pub fn outline(&mut self, (min, max): (DVec3, DVec3), camera_chunk_corner: DVec3) {
         const THICKNESS: f32 = 0.012;
-        let corner = (block.as_dvec3() - camera_chunk_corner).as_vec3();
+        let corner = (min - camera_chunk_corner).as_vec3();
+        let size = (max - min).as_vec3();
         let look = Look {
             front: Skin::White.layer(),
             rest: Skin::White.layer(),
@@ -346,8 +367,8 @@ impl Boxes {
                 end[axis] = 1.0;
                 self.part(
                     Mat4::from_translation(corner),
-                    start - THICKNESS,
-                    end + THICKNESS,
+                    start * size - THICKNESS,
+                    end * size + THICKNESS,
                     look,
                 );
             }
@@ -355,11 +376,17 @@ impl Boxes {
     }
 
     /// Cracks over a block. `broken` goes from 0 to 1.
-    pub fn cracks(&mut self, block: IVec3, camera_chunk_corner: DVec3, broken: f64, light: Light) {
+    pub fn cracks(
+        &mut self,
+        (min, max): (DVec3, DVec3),
+        camera_chunk_corner: DVec3,
+        broken: f64,
+        light: Light,
+    ) {
         const ABOVE: f32 = 0.003;
         let stage = (broken * Skin::CRACKS.len() as f64) as usize;
         let layer = Skin::CRACKS[stage.min(Skin::CRACKS.len() - 1)].layer();
-        let corner = (block.as_dvec3() - camera_chunk_corner).as_vec3();
+        let corner = (min - camera_chunk_corner).as_vec3();
         let look = Look {
             front: layer,
             rest: layer,
@@ -369,7 +396,7 @@ impl Boxes {
         self.part(
             Mat4::from_translation(corner),
             Vec3::splat(-ABOVE),
-            Vec3::splat(1.0 + ABOVE),
+            (max - min).as_vec3() + ABOVE,
             look,
         );
     }

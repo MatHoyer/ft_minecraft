@@ -2,7 +2,7 @@
 //! Set SAVE_FRAMES to a folder to look at the images.
 
 use std::{
-    sync::{Arc, LazyLock},
+    sync::{Arc, LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
@@ -40,10 +40,13 @@ impl Image {
 
 pub fn open_gpu() -> (wgpu::Device, wgpu::Queue) {
     // Only one: Vulkan sometimes crashes when many tests make theirs at once.
-    static INSTANCE: LazyLock<wgpu::Instance> = LazyLock::new(|| {
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+    // And one at a time: looking for cards also tries OpenGL, which stays on one thread.
+    static INSTANCE: LazyLock<Mutex<wgpu::Instance>> = LazyLock::new(|| {
+        let needs = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+        Mutex::new(wgpu::Instance::new(needs))
     });
-    let adapter = pollster::block_on(INSTANCE.request_adapter(&Default::default())).unwrap();
+    let instance = INSTANCE.lock().unwrap();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     pollster::block_on(adapter.request_device(&crate::gpu::device_needs())).unwrap()
 }
 
@@ -440,10 +443,16 @@ fn creatures_and_broken_blocks_are_drawn() {
     for creature in creatures.0.values() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
-    boxes.outline(ground + IVec3::new(0, 0, -2), camera.chunk_corner());
+    let whole = |x| {
+        terrain
+            .world
+            .bounds(ground)
+            .corners(ground + IVec3::new(x, 0, -2))
+    };
+    boxes.outline(whole(0), camera.chunk_corner());
     let corner = camera.chunk_corner();
-    boxes.cracks(ground + IVec3::new(0, 0, -2), corner, 0.9, Light::DAY);
-    boxes.cracks(ground + IVec3::new(-1, 0, -2), corner, 0.3, Light::DAY);
+    boxes.cracks(whole(0), corner, 0.9, Light::DAY);
+    boxes.cracks(whole(-1), corner, 0.3, Light::DAY);
     let mut particles = Particles::default();
     particles.burst(ground + IVec3::new(-1, 1, -3), Block::Dirt, Light::DAY);
     for particle in &particles.all {
@@ -846,5 +855,98 @@ fn redstone_is_drawn() {
         &boxes,
         &ui,
         "redstone",
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn shapes_are_drawn() {
+    use crate::hud;
+    use protocol::Stack;
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let mut camera = Camera::new(DVec3::new(0.5, 24.0, 2.5));
+    camera.turn(0.0, -0.5);
+    for offset in columns_around(world::VIEW_COLUMNS + 1) {
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        terrain.insert(offset, air);
+    }
+    for i in 0..60 * 60 {
+        terrain.set_block(IVec3::new(i % 60 - 30, 19, i / 60 - 40), Block::Grass);
+    }
+    // A small house: stairs for the roof, slabs on its top.
+    for x in -6..=-1 {
+        for z in -10..=-6 {
+            for y in 20..23 {
+                let is_wall = x == -6 || x == -1 || z == -10 || z == -6;
+                if is_wall && !(x == -3 && z == -6 && y < 22) {
+                    terrain.set_block(IVec3::new(x, y, z), Block::StoneBrick);
+                }
+            }
+        }
+        for step in 0..3 {
+            for (z, facing) in [(-5 - step, IVec3::NEG_Z), (-11 + step, IVec3::Z)] {
+                let stairs = Block::PlankStairs.facing_to(facing);
+                terrain.set_block(IVec3::new(x, 22 + step, z), stairs);
+            }
+        }
+        terrain.set_block(IVec3::new(x, 25, -8), Block::PlankSlab);
+    }
+    let stairs = Block::CobblestoneStairs;
+    for (x, y, z, block) in [
+        (-4, 20, -5, Block::Air),
+        (-5, 21, -5, Block::WallTorch),
+        (-3, 20, -5, stairs.facing_to(IVec3::NEG_Z)),
+        (1, 20, -4, Block::StoneSlab),
+        (2, 20, -4, Block::StoneSlab),
+        (3, 20, -4, Block::StoneSlabTop),
+        (1, 20, -6, stairs.facing_to(IVec3::X)),
+        (2, 20, -6, stairs.facing_to(IVec3::NEG_X).raised()),
+        (4, 20, -6, Block::Sandstone),
+        (4, 21, -6, Block::Sandstone),
+        (4, 20, -5, Block::Ladder),
+        (4, 21, -5, Block::Ladder),
+        (5, 21, -6, Block::WallTorch.facing_to(IVec3::X)),
+        (1, 20, -8, Block::Fence),
+        (2, 20, -8, Block::Fence),
+        (3, 20, -8, Block::FenceGate),
+        (4, 20, -8, Block::Fence),
+        (5, 20, -8, Block::OpenGate),
+        (6, 20, -8, Block::Fence),
+        (6, 20, -7, Block::Fence),
+        (6, 20, -6, Block::Fence),
+    ] {
+        terrain.set_block(IVec3::new(x, y, z), block);
+    }
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let mut boxes = Boxes::default();
+    let corner = camera.chunk_corner();
+    for (place, block) in terrain.models() {
+        let turn = block.turn().unwrap_or(0);
+        boxes.furniture(block, turn, place, corner, Light::DAY);
+    }
+    let slab = IVec3::new(2, 20, -4);
+    boxes.outline(terrain.world.bounds(slab).corners(slab), corner);
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let items = [
+        Block::StoneSlab,
+        Block::PlankSlab,
+        Block::CobblestoneStairs,
+        Block::SandstoneStairs,
+        Block::Fence,
+        Block::FenceGate,
+        Block::Ladder,
+        Block::Torch,
+    ];
+    hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "shapes",
     );
 }

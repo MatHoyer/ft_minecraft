@@ -7,7 +7,7 @@ use crate::Block;
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 12] = {
+const TURNED: [[Block; 4]; 24] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -29,7 +29,70 @@ const TURNED: [[Block; 4]; 12] = {
             StickyPistonWest,
         ],
         [PistonHead, PistonHeadEast, PistonHeadNorth, PistonHeadWest],
+        [
+            CobblestoneStairs,
+            CobblestoneStairsEast,
+            CobblestoneStairsNorth,
+            CobblestoneStairsWest,
+        ],
+        [
+            CobblestoneStairsTop,
+            CobblestoneStairsTopEast,
+            CobblestoneStairsTopNorth,
+            CobblestoneStairsTopWest,
+        ],
+        [
+            PlankStairs,
+            PlankStairsEast,
+            PlankStairsNorth,
+            PlankStairsWest,
+        ],
+        [
+            PlankStairsTop,
+            PlankStairsTopEast,
+            PlankStairsTopNorth,
+            PlankStairsTopWest,
+        ],
+        [
+            StoneBrickStairs,
+            StoneBrickStairsEast,
+            StoneBrickStairsNorth,
+            StoneBrickStairsWest,
+        ],
+        [
+            StoneBrickStairsTop,
+            StoneBrickStairsTopEast,
+            StoneBrickStairsTopNorth,
+            StoneBrickStairsTopWest,
+        ],
+        [
+            SandstoneStairs,
+            SandstoneStairsEast,
+            SandstoneStairsNorth,
+            SandstoneStairsWest,
+        ],
+        [
+            SandstoneStairsTop,
+            SandstoneStairsTopEast,
+            SandstoneStairsTopNorth,
+            SandstoneStairsTopWest,
+        ],
+        [FenceGate, FenceGateEast, FenceGateNorth, FenceGateWest],
+        [OpenGate, OpenGateEast, OpenGateNorth, OpenGateWest],
+        [Ladder, LadderEast, LadderNorth, LadderWest],
+        [WallTorch, WallTorchEast, WallTorchNorth, WallTorchWest],
     ]
+};
+
+/// Where each block is in `TURNED`: searching it all the time would be slow.
+const PLACES: [u8; Block::ALL.len()] = {
+    let mut places = [u8::MAX; Block::ALL.len()];
+    let mut i = 0;
+    while i < TURNED.len() * 4 {
+        places[TURNED[i / 4][i % 4] as usize] = i as u8;
+        i += 1;
+    }
+    places
 };
 
 /// Those that can also face up and down.
@@ -44,10 +107,13 @@ const UPRIGHT: [[Block; 3]; 3] = {
 
 impl Block {
     fn row(self) -> Option<(&'static [Block; 4], usize)> {
-        TURNED.iter().find_map(|row| {
-            let turn = row.iter().position(|block| *block == self)?;
-            Some((row, turn))
-        })
+        let place = PLACES[self as usize] as usize;
+        TURNED.get(place / 4).map(|row| (row, place % 4))
+    }
+
+    /// The same, facing +z.
+    pub(crate) fn flat(self) -> Self {
+        self.row().map_or(self, |(row, _)| row[0])
     }
 
     /// How many quarters of a turn it made.
@@ -66,7 +132,7 @@ impl Block {
     /// The same block, facing another direction if it can.
     pub fn facing_to(self, direction: IVec3) -> Self {
         let turn = FACINGS.iter().position(|facing| *facing == direction);
-        let flat = self.row().map_or(self, |(row, _)| row[0]);
+        let flat = self.flat();
         let upright = UPRIGHT.iter().find(|row| row.contains(&flat));
         let flat = upright.map_or(flat, |row| row[0]);
         match (flat.row(), turn, upright) {
@@ -91,6 +157,17 @@ impl Block {
             OnRepeater => RedstoneRepeater,
             PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,
             StickyPistonUp | StickyPistonDown => StickyPiston,
+            StoneSlabTop => StoneSlab,
+            CobblestoneSlabTop => CobblestoneSlab,
+            PlankSlabTop => PlankSlab,
+            StoneBrickSlabTop => StoneBrickSlab,
+            SandstoneSlabTop => SandstoneSlab,
+            CobblestoneStairsTop => CobblestoneStairs,
+            PlankStairsTop => PlankStairs,
+            StoneBrickStairsTop => StoneBrickStairs,
+            SandstoneStairsTop => SandstoneStairs,
+            OpenGate => FenceGate,
+            WallTorch => Torch,
             base => base,
         }
     }
@@ -103,12 +180,14 @@ impl Block {
             OpenDoor => ClosedDoor.facing_to(self.facing()),
             ClosedDoorTop => OpenDoorTop,
             OpenDoorTop => ClosedDoorTop,
+            FenceGate => OpenGate.facing_to(self.facing()),
+            OpenGate => FenceGate.facing_to(self.facing()),
             _ => self,
         }
     }
 
     pub fn is_open_door(self) -> bool {
-        self.base() == Self::Door && !self.is_solid()
+        matches!(self.base(), Self::Door | Self::FenceGate) && !self.is_solid()
     }
 
     /// Where its other half is.
@@ -127,6 +206,7 @@ impl Block {
     pub fn is_model(self) -> bool {
         self.is_on_floor()
             || self.is_portal()
+            || self.flat() == Self::WallTorch
             || self.is_piston()
             || self.is_piston_head()
             || matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal)

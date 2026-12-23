@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{IVec2, IVec3};
 use protocol::Noise;
-use world::Block;
+use world::{Block, FACINGS};
 
 use super::{Game, SECONDS_OF_FUSE};
 use crate::pockets::EMPTY;
@@ -71,7 +71,10 @@ impl Game {
             let block = self.world.block(place);
             if let Some(after) = world::react(&self.world, place) {
                 reactions.push((place, after));
-            } else if block == Block::Tnt || block.is_piston() || block.base() == Block::Door {
+            } else if block == Block::Tnt
+                || block.is_piston()
+                || matches!(block.base(), Block::Door | Block::FenceGate)
+            {
                 machines.push((place, block));
             }
         }
@@ -183,7 +186,7 @@ impl Game {
         self.set_block(piston + facing, Block::PistonHead.facing_to(facing));
         // What was on the blocks that left.
         for place in &line {
-            self.drop_floating(place + IVec3::Y);
+            self.drop_floating(*place);
         }
         let filled: Vec<IVec3> = line
             .iter()
@@ -203,16 +206,19 @@ impl Game {
             let pulled = self.world.block(far);
             self.set_block(far, Block::Air);
             self.set_block(head, pulled);
-            self.drop_floating(far + IVec3::Y);
+            self.drop_floating(far);
         }
-        self.drop_floating(head + IVec3::Y);
+        self.drop_floating(head);
         self.make_noise(Noise::Place {}, piston.as_dvec3() + 0.5);
     }
 
-    fn drop_floating(&mut self, place: IVec3) {
-        let is_held = self.world.block(place - IVec3::Y).is_opaque();
-        if self.world.block(place).needs_floor() && !is_held {
-            self.break_block(place, &EMPTY);
+    /// What stood or hung on a block that isn't there anymore.
+    pub(super) fn drop_floating(&mut self, gone: IVec3) {
+        for side in FACINGS.into_iter().chain([IVec3::Y]) {
+            let hung = self.world.block(gone + side).wall() == Some(-side);
+            if (hung || side == IVec3::Y) && !self.world.is_held(gone + side) {
+                self.break_block(gone + side, &EMPTY);
+            }
         }
     }
 

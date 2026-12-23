@@ -251,7 +251,7 @@ fn top(column: &Column, x: i32, z: i32) -> (Block, i32, i32) {
 
 fn color(block: Block) -> [u8; 3] {
     use Block::*;
-    match block.base() {
+    match block.material() {
         _ if block.is_water() => [62, 108, 176],
         _ if block.is_lava() => [226, 116, 40],
         _ if block.is_crop() => [186, 172, 84],

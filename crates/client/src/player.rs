@@ -35,6 +35,8 @@ pub struct Player {
     pub drawn: f64,
     /// From 0, standing still, to 1.
     bob: f64,
+    /// How far the head still has to go up, after a step.
+    climb: f64,
 }
 
 impl Player {
@@ -48,6 +50,7 @@ impl Player {
             top: position.y,
             drawn: 0.0,
             bob: 0.0,
+            climb: 0.0,
         }
     }
 
@@ -80,16 +83,22 @@ impl Player {
             dive: held(KeyCode::ShiftLeft),
             fly: self.flying,
         };
+        let (was_on_ground, before) = (self.body.on_ground, self.body.position.y);
         self.body.step(world, motion, seconds);
+        if was_on_ground && self.body.on_ground {
+            self.climb += (self.body.position.y - before).max(0.0);
+        }
+        self.climb *= (-14.0 * seconds).exp();
         let is_fast = sprints && direction != DVec3::ZERO && self.drawn == 0.0;
         let fov =
             FOV_DEGREES + if is_fast { SPRINT_FOV } else { 0.0 } + DRAWN_FOV * self.drawn as f32;
         self.camera.fov_degrees +=
             (fov - self.camera.fov_degrees) * (1.0 - (-10.0 * seconds).exp()) as f32;
-        self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
+        self.camera.position = self.body.position + DVec3::Y * (EYE_HEIGHT - self.climb);
         self.top = self.top.max(self.body.position.y);
         let fallen = self.top - self.body.position.y;
-        if self.body.on_ground || self.body.in_water || self.body.in_lava || self.flying {
+        let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
+        if self.body.on_ground || is_held || self.flying {
             self.top = self.body.position.y;
         }
         if self.body.on_ground { fallen } else { 0.0 }

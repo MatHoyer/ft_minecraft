@@ -157,8 +157,15 @@ fn blocks_are_shared_picked_up_placed_and_saved() {
     alice.say(ToServer::Place {
         block: far + IVec3::Y * 9,
         slot: 0,
+        against: far,
+        is_high: false,
     });
-    alice.say(ToServer::Place { block, slot: 0 });
+    alice.say(ToServer::Place {
+        block,
+        slot: 0,
+        against: block - IVec3::Y,
+        is_high: false,
+    });
     bob.wait("to see the block", |c| c.world.block(block) == kind);
     alice.wait("to lose it", |c| c.inventory[0].1 == 0);
     alice.say(ToServer::Break { block });

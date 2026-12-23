@@ -76,6 +76,7 @@ Part 6, a richer world:
 22. [x] Experience and enchanting
 23. [x] Redstone, and slimes for sticky pistons
 24. [x] Online map
+25. [x] Slabs, stairs, fences, gates, ladders, torches on walls
 
 ## Rules
 

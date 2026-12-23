@@ -513,10 +513,24 @@ impl Game {
                     self.held_button = None;
                 }
                 // Plants are replaced, not built upon.
-                let replaces = self.terrain.world.block(hit.block).is_replaceable();
+                let there = self.terrain.world.block(hit.block);
+                let out = hit.before - hit.block;
+                // The other half of a slab, clicked where it is missing.
+                let joins = there.joined(self.in_hand()).is_some()
+                    && out.y == if there.is_ground() { -1 } else { 1 };
+                let camera = &self.player.camera;
+                let height = camera.position.y + camera.look().y as f64 * hit.distance;
                 self.connection.send(ToServer::Place {
-                    block: if replaces { hit.block } else { hit.before },
+                    block: match joins || there.is_replaceable() {
+                        true => hit.block,
+                        false => hit.before,
+                    },
                     slot: self.selected as u8,
+                    against: hit.block,
+                    is_high: match out.y {
+                        0 => height.rem_euclid(1.0) > 0.5,
+                        y => y < 0,
+                    },
                 });
             }
             _ => {}
@@ -706,7 +720,8 @@ impl Game {
         let camera = &self.player.camera;
         let corner = camera.chunk_corner();
         if let Some(hit) = self.pointed_block() {
-            boxes.outline(hit.block, corner);
+            let bounds = self.terrain.world.bounds(hit.block);
+            boxes.outline(bounds.corners(hit.block), corner);
             if let Some((block, spent)) = self.digging
                 && block == hit.block
                 && spent > 0.0
@@ -714,7 +729,8 @@ impl Game {
             {
                 let kind = self.terrain.world.block(block);
                 let broken = spent / self.seconds_to_dig(kind);
-                boxes.cracks(block, corner, broken, self.light_at(hit.before.as_dvec3()));
+                let light = self.light_at(hit.before.as_dvec3());
+                boxes.cracks(bounds.corners(block), corner, broken, light);
             }
         }
         // Toward our eye.

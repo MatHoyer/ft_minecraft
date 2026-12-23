@@ -1,6 +1,9 @@
 use glam::{DVec3, IVec3};
 
-use crate::{Block, World};
+use crate::{
+    Block, World,
+    shapes::{enter, shown_parts},
+};
 
 const GRAVITY: f64 = 30.0;
 /// High enough to climb one block, not two.
@@ -17,6 +20,9 @@ const SAND_SLOWDOWN: f64 = 0.5;
 const WATER_SLOWDOWN: f64 = 0.7;
 /// Bigger moves are cut into pieces, or they would jump over walls.
 const MAX_STEP: f64 = 0.4;
+const CLIMB_SPEED: f64 = 2.8;
+/// Up a slab, without jumping.
+const STEP_HEIGHT: f64 = 0.6;
 /// Keeps bodies from exactly touching blocks, where rounding decides.
 const GAP: f64 = 1e-4;
 
@@ -31,6 +37,7 @@ pub struct Body {
     pub on_ground: bool,
     pub in_water: bool,
     pub in_lava: bool,
+    pub on_ladder: bool,
     /// Walked into a wall during the last move.
     pub blocked: bool,
 }
@@ -56,6 +63,7 @@ impl Body {
             on_ground: false,
             in_water: false,
             in_lava: false,
+            on_ladder: false,
             blocked: false,
         }
     }
@@ -68,6 +76,8 @@ impl Body {
         let block = world.block(middle);
         self.in_water = block.is_water();
         self.in_lava = block.is_lava();
+        let feet = (self.position + DVec3::Y * 0.1).floor().as_ivec3();
+        self.on_ladder = world.block(feet).base() == Block::Ladder;
         middle
     }
 
@@ -114,6 +124,15 @@ impl Body {
             if motion.jump && self.on_ground {
                 self.velocity.y = JUMP_SPEED;
             }
+            if self.on_ladder {
+                let weight = GRAVITY * seconds;
+                self.velocity.y = match (motion.jump || self.blocked, motion.dive) {
+                    (true, _) => CLIMB_SPEED + weight,
+                    // Holding on.
+                    (_, true) => weight,
+                    _ => self.velocity.y.max(weight - CLIMB_SPEED),
+                };
+            }
             let before = self.velocity.y;
             self.velocity.y = (before - GRAVITY * seconds).max(-MAX_FALL_SPEED);
             // The average speed, or slow computers would jump lower.
@@ -139,17 +158,24 @@ impl Body {
         }
         let mut target = self.position;
         target[axis] += distance;
-        // A block we are already stuck in must not stop us from leaving it.
-        let hit = self
-            .touched_blocks(target)
-            .find(|block| world.is_solid(*block) && !self.touches(self.position, *block));
-        if let Some(block) = hit {
-            let (below, above) = self.extent(axis);
+        let (below, above) = self.extent(axis);
+        let mut top = None::<f64>;
+        // What we are already stuck in must not stop us from leaving it.
+        self.touched_walls(world, target, |min, max| {
+            if self.is_in(self.position, min, max) {
+                return;
+            }
             target[axis] = if distance > 0.0 {
-                block[axis] as f64 - above - GAP
+                target[axis].min(min[axis] - above - GAP)
             } else {
-                block[axis] as f64 + 1.0 + below + GAP
+                target[axis].max(max[axis] + below + GAP)
             };
+            top = Some(top.unwrap_or(max.y).max(max.y));
+        });
+        if let Some(top) = top {
+            if axis != 1 && self.on_ground && self.climbs(world, axis, distance, top) {
+                return;
+            }
             self.velocity[axis] = 0.0;
             if axis == 1 {
                 self.on_ground = distance < 0.0;
@@ -158,6 +184,43 @@ impl Body {
             }
         }
         self.position = target;
+    }
+
+    /// Walks up something low. Returns whether it did.
+    fn climbs(&mut self, world: &World, axis: usize, distance: f64, top: f64) -> bool {
+        let mut target = self.position.with_y(top + GAP);
+        if !(0.0..=STEP_HEIGHT).contains(&(top - self.position.y)) {
+            return false;
+        }
+        target[axis] += distance;
+        let mut is_free = true;
+        self.touched_walls(world, target, |_, _| is_free = false);
+        if is_free {
+            self.position = target;
+        }
+        is_free
+    }
+
+    fn is_in(&self, position: DVec3, min: DVec3, max: DVec3) -> bool {
+        let side = DVec3::new(self.half_width, 0.0, self.half_width);
+        (position - side).cmplt(max).all()
+            && (position + side + DVec3::Y * self.height).cmpgt(min).all()
+    }
+
+    fn touched_walls(&self, world: &World, position: DVec3, mut each: impl FnMut(DVec3, DVec3)) {
+        // Fences are higher than their block.
+        let lower = position - DVec3::Y * 0.5;
+        let low = lower.y.floor() as i32;
+        let below = self
+            .touched_blocks(lower)
+            .filter(|block| block.y == low && low < position.y.floor() as i32);
+        for block in self.touched_blocks(position).chain(below) {
+            world.walls(block, |min, max| {
+                if self.is_in(position, min, max) {
+                    each(min, max);
+                }
+            });
+        }
     }
 
     /// Distance from the position to each side of the body.
@@ -257,7 +320,22 @@ impl World {
         let mut before = block;
         let mut distance = 0.0;
         while distance <= max_distance {
-            if stops(self.block(block)) && block.y >= 0 {
+            let kind = self.block(block);
+            if stops(kind) && block.y >= 0 && kind.is_shaped() {
+                // The line may go through its empty side.
+                let parts = shown_parts(kind, |side| self.block(block + side));
+                let hit = parts
+                    .into_iter()
+                    .filter_map(|part| enter(part.corners(block), start, direction))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                if let Some((distance, side)) = hit {
+                    return (distance <= max_distance).then_some(Hit {
+                        block,
+                        before: block + side,
+                        distance,
+                    });
+                }
+            } else if stops(kind) && block.y >= 0 {
                 return Some(Hit {
                     block,
                     before,
@@ -408,6 +486,80 @@ mod tests {
         };
         simulate(&mut body, &world, fly, 3.0);
         assert!((body.position.x - 0.3).abs() < 0.01, "{}", body.position);
+    }
+
+    #[test]
+    fn stairs_are_walked_up_and_fences_are_not_jumped() {
+        let mut world = flat_world();
+        world.set_block(IVec3::new(8, 10, 5), Block::PlankSlab);
+        world.set_block(IVec3::new(9, 10, 5), Block::PlankStairs.facing_to(IVec3::X));
+        world.set_block(IVec3::new(10, 11, 5), Block::StoneSlab);
+        world.set_block(IVec3::new(10, 10, 5), Block::Stone);
+        let mut body = Body::new(DVec3::new(6.5, 10.1, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, walk(3.0), 1.2);
+        assert!((body.position.y - 11.5).abs() < 0.01, "{}", body.position);
+        assert!(body.on_ground && !body.blocked);
+
+        for z in 14..18 {
+            world.set_block(IVec3::new(8, 10, z), Block::Fence);
+        }
+        let jump = Motion {
+            jump: true,
+            ..walk(4.0)
+        };
+        for z in [15.0, 15.5, 16.2] {
+            let mut body = Body::new(DVec3::new(6.5, 10.1, z), 0.3, 1.8);
+            simulate(&mut body, &world, jump, 4.0);
+            let x = body.position.x;
+            assert!((x - (8.375 - 0.3)).abs() < 0.01, "{x} at {z}");
+        }
+        // From above, we stand on it.
+        let mut body = Body::new(DVec3::new(8.5, 14.0, 15.5), 0.3, 1.8);
+        simulate(&mut body, &world, walk(0.0), 2.0);
+        assert!((body.position.y - 11.5).abs() < 0.01, "{}", body.position);
+    }
+
+    #[test]
+    fn ladders_are_climbed_and_slow_the_fall() {
+        let mut world = flat_world();
+        for y in 10..16 {
+            world.set_block(IVec3::new(9, y, 5), Block::Stone);
+            let ladder = Block::Ladder.facing_to(IVec3::NEG_X);
+            world.set_block(IVec3::new(8, y, 5), ladder);
+        }
+        for x in 10..20 {
+            world.set_block(IVec3::new(x, 15, 5), Block::Stone);
+        }
+        let mut body = Body::new(DVec3::new(8.0, 10.1, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, walk(2.0), 4.0);
+        assert!(
+            body.position.y > 15.9 && body.position.x > 9.0,
+            "{}",
+            body.position
+        );
+        let mut body = Body::new(DVec3::new(8.5, 15.0, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, walk(0.0), 1.0);
+        assert!((11.8..12.6).contains(&body.position.y), "{}", body.position);
+    }
+
+    #[test]
+    fn rays_go_over_slabs() {
+        let mut world = flat_world();
+        let slab = IVec3::new(8, 10, 5);
+        world.set_block(slab, Block::StoneSlab);
+        world.set_block(slab + IVec3::X, Block::Stone);
+        let hit = |y| {
+            world
+                .raycast(DVec3::new(6.5, y, 5.5), DVec3::X, 5.0)
+                .unwrap()
+        };
+        assert_eq!((hit(10.2).block, hit(10.2).distance), (slab, 1.5));
+        assert_eq!(hit(10.7).block, slab + IVec3::X);
+        assert_eq!(hit(10.7).before, slab);
+        let down = world
+            .raycast(DVec3::new(8.5, 12.0, 5.5), DVec3::NEG_Y, 5.0)
+            .unwrap();
+        assert_eq!((down.before, down.distance), (slab + IVec3::Y, 1.5));
     }
 
     #[test]
