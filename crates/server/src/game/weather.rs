@@ -9,6 +9,7 @@ use super::Game;
 use crate::{
     animals::AnimalKind,
     monsters::{Monster, MonsterKind},
+    nature,
 };
 
 /// How long each weather lasts: at least, and at most that much more.
@@ -16,6 +17,10 @@ const SECONDS_CLEAR: (f64, u32) = (1200.0, 4800);
 const SECONDS_WET: (f64, u32) = (400.0, 600);
 /// On average, for each player.
 const SECONDS_BETWEEN_BOLTS: f64 = 15.0;
+/// How far from players snow settles, and in how many places per second. About
+/// the pace of Minecraft.
+const REACH_OF_SNOW: i32 = 128;
+const FLAKES: f64 = 320.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Weather {
@@ -74,6 +79,9 @@ impl Game {
             let is_storm = self.luck().is_multiple_of(4);
             self.set_weather(!self.weather.rains, is_storm);
         }
+        if self.weather.rains {
+            self.settle_snow((FLAKES * seconds) as u32);
+        }
         if !self.weather.thunders {
             return;
         }
@@ -89,17 +97,54 @@ impl Game {
         }
     }
 
+    /// The free place above the highest block there.
+    fn top(&self, x: i32, z: i32) -> Option<IVec3> {
+        let column = (0..WORLD_HEIGHT).rev().map(|y| IVec3::new(x, y, z));
+        let is_free = |place: &IVec3| self.world.block(*place) == Block::Air;
+        column
+            .take_while(is_free)
+            .last()
+            .filter(|place| place.y > 0)
+    }
+
+    /// In a few places picked around each player, where it is cold.
+    fn settle_snow(&mut self, flakes: u32) {
+        for index in 0..self.players.len() {
+            let near = self.players[index].body.position.floor().as_ivec3();
+            for _ in 0..flakes {
+                let luck = self.luck();
+                let part = |shift: u32| {
+                    ((luck >> shift) % (2 * REACH_OF_SNOW as u32)) as i32 - REACH_OF_SNOW
+                };
+                let (x, z) = (near.x + part(0), near.z + part(12));
+                // Most lands are too warm: no need to look for their top.
+                if self.generator.surface(x, z).biome.fall(WORLD_HEIGHT) != Fall::Snow {
+                    continue;
+                }
+                let Some(place) = self.top(x, z) else {
+                    continue;
+                };
+                let ground = self.world.block(place - IVec3::Y);
+                if ground.is_ground()
+                    && ground != Block::Snow
+                    && self.weather.falls_on(&self.world, &self.generator, place) == Fall::Snow
+                    && !nature::is_warm(&self.world, place)
+                {
+                    self.set_block(place, Block::SnowLayer);
+                }
+            }
+        }
+    }
+
     /// On the highest block there, if rain or snow falls on it.
     pub(super) fn strike_lightning(&mut self, x: i32, z: i32) {
         const REACH: f64 = 3.0;
         const DAMAGE: u8 = 5;
-        let column = (0..WORLD_HEIGHT).rev().map(|y| IVec3::new(x, y, z));
-        let is_free = |place: &IVec3| matches!(self.world.block(*place), Block::Air);
-        let Some(top) = column.take_while(is_free).last() else {
+        let Some(top) = self.top(x, z) else {
             return;
         };
         let falls = self.weather.falls_on(&self.world, &self.generator, top);
-        if falls == Fall::Nothing || top.y == 0 {
+        if falls == Fall::Nothing {
             return;
         }
         let place = top.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
@@ -155,6 +200,85 @@ mod tests {
     use protocol::ToServer;
     use std::sync::Arc;
     use world::{Chunk, Column, DAY_SECONDS, MORNING};
+
+    #[test]
+    fn snow_settles_melts_and_is_dug() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_snow_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let is_cold = |column: &IVec2| {
+            (0..4).all(|i| {
+                let place = *column * 32 + IVec2::new(i % 2, i / 2) * 31;
+                game.generator.surface(place.x, place.y).biome.fall(128) == Fall::Snow
+            })
+        };
+        let at = (0..40_000).map(|i| IVec2::new(i % 200, i / 200));
+        let at = at.into_iter().find(is_cold).unwrap();
+        let column: Column = std::array::from_fn(|y| {
+            Arc::new(Chunk::filled(if y < 4 { Block::Stone } else { Block::Air }))
+        });
+        game.world.columns.insert(at, column);
+        let ground = IVec3::new(at.x * 32 + 16, 127, at.y * 32 + 16);
+        let up = IVec3::Y;
+        let (outbox, _messages) = Outbox::for_tests();
+        let connected = Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: true,
+        };
+        game.handle(connected);
+        let message = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message { client: 1, message });
+        game.players[0].body.position = ground.as_dvec3() + DVec3::Y;
+
+        // Under a roof, and beside a torch.
+        let (roofed, torch) = (ground + up + IVec3::X * 3, ground + up - IVec3::X * 3);
+        game.set_block(roofed + up * 2, Block::Stone);
+        game.set_block(torch, Block::Torch);
+        let is_snowy = |game: &Game, place| game.world.block(place) == Block::SnowLayer;
+        game.settle_snow(200_000);
+        assert!(!is_snowy(&game, ground + up), "the weather is clear");
+        game.set_weather(true, false);
+        // Luck decides where: enough for nearly every place of the square.
+        game.settle_snow(400_000);
+        let square = (0..1024).map(|i| IVec3::new(at.x * 32 + i % 32, 128, at.y * 32 + i / 32));
+        let count = square.filter(|place| is_snowy(&game, *place)).count();
+        assert!(count > 900, "{count}");
+        assert!(is_snowy(&game, roofed + up * 3) && !is_snowy(&game, torch + IVec3::X));
+
+        let place = ground + up * 1 + IVec3::Z * 5;
+        game.set_block(place, Block::SnowLayer3);
+        assert_eq!(nature::change(&game.world, place, 0), None);
+        game.set_block(place + IVec3::X, Block::Torch);
+        let melted = Some((place, Block::Air));
+        assert_eq!(nature::change(&game.world, place, 0), melted);
+        // Only shovels get something out of it.
+        for (tool, count) in [(Block::Air, 0), (Block::WoodShovel, 3)] {
+            game.set_block(place, Block::SnowLayer3);
+            game.break_block(place, &protocol::Stack::new(tool, 1));
+            let balls = game.items.iter().map(|item| item.stack.count);
+            assert_eq!(balls.sum::<u32>(), count);
+        }
+        // A snowball pushes.
+        let zombie = Monster::new(
+            900,
+            MonsterKind::Zombie,
+            ground.as_dvec3() + DVec3::new(4.5, 1.0, 0.5),
+        );
+        let health = zombie.health();
+        game.monsters.push(zombie);
+        let from = ground.as_dvec3() + DVec3::new(1.5, 2.0, 0.5);
+        game.shoot(crate::shots::ShotKind::Snowball, from, DVec3::X * 30.0, 1);
+        for _ in 0..5 {
+            game.move_shots(0.05);
+        }
+        assert!(game.shots.is_empty() && game.monsters[0].health() == health);
+        assert!(game.monsters[0].body.velocity.x > 0.0);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn rain_puts_out_fires_and_storms_strike() {

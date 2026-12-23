@@ -112,6 +112,7 @@ Part 6, a richer world:
 58. [x] Wither skeletons, and the wither
 59. [x] Beacons
 60. [x] Minecarts with a chest
+61. [x] Layers of snow, and snowballs
 
 ## Rules
 

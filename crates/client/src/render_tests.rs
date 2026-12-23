@@ -339,6 +339,8 @@ fn every_biome_is_drawn() {
                 [(0, 0), (90, 0), (-90, 0), (0, 90), (0, -90), (0, -180)]
                     .iter()
                     .all(|(dx, dz)| generator.surface(x + dx, z + dz).biome == biome)
+                    // Where snow starts.
+                    && (biome != Mountains || generator.surface(*x, *z).ground > 115)
             })
             .unwrap();
         let ground = generator.surface(x, z).ground.max(world::SEA_LEVEL);
@@ -1371,6 +1373,8 @@ fn new_screens_are_drawn() {
         Block::Book,
         Block::MilkBucket,
         Block::Egg,
+        Block::Snowball,
+        Block::SnowLayer,
         Block::Cake,
     ]
     .into_iter()
@@ -1711,6 +1715,10 @@ fn shapes_are_drawn() {
         (6, 20, -6, Block::Fence),
     ] {
         terrain.set_block(IVec3::new(x, y, z), block);
+    }
+    let layers = Block::ALL.into_iter().filter(|block| block.layers() > 0);
+    for block in layers {
+        terrain.set_block(IVec3::new(block.layers() - 9, 20, -1), block);
     }
     for (i, color) in world::COLORS.iter().enumerate() {
         let i = i as i32;

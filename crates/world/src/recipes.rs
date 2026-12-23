@@ -47,6 +47,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Bucket, &["I I", " I "]),
     recipe(1, Block::FlintAndSteel, &["I ", " f"]),
     recipe(1, Block::Tnt, &["gSg", "SgS", "gSg"]),
+    recipe(1, Block::Snow, &["44", "44"]),
+    recipe(6, Block::SnowLayer, &["777"]),
     recipe(3, Block::Paper, &["ccc"]),
     recipe(1, Block::Book, &["aa", "al"]),
     recipe(1, Block::Bookshelf, &["PPP", "BBB", "PPP"]),
@@ -153,6 +155,8 @@ fn matches(letter: u8, block: Block) -> bool {
         b'8' => block == NetherStar,
         b'6' => block == Minecart,
         b'1' => block == IronBlock,
+        b'4' => block == Snowball,
+        b'7' => block == Snow,
         b'5' => block == StonePressurePlate,
         b'2' => block == GoldBlock,
         b'3' => block == DiamondBlock,
@@ -291,6 +295,7 @@ mod tests {
             Apple,
             MilkBucket,
             Egg,
+            Snowball,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {

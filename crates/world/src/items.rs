@@ -40,6 +40,7 @@ impl Block {
                 self,
                 Self::Quartz
                     | Self::NetherStar
+                    | Self::Snowball
                     | Self::PumpkinSeeds
                     | Self::Elytra
                     | Self::FireworkRocket
@@ -63,7 +64,8 @@ impl Block {
             | Self::Cake => 1,
             Self::Shield | Self::Saddle => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
-            Self::EnderPearl | Self::Bucket | Self::Sign | Self::Egg => 16,
+            Self::EnderPearl | Self::Bucket | Self::Sign => 16,
+            Self::Egg | Self::Snowball => 16,
             _ if self.is_bottled() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,

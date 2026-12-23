@@ -485,7 +485,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             },
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
-            _ if block.is_carpet() => (10..13).contains(&y),
+            _ if block.is_carpet() || block == SnowLayer => (10..13).contains(&y),
             _ => (5..12).contains(&y),
         };
         let shown = if matches!(block, Anvil | BrewingStand | Hopper) || block.is_chorus() {
@@ -1268,6 +1268,16 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let light = 1.08 - (x + y - 8) as f32 * 0.02;
             let color = rough(shade([228, 214, 186], light), x, y, 0.06);
             return if distance < 90 { opaque(color) } else { [0; 4] };
+        }
+        Block::Snowball => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let light = 1.04 - (x + y - 8) as f32 * 0.015;
+            let color = rough(shade([232, 238, 246], light), x, y, 0.05);
+            return if distance < 110 {
+                opaque(color)
+            } else {
+                [0; 4]
+            };
         }
         _ if block == Block::GlassBottle || block.is_bottled() => return bottle(block, x, y),
         Block::Sugar => return heap([242, 242, 246], x, y),

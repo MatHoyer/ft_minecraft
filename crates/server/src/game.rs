@@ -2397,6 +2397,10 @@ impl Game {
                 self.make_noise(Noise::Shoot {}, eyes);
                 self.shoot(ShotKind::Egg, eyes, look * PEARL_SPEED, id);
             }
+            Block::Snowball => {
+                player.take_from_hand();
+                self.shoot(ShotKind::Snowball, eyes, look * PEARL_SPEED, id);
+            }
             Block::EnderPearl => {
                 player.take_from_hand();
                 self.shoot(ShotKind::Pearl, eyes, look * PEARL_SPEED, id);
@@ -2450,6 +2454,16 @@ impl Game {
                         self.strike(id, 0, shot.position - shot.velocity);
                     }
                     self.hatch(shot.position - shot.velocity.normalize_or_zero() * 0.3);
+                }
+                End::Hit(_) | End::Wall if shot.kind == ShotKind::Snowball => {
+                    if let End::Hit(id) = end {
+                        let monster = self.monsters.iter().find(|m| m.id == id);
+                        let is_blaze = monster.is_some_and(|m| m.kind == MonsterKind::Blaze);
+                        let damage = if is_blaze { 3 } else { 0 };
+                        self.rouse(shot.owner, id);
+                        self.strike(id, damage, shot.position - shot.velocity);
+                    }
+                    self.make_noise(Noise::Thud {}, shot.position);
                 }
                 End::Hit(_) | End::Wall if let ShotKind::Splash(potion, power) = shot.kind => {
                     self.splash(shot.position, potion, power);
