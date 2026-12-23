@@ -19,6 +19,9 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         let burns_out = world.block(position - IVec3::Y) != Block::Netherrack;
         return burns_out.then_some((position, Block::Air));
     }
+    if block.is_lava() {
+        return lava(world, position, luck).map(|place| (place, Block::Fire));
+    }
     if block == Block::SugarCane {
         let above = position + IVec3::Y;
         let is_tall = (1..3).all(|y| world.block(position - IVec3::Y * y) == block);
@@ -73,6 +76,35 @@ fn grass(world: &World, position: IVec3, grass: Block, luck: u32) -> Option<(IVe
         && !world.block(near + IVec3::Y).is_liquid()
         && world.sees_sky(near);
     can_spread.then_some((near, grass))
+}
+
+/// Where lava lights a fire: up to 2 blocks above it, or on what burns next to
+/// it. The rules of Minecraft.
+fn lava(world: &World, position: IVec3, luck: u32) -> Option<IVec3> {
+    // Digits in base 3.
+    let pick = |index: u32| (luck / 3u32.pow(index) % 3) as i32;
+    let aside = |step: i32| {
+        let step = step as u32;
+        IVec3::new(pick(2 * step + 1) - 1, 0, pick(2 * step + 2) - 1)
+    };
+    let is_free = |place: IVec3| world.block(place) == Block::Air;
+    if pick(0) == 0 {
+        return (0..3)
+            .map(|step| position + aside(step))
+            .find(|side| world.block(*side).burning() > 0 && is_free(*side + IVec3::Y))
+            .map(|side| side + IVec3::Y);
+    }
+    let mut place = position;
+    for step in 0..pick(0) {
+        place += aside(step) + IVec3::Y;
+        if !is_free(place) {
+            return None;
+        }
+        if world::fuel_around(world, place) > 0 {
+            return Some(place);
+        }
+    }
+    None
 }
 
 fn has_water(world: &World, position: IVec3) -> bool {
@@ -163,6 +195,26 @@ mod tests {
         world.set_block(IVec3::new(16, 32, 16), Block::Stone);
         wait(&mut world, 10_000);
         assert_eq!(world.block(IVec3::new(16, 31, 16)), Block::Dirt);
+    }
+
+    #[test]
+    fn lava_lights_what_burns_near_it() {
+        let fires = |fuel: IVec3, block| {
+            let mut world = field();
+            let lava = IVec3::new(16, 31, 16);
+            world.set_block(lava, Block::Lava);
+            world.set_block(lava + fuel, block);
+            let lit = (0..3u32.pow(7)).filter_map(|luck| change(&world, lava, luck));
+            lit.map(|(place, block)| {
+                assert_eq!((block, world.block(place)), (Block::Fire, Block::Air));
+            })
+            .count()
+        };
+        for near in [IVec3::X, IVec3::new(1, 2, 0), IVec3::new(2, 1, 0)] {
+            assert!(fires(near, Block::Planks) > 0, "{near}");
+            assert_eq!(fires(near, Block::Stone), 0);
+        }
+        assert_eq!(fires(IVec3::X * 4, Block::Planks), 0, "too far");
     }
 
     #[test]

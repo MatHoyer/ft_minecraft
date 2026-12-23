@@ -110,6 +110,7 @@ impl Block {
             || self.is_farmland()
             || self.is_crop()
             || self.is_sapling()
+            || self.is_lava()
             || matches!(self, Self::Fire | Self::SugarCane | Self::ChorusFlower)
     }
 
