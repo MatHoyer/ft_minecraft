@@ -155,7 +155,7 @@ impl Game {
                 wolf.until_hit = 1.0;
                 let bite = match wolf.kind {
                     AnimalKind::PolarBear => 6,
-                    AnimalKind::Fox => 2,
+                    AnimalKind::Fox | AnimalKind::Bee => 2,
                     _ if wolf.owner.is_empty() => WILD_BITE,
                     _ => BITE,
                 };
@@ -171,6 +171,7 @@ impl Game {
             }
             self.strike(target, bite, from);
             self.rouse(wolf, target);
+            self.lose_sting(wolf, target);
         }
     }
 

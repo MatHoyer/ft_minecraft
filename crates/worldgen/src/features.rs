@@ -256,19 +256,63 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
     Some(choices[random.next() as usize % choices.len()])
 }
 
+type DrawTree = fn(&mut Draft, IVec3, &mut Random);
+
+/// One that starts in a column.
+struct Tree {
+    base: IVec3,
+    seed: u32,
+    biome: Biome,
+    draw: DrawTree,
+}
+
+impl Tree {
+    /// Some oaks of plains have one, facing out.
+    fn nest(&self, seed: u32) -> Option<(IVec3, Block)> {
+        let luck = hash(seed ^ 0xbee, self.base.x, 0, self.base.z);
+        let has_one = self.biome == Biome::Plains && luck.is_multiple_of(16);
+        let out = world::FACINGS[(luck >> 8) as usize % 4];
+        let place = self.base + IVec3::Y * 2 + out;
+        has_one.then(|| (place, Block::BeeNest.facing_to(out)))
+    }
+}
+
+/// The nests of bees that come with a column.
+pub fn nests(generator: &Generator, column: IVec2) -> Vec<IVec3> {
+    trees(generator, column)
+        .iter()
+        .filter_map(|tree| tree.nest(generator.seed))
+        .map(|(place, _)| place)
+        .collect()
+}
+
 /// Draws all trees that start in a column.
 pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
+    for tree in trees(generator, column) {
+        // Before the leaves, that go around it.
+        if let Some((place, nest)) = tree.nest(generator.seed) {
+            draft.put_in_air(place, nest);
+        }
+        (tree.draw)(draft, tree.base, &mut Random(tree.seed));
+        if tree.biome == Biome::Jungle {
+            hang_cocoa(draft, tree.base, &mut Random(tree.seed ^ 0xc0));
+        }
+    }
+}
+
+fn trees(generator: &Generator, column: IVec2) -> Vec<Tree> {
     const MAX_TREES: i32 = 14;
     let mut random = Random::new(generator.seed ^ 0x7e, column.x, 0, column.y);
     let origin = column * CHUNK_SIZE;
     let mut roots: Vec<IVec2> = Vec::new();
+    let mut trees = Vec::new();
     for _ in 0..MAX_TREES {
         let root = origin
             + IVec2::new(
                 random.range(0, CHUNK_SIZE - 1),
                 random.range(0, CHUNK_SIZE - 1),
             );
-        let (chance, tree_seed) = (random.part(), random.next());
+        let (chance, seed) = (random.part(), random.next());
         if roots
             .iter()
             .any(|other| (other - root).length_squared() < 16)
@@ -276,7 +320,7 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
             continue;
         }
         let surface = generator.surface(root.x, root.y);
-        let (share, tree): (f32, fn(&mut Draft, IVec3, &mut Random)) = match surface.biome {
+        let (share, draw): (f32, DrawTree) = match surface.biome {
             Biome::Islands => (0.3, palm),
             Biome::Plains => (0.12, oak),
             Biome::Desert => (0.35, cactus),
@@ -296,12 +340,14 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
             continue;
         }
         roots.push(root);
-        let base = IVec3::new(root.x, surface.ground + 1, root.y);
-        tree(draft, base, &mut Random(tree_seed));
-        if surface.biome == Biome::Jungle {
-            hang_cocoa(draft, base, &mut Random(tree_seed ^ 0xc0));
-        }
+        trees.push(Tree {
+            base: IVec3::new(root.x, surface.ground + 1, root.y),
+            seed,
+            biome: surface.biome,
+            draw,
+        });
     }
+    trees
 }
 
 /// On one jungle trunk out of 5, low enough to be reached. Always ripe: those

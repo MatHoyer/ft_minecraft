@@ -18,7 +18,7 @@ impl Block {
     pub fn is_always_eaten(self) -> bool {
         matches!(
             self,
-            Self::ChorusFruit | Self::GoldenApple | Self::MilkBucket
+            Self::ChorusFruit | Self::GoldenApple | Self::MilkBucket | Self::HoneyBottle
         ) || self.is_drink()
     }
 
@@ -57,6 +57,7 @@ impl Block {
             GoldenCarrot => (6, 14.4),
             MelonSlice => (2, 1.2),
             SweetBerries => (2, 0.4),
+            HoneyBottle => (6, 1.2),
             SpiderEye => (2, 3.2),
             _ => return None,
         };

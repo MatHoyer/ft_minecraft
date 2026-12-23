@@ -1,4 +1,5 @@
 mod beacons;
+mod bees;
 mod boats;
 mod boxes;
 mod campfires;
@@ -741,6 +742,13 @@ impl Game {
                     self.make_noise(Noise::Eat {}, position);
                     if block == Block::ChorusFruit {
                         self.jump_around(index);
+                    } else if block == Block::HoneyBottle {
+                        let player = &mut self.players[index];
+                        player.effects.end(Effect::Poison);
+                        player.send_effects();
+                        let left = player.pockets.give(Stack::new(Block::GlassBottle, 1));
+                        player.send_inventory();
+                        self.throw(index, left);
                     } else if block == Block::SpiderEye {
                         self.affect(index, Effect::Poison, world::PLAIN, 0.12);
                     } else if block == Block::GoldenApple {
@@ -768,7 +776,12 @@ impl Game {
                 // They may not have told yet where exactly they landed.
                 let feet = player.body.position;
                 let ground = self.world.trace(feet, DVec3::NEG_Y, 3.0, Block::is_solid);
-                let is_hay = ground.is_some_and(|g| self.world.block(g.block) == Block::HayBale);
+                let is_hay = ground.is_some_and(|g| {
+                    matches!(
+                        self.world.block(g.block),
+                        Block::HayBale | Block::HoneyBlock
+                    )
+                });
                 let hay = if is_hay { 0.2 } else { 1.0 };
                 let damage = world::fall_damage(blocks - spring) as f32 * (1.0 - softer) * hay;
                 let damage = damage.ceil() as u8;
@@ -976,6 +989,8 @@ impl Game {
             self.set_block(position, Block::CarvedPumpkin.facing_to(side));
             self.drop(Block::PumpkinSeeds, 4, position.as_dvec3());
             self.use_tool(index, 1);
+        } else if block.has_honey() && matches!(held, Block::Shears | Block::GlassBottle) {
+            return self.take_honey(index, position);
         } else if held == Block::GlassBottle && block.is_water() {
             let player = &mut self.players[index];
             player.take_from_hand();
@@ -1101,6 +1116,9 @@ impl Game {
         let left = if melts { Block::Water } else { Block::Air };
         self.set_block(position, left);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
+        if block.is_hive() {
+            self.anger_bees(position);
+        }
         let luck = self.luck();
         let is_box = block == Block::ShulkerBox;
         let is_whole = !is_box && !block.is_farmland() && !block.is_crop() && !block.is_furnace();
@@ -1116,7 +1134,8 @@ impl Game {
                 .push(Monster::new(id, MonsterKind::Silverfish, place));
         } else if tool.level(Power::SilkTouch) > 0 && is_whole && block.drops_with(held) {
             if block != Block::Spawner {
-                self.drop(block.base(), 1, position.as_dvec3());
+                let whole = block.with_honey(false).unwrap_or(block);
+                self.drop(whole.base(), 1, position.as_dvec3());
             }
         } else if let Some(harvest) = block.harvest(held, luck) {
             for (block, count) in harvest.map(|(block, count)| (block, count * times)) {
@@ -1943,7 +1962,11 @@ impl Game {
             if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
                 monster.hunter = Some(looting);
             }
-            let is_guarded = |animal: &Animal| animal.id == target && animal.kind.has_home();
+            let is_guarded = |animal: &Animal| {
+                // Bees defend themselves.
+                let is_bee = animal.kind == AnimalKind::Bee;
+                animal.id == target && animal.kind.has_home() && !is_bee
+            };
             if self.animals.iter().any(is_guarded) {
                 self.anger_golems(self.players[attacker].id, from);
             }
@@ -2051,9 +2074,13 @@ impl Game {
         let golem = self.generator.golem(column);
         let has_herd = luck.is_multiple_of(HERDS);
         let hut = self.generator.hut(column);
-        let is_empty = villagers.is_empty() && golem.is_none() && hut.is_none();
+        let nests = self.generator.nests(column);
+        let is_empty = villagers.is_empty() && golem.is_none() && hut.is_none() && nests.is_empty();
         if !has_herd && is_empty || !self.herds.insert(column) {
             return;
+        }
+        for nest in nests {
+            self.settle_bees(nest);
         }
         for (place, job) in villagers {
             let place = self.floor_near(place.as_dvec3());
@@ -2136,6 +2163,7 @@ impl Game {
         self.guard(seconds);
         self.throw_snow(seconds);
         self.prowl(&lures);
+        self.tend_bees(seconds);
         self.hunt(seconds);
         self.bring_pets();
         self.pull_leads();
@@ -2145,7 +2173,7 @@ impl Game {
             let animal = &self.animals[index];
             // Far from everyone, time stops.
             let place = column_of(animal.body.position);
-            if !self.world.columns.contains_key(&place) {
+            if !self.world.columns.contains_key(&place) || animal.is_inside {
                 continue;
             }
             let goal = self.goal(animal, &lures);
@@ -2182,7 +2210,10 @@ impl Game {
             return Some(end);
         }
         if animal.kind.has_home() {
-            return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
+            let is_far = animal.home.distance(position) > FAR_FROM_HOME;
+            if is_far || animal.kind != AnimalKind::Bee {
+                return is_far.then_some(animal.home);
+            }
         }
         if let Some(owner) = self.owner_to_join(animal).filter(|_| !animal.is_loving()) {
             return Some(owner);
@@ -2190,10 +2221,7 @@ impl Game {
         if animal.is_sitting || animal.kind == AnimalKind::Wolf && !animal.is_loving() {
             return None;
         }
-        let food = lures.iter().filter(|(_, held)| {
-            // Some eat nothing: empty hands are not food.
-            *held == animal.kind.food() && *held != Block::Air
-        });
+        let food = lures.iter().filter(|(_, held)| animal.kind.eats(*held));
         // Only those in love have to look at all the others.
         let others = if animal.is_loving() {
             &self.animals[..]
@@ -3523,7 +3551,12 @@ impl Game {
             .chain(self.shots.iter().map(Shot::entity))
             .chain(self.orbs.iter().map(Orb::entity))
             .chain(self.falling.iter().map(Falling::entity))
-            .chain(self.animals.iter().map(Animal::entity))
+            .chain(
+                self.animals
+                    .iter()
+                    .filter(|a| !a.is_inside)
+                    .map(Animal::entity),
+            )
             .chain(self.dragon.iter().map(Dragon::entity))
             .chain(self.crystals.iter().map(Crystal::entity))
             .chain(self.boats.iter().map(Boat::entity))

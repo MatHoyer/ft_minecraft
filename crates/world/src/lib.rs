@@ -8,6 +8,7 @@ mod dyes;
 mod enchant;
 mod farming;
 mod food;
+mod hives;
 mod items;
 mod liquids;
 mod map;

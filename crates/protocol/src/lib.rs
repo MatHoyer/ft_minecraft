@@ -240,6 +240,8 @@ wire! {
         PolarBear { angry: bool },
         /// White ones live in the snow.
         Fox { white: bool },
+        /// `pollen`: comes back from a flower.
+        Bee { angry: bool, pollen: bool },
     }
 
     pub enum EntityKind {

@@ -914,6 +914,16 @@ fn landmarks_are_drawn() {
                 (Species::PolarBear { angry: false }, true, 8.6, 3.0, 0.3),
                 (Species::Fox { white: true }, false, 8.9, 4.2, 0.9),
                 (Species::Fox { white: false }, false, 9.0, 5.4, 1.8),
+                (
+                    Species::Bee {
+                        angry: false,
+                        pollen: true,
+                    },
+                    false,
+                    9.6,
+                    3.4,
+                    0.6,
+                ),
             ];
             let animals = animals.into_iter().enumerate();
             let animals = animals.map(|(i, (species, young, ahead, aside, turn))| {
@@ -2060,6 +2070,9 @@ fn shapes_are_drawn() {
         (-1, 20, -1, Block::JackOLantern.facing_to(IVec3::Z)),
         (-1, 20, -2, Block::GoldBlock),
         (-1, 21, -2, Block::BerryBush1),
+        (-5, 21, -2, Block::FullBeeNest.facing_to(IVec3::Z)),
+        (-6, 21, -2, Block::Beehive.facing_to(IVec3::Z)),
+        (-4, 21, -2, Block::HoneyBlock),
         (0, 21, -1, Block::BerryBush2),
         (1, 21, -1, Block::BerryBush3),
         (0, 20, -3, Block::DiamondBlock),
@@ -2166,8 +2179,8 @@ fn shapes_are_drawn() {
     hud::chat(&mut ui, &lines, Some("/give oak log 20"));
     let items = [
         Block::SweetBerries,
-        Block::PlankSlab,
-        Block::CobblestoneStairs,
+        Block::Honeycomb,
+        Block::HoneyBottle,
         Block::SandstoneStairs,
         Block::Fence,
         Block::CobblestoneWall,

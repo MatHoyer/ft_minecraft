@@ -124,6 +124,9 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::RedstoneBlock, &["RRR", "RRR", "RRR"]),
     recipe(1, Block::CoalBlock, &[";;;", ";;;", ";;;"]),
     recipe(1, Block::HayBale, &["www", "www", "www"]),
+    recipe(1, Block::Beehive, &["PPP", ")))", "PPP"]),
+    recipe(1, Block::HoneyBlock, &["}}", "}}"]),
+    recipe(3, Block::Sugar, &["}"]),
     recipe(9, Block::Emerald, &["0"]),
     recipe(9, Block::Lapis, &["9"]),
     recipe(9, Block::Redstone, &["*"]),
@@ -215,6 +218,8 @@ fn matches(letter: u8, block: Block) -> bool {
         b'*' => block == RedstoneBlock,
         b'#' => block == CoalBlock,
         b'=' => block == HayBale,
+        b')' => block == Honeycomb,
+        b'}' => block == HoneyBottle,
         b'%' => block == QuartzBlock,
         b'4' => block == Snowball,
         b'7' => block == Snow,
@@ -375,6 +380,8 @@ mod tests {
             CocoaBeans,
             Netherrack,
             ClayBall,
+            Honeycomb,
+            HoneyBottle,
             // In dungeons.
             MossyCobblestone,
             // With silk touch.

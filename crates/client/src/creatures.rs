@@ -142,7 +142,7 @@ impl Creature {
                 ..
             } => (0.5, 0.9),
             EntityKind::Animal {
-                species: Species::Cat { .. } | Species::Fox { .. },
+                species: Species::Cat { .. } | Species::Fox { .. } | Species::Bee { .. },
                 ..
             } => (0.35, 0.7),
             EntityKind::Animal {

@@ -1024,11 +1024,30 @@ pub enum Block {
     BerryBush1,
     BerryBush2,
     BerryBush3,
+    Honeycomb,
+    HoneyBottle,
+    HoneyBlock,
+    BeeNest,
+    BeeNestEast,
+    BeeNestNorth,
+    BeeNestWest,
+    FullBeeNest,
+    FullBeeNestEast,
+    FullBeeNestNorth,
+    FullBeeNestWest,
+    Beehive,
+    BeehiveEast,
+    BeehiveNorth,
+    BeehiveWest,
+    FullBeehive,
+    FullBeehiveEast,
+    FullBeehiveNorth,
+    FullBeehiveWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 1018] = {
+    pub const ALL: [Self; 1037] = {
         use Block::*;
         [
             Air,
@@ -2049,6 +2068,25 @@ impl Block {
             BerryBush1,
             BerryBush2,
             BerryBush3,
+            Honeycomb,
+            HoneyBottle,
+            HoneyBlock,
+            BeeNest,
+            BeeNestEast,
+            BeeNestNorth,
+            BeeNestWest,
+            FullBeeNest,
+            FullBeeNestEast,
+            FullBeeNestNorth,
+            FullBeeNestWest,
+            Beehive,
+            BeehiveEast,
+            BeehiveNorth,
+            BeehiveWest,
+            FullBeehive,
+            FullBeehiveEast,
+            FullBeehiveNorth,
+            FullBeehiveWest,
         ]
     };
 
@@ -2224,6 +2262,9 @@ impl Block {
             RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace | Dispenser | Dropper => 3.5,
             Smoker | LitSmoker | BlastFurnace | LitBlastFurnace => 3.5,
+            BeeNest | FullBeeNest => 0.3,
+            Beehive | FullBeehive => 0.6,
+            HoneyBlock => 0.1,
             Campfire | Jukebox => 2.0,
             NoteBlock => 0.8,
             CraftingTable | Chest | Barrel => 2.5,
@@ -2270,7 +2311,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::BerryBush3),
+            Some(&Block::FullBeehiveWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

@@ -206,6 +206,15 @@ impl Generator {
         }
     }
 
+    /// The nests of bees that come with a column.
+    pub fn nests(&self, column: IVec2) -> Vec<IVec3> {
+        let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
+        match is_here {
+            true => features::nests(self, column),
+            false => Vec::new(),
+        }
+    }
+
     /// Sugar cane grows in groups beside the water.
     fn add_cane(&self, draft: &mut Draft, x: i32, z: i32) {
         let luck = hash(self.seed ^ 0x61, x, 0, z);

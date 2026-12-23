@@ -535,6 +535,8 @@ impl Pockets {
         for slot in &mut self.slots[GRID_START..RESULT_SLOT] {
             if slot.block == Block::MilkBucket {
                 *slot = Stack::new(Block::Bucket, 1);
+            } else if slot.block == Block::HoneyBottle {
+                *slot = Stack::new(Block::GlassBottle, 1);
             } else {
                 take(slot, 1);
             }
