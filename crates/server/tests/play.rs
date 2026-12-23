@@ -101,7 +101,7 @@ impl Client {
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
                 ToClient::Time { .. } | ToClient::Hunger { .. } | ToClient::Message { .. } => {}
                 ToClient::Breath { .. } | ToClient::Burn { .. } | ToClient::Boss { .. } => {}
-                ToClient::Offers { .. } => {}
+                ToClient::Offers { .. } | ToClient::Experience { .. } => {}
                 ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,
             }

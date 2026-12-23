@@ -10,6 +10,7 @@ mod items;
 mod monsters;
 mod nature;
 mod network;
+mod orbs;
 mod player;
 mod pockets;
 mod save;

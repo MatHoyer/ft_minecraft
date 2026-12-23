@@ -9,7 +9,7 @@ use protocol::{
     ToClient, ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::{Block, DAY_SECONDS, Hit, MORNING, Realm};
+use world::{Block, DAY_SECONDS, Hit, MORNING, Power, Realm};
 
 use crate::{
     audio::Audio,
@@ -77,6 +77,8 @@ pub struct Game {
     bubbles: u8,
     /// What is left of the dragon, up to 255. 0 without one.
     boss: u8,
+    /// Our level, and how much of the next one is done, up to 255.
+    experience: (u32, u8),
     /// Of the last villager we talked to.
     offers: Vec<Offer>,
     burning: bool,
@@ -127,6 +129,7 @@ impl Game {
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
             boss: 0,
+            experience: (0, 0),
             offers: Vec::new(),
             burning: false,
             portal: 0.0,
@@ -313,6 +316,7 @@ impl Game {
                     self.open_pockets(hud::Window::Trade);
                 }
             }
+            ToClient::Experience { level, part } => self.experience = (level, part),
             ToClient::Boss { left } => self.boss = left,
             ToClient::Biome { number } => self.audio.enter_biome(number),
             ToClient::Sound { noise, position } => {
@@ -339,6 +343,7 @@ impl Game {
                     Noise::Snort {} => Effect::Snort,
                     Noise::Roar {} => Effect::Roar,
                     Noise::Hum {} => Effect::Hum,
+                    Noise::Chime {} => Effect::Chime,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -362,7 +367,7 @@ impl Game {
         };
         self.digging = Some((hit.block, spent));
         let block = self.terrain.world.block(hit.block);
-        if spent >= block.seconds_to_break(self.in_hand()) {
+        if spent >= self.seconds_to_dig(block) {
             self.connection.send(ToServer::Break { block: hit.block });
             // Negative: a short pause, during which the server answers.
             self.digging = Some((hit.block, -SECONDS_AFTER_BREAK));
@@ -450,6 +455,14 @@ impl Game {
             // Once per press.
             self.held_button = None;
             return self.connection.send(ToServer::Use { target });
+        }
+        if button == MouseButton::Right
+            && let Some(hit) = self.pointed_block()
+            && self.terrain.world.block(hit.block) == Block::EnchantingTable
+        {
+            // The offers that come back open the screen.
+            self.held_button = None;
+            return self.connection.send(ToServer::Open { block: hit.block });
         }
         if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
@@ -565,6 +578,12 @@ impl Game {
         self.digging = None;
         self.naming = SECONDS_OF_NAME;
         self.connection.send(ToServer::Hold { slot: slot as u8 });
+    }
+
+    fn seconds_to_dig(&self, block: Block) -> f64 {
+        let held = self.inventory.get(self.selected);
+        let efficiency = held.map_or(0, |held| held.level(Power::Efficiency));
+        block.seconds_to_dig(self.in_hand(), efficiency)
     }
 
     /// Air if our hand is empty.
@@ -693,7 +712,7 @@ impl Game {
                 && !self.terrain.world.block(block).is_model()
             {
                 let kind = self.terrain.world.block(block);
-                let broken = spent / kind.seconds_to_break(self.in_hand());
+                let broken = spent / self.seconds_to_dig(kind);
                 boxes.cracks(block, corner, broken, self.light_at(hit.before.as_dvec3()));
             }
         }
@@ -766,6 +785,7 @@ impl Game {
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
         hud::boss(&mut ui, self.boss);
+        hud::experience(&mut ui, self.experience);
         if self.show_stats {
             let position = Realm::local(self.player.body.position.floor());
             let lines = [
@@ -789,7 +809,7 @@ impl Game {
                 hud::hint(&mut ui, &text);
             }
             _ if self.naming > 0.0 && self.in_hand() != Block::Air => {
-                hud::hint(&mut ui, &self.in_hand().name());
+                hud::hint(&mut ui, &self.inventory[self.selected].title());
             }
             _ => {}
         }
@@ -797,7 +817,13 @@ impl Game {
             let mouse = ui.to_big_pixels(pockets.mouse);
             hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
             if pockets.window == hud::Window::Trade {
-                hud::offers(&mut ui, &self.inventory, &self.offers, mouse);
+                hud::offers(
+                    &mut ui,
+                    &self.inventory,
+                    &self.offers,
+                    self.experience.0,
+                    mouse,
+                );
             }
         } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");

@@ -68,6 +68,20 @@ fn render(
     boxes: &Boxes,
     name: &str,
 ) -> Image {
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    ui.label(2.0, 2.0, name);
+    render_with(device, queue, renderer, camera, boxes, &ui, name)
+}
+
+fn render_with(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut Renderer,
+    camera: &Camera,
+    boxes: &Boxes,
+    ui: &Ui,
+    name: &str,
+) -> Image {
     let size = wgpu::Extent3d {
         width: WIDTH,
         height: HEIGHT,
@@ -91,8 +105,6 @@ fn render(
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    let mut ui = Ui::new(WIDTH, HEIGHT);
-    ui.label(2.0, 2.0, name);
     renderer.draw(
         device,
         queue,
@@ -101,7 +113,7 @@ fn render(
         &Scene {
             camera,
             boxes,
-            ui: &ui,
+            ui,
             under_water: name == "under_water",
             time: match name {
                 "night" => world::DAY_SECONDS * 0.7,
@@ -693,4 +705,55 @@ fn a_village_is_drawn() {
         boxes.furniture(block, turn, place, corner, Light::DAY);
     }
     render(&device, &queue, &mut renderer, &camera, &boxes, "village");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn new_screens_are_drawn() {
+    use crate::hud;
+    use protocol::{Offer, Stack};
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut slots = vec![Stack::new(Block::Air, 0); protocol::SHOWN_SLOTS];
+    slots[0] = Stack::new(Block::DiamondPickaxe, 1);
+    slots[0].wear = 900;
+    slots[0].levels = [4, 2, 0, 1];
+    for (i, block) in [
+        Block::Lapis,
+        Block::Book,
+        Block::Paper,
+        Block::SugarCane,
+        Block::Emerald,
+    ]
+    .into_iter()
+    .chain([Block::Bookshelf, Block::EnchantingTable, Block::LapisOre])
+    .enumerate()
+    {
+        slots[i + 1] = Stack::new(block, 9 + i as u32);
+    }
+    let offers = [10, 20, 30].map(|levels| Offer {
+        wants: Stack::new(Block::Lapis, levels / 10),
+        gives: slots[0].clone(),
+        levels,
+        left: 1,
+    });
+    let mut ui = Ui::new(1920, 1080);
+    let mouse = (ui.width / 2.0 + 10.0, ui.height / 2.0 - 50.0);
+    hud::inventory(&mut ui, &slots, 0);
+    hud::health(&mut ui, 17);
+    hud::hunger(&mut ui, 12);
+    hud::experience(&mut ui, (24, 140));
+    hud::boss(&mut ui, 170);
+    hud::pockets(&mut ui, &slots, hud::Window::Trade, mouse);
+    hud::offers(&mut ui, &slots, &offers, 24, mouse);
+    let camera = Camera::new(DVec3::new(0.0, 100.0, 0.0));
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &Boxes::default(),
+        &ui,
+        "screens",
+    );
 }

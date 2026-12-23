@@ -11,6 +11,7 @@ use crate::ui::{Ui, WHITE, text_width};
 
 const SLOT: f32 = 20.0;
 const DARK: [u8; 4] = [0, 0, 0, 130];
+const GREEN: [u8; 4] = [140, 232, 84, 255];
 
 pub fn crosshair(ui: &mut Ui) {
     let (x, y) = ((ui.width / 2.0).floor(), (ui.height / 2.0).floor());
@@ -125,7 +126,8 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Table => "Crafting table",
         Window::Furnace { .. } => "Furnace",
         Window::Chest => "Chest",
-        Window::Trade => "Villager",
+        // See `offers`.
+        Window::Trade => "",
     };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
     if let Window::Furnace { fire, done } = window {
@@ -170,7 +172,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
     } else if let Some(slot) = hovered.and_then(|slot| slots.get(slot as usize))
         && slot.count > 0
     {
-        ui.label(mouse.0 + 8.0, mouse.1 - 10.0, &slot.block.name());
+        tooltip(ui, mouse, &slot.title());
     }
 }
 
@@ -195,7 +197,16 @@ pub fn offer_at(ui: &Ui, offers: &[Offer], (x, y): (f32, f32)) -> Option<u8> {
 }
 
 /// What a villager wants, and what they give for it.
-pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], mouse: (f32, f32)) {
+/// Or what a table does to the thing in hand.
+pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], level: u32, mouse: (f32, f32)) {
+    let (left, top, _) = places(ui, Window::Trade);
+    let is_table = offers.iter().all(|offer| offer.levels > 0);
+    let title = if is_table { "Enchanting" } else { "Villager" };
+    ui.text(left + 8.0, top + 5.0, title, WHITE);
+    if offers.is_empty() {
+        let help = "Hold a tool, a weapon or armor";
+        ui.text(left + 8.0, top + 30.0, help, [170, 170, 176, 255]);
+    }
     let hovered = offer_at(ui, offers, mouse);
     let places: Vec<_> = offer_places(ui, offers.len()).collect();
     for ((i, x, y), offer) in places.into_iter().zip(offers) {
@@ -205,7 +216,7 @@ pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], mouse: (f32, f32))
             .filter(|slot| slot.block == offer.wants.block)
             .map(|slot| slot.count)
             .sum();
-        let is_possible = offer.left > 0 && have >= offer.wants.count;
+        let is_possible = offer.left > 0 && have >= offer.wants.count && level >= offer.levels;
         let color = match (is_possible, hovered == Some(i as u8)) {
             (true, true) => [96, 124, 96, 255],
             (true, false) => [70, 90, 70, 255],
@@ -214,16 +225,45 @@ pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], mouse: (f32, f32))
         ui.rectangle(x, y, OFFER_WIDTH - 2.0, SLOT + 4.0, color);
         stack(ui, x + 4.0, y + 2.0, &offer.wants);
         let arrow = if offer.left > 0 { "->" } else { "x" };
-        ui.text(x + 1.9 * SLOT, y + 8.0, arrow, WHITE);
+        if offer.levels > 0 {
+            // The level it takes.
+            let color = if level >= offer.levels {
+                GREEN
+            } else {
+                [216, 96, 88, 255]
+            };
+            ui.text(x + 1.9 * SLOT, y + 8.0, &offer.levels.to_string(), color);
+        } else {
+            ui.text(x + 1.9 * SLOT, y + 8.0, arrow, WHITE);
+        }
         stack(ui, x + 2.9 * SLOT, y + 2.0, &offer.gives);
     }
     if let Some(offer) = hovered.and_then(|i| offers.get(i as usize)) {
         let name = |stack: &Stack| format!("{} {}", stack.count, stack.block.name());
         let text = match offer.left {
+            _ if offer.levels > 0 => offer.gives.title(),
             0 => "Come back later".into(),
             _ => format!("{} for {}", name(&offer.gives), name(&offer.wants)),
         };
-        ui.label(mouse.0 + 8.0, mouse.1 - 10.0, &text);
+        tooltip(ui, mouse, &text);
+    }
+}
+
+/// Next to the mouse, never off the screen. One line per power.
+fn tooltip(ui: &mut Ui, mouse: (f32, f32), text: &str) {
+    const LINE: f32 = 10.0;
+    let lines: Vec<&str> = text.split([':', ',']).map(str::trim).collect();
+    let widest = lines
+        .iter()
+        .map(|line| text_width(line))
+        .fold(0.0, f32::max);
+    let (width, height) = (widest + 5.0, lines.len() as f32 * LINE + 3.0);
+    let x = (mouse.0 + 8.0).min(ui.width - width).max(0.0);
+    let y = (mouse.1 - 10.0).min(ui.height - height).max(0.0);
+    ui.rectangle(x, y, width, height, [20, 12, 30, 235]);
+    for (i, line) in lines.iter().enumerate() {
+        let color = if i == 0 { WHITE } else { [186, 160, 220, 255] };
+        ui.text(x + 3.0, y + 2.0 + i as f32 * LINE, line, color);
     }
 }
 
@@ -231,10 +271,20 @@ fn stack(ui: &mut Ui, x: f32, y: f32, slot: &Stack) {
     if slot.count == 0 {
         return;
     }
+    if slot.is_enchanted() {
+        ui.rectangle(x, y, SLOT - 1.0, SLOT - 1.0, [136, 84, 190, 150]);
+    }
     if slot.block.is_flat() {
         ui.icon(x + 1.5, y + 1.5, 16.0, slot.block);
     } else {
         ui.icon(x + 3.5, y + 2.0, 12.0, slot.block);
+    }
+    if let Some(most) = slot.block.durability().filter(|_| slot.wear > 0) {
+        // From green to red.
+        let left = 1.0 - slot.wear as f32 / most as f32;
+        let color = [(255.0 * (1.0 - left)) as u8, (220.0 * left) as u8, 40, 255];
+        ui.rectangle(x + 2.0, y + 16.0, 15.0, 2.0, [0, 0, 0, 255]);
+        ui.rectangle(x + 2.0, y + 16.0, (15.0 * left).ceil(), 1.0, color);
     }
     // Obvious for tools.
     if slot.count > 1 || !slot.block.is_item() {
@@ -278,7 +328,7 @@ pub fn hunger(ui: &mut Ui, food: u8) {
     let right = hand_left(ui) + HAND_SLOTS as f32 * SLOT - 1.0;
     let top = ui.height - SLOT - 13.0;
     for leg in 0..10 {
-        let x = right - 7.0 - leg as f32 * 9.0;
+        let x = right - 7.0 - leg as f32 * 8.0;
         for (row, line) in SHAPE.iter().enumerate() {
             for (column, letter) in line.bytes().enumerate() {
                 // Worth 2, like hearts: the left half goes first.
@@ -303,6 +353,20 @@ pub fn flames(ui: &mut Ui, time: f64) {
         let jump = ((time * 9.0 + i as f64 * 2.0).sin() * 6.0) as f32;
         let top = ui.height - size * 0.72 + jump;
         ui.icon(i as f32 * size, top, size, Block::Fire);
+    }
+}
+
+/// The level, over a bar for the next one.
+pub fn experience(ui: &mut Ui, (level, part): (u32, u8)) {
+    let width = HAND_SLOTS as f32 * SLOT - 1.0;
+    let (left, top) = (hand_left(ui), ui.height - SLOT - 6.0);
+    ui.rectangle(left, top, width, 2.0, DARK);
+    ui.rectangle(left, top, (width * part as f32 / 255.0).floor(), 2.0, GREEN);
+    if level > 0 {
+        let text = level.to_string();
+        let x = ((ui.width - text_width(&text)) / 2.0).floor();
+        ui.text(x + 1.0, top - 7.0, &text, [0, 0, 0, 255]);
+        ui.text(x, top - 8.0, &text, GREEN);
     }
 }
 
@@ -331,7 +395,7 @@ pub fn breath(ui: &mut Ui, bubbles: u8) {
     let right = hand_left(ui) + HAND_SLOTS as f32 * SLOT - 1.0;
     let top = ui.height - SLOT - 23.0;
     for bubble in 0..bubbles {
-        let x = right - 7.0 - bubble as f32 * 9.0;
+        let x = right - 7.0 - bubble as f32 * 8.0;
         let blue = [120, 176, 236, 255];
         for (left, down, width, height) in [
             (2.0, 0.0, 3.0, 1.0),
@@ -369,7 +433,7 @@ pub fn armor(ui: &mut Ui, slots: &[Stack]) {
                 }
                 let full = points > plate * 2 + (column > 3) as u8;
                 let color = if full { [206, 210, 218, 255] } else { DARK };
-                let (x, y) = (left + plate as f32 * 9.0 + column as f32, top + row as f32);
+                let (x, y) = (left + plate as f32 * 8.0 + column as f32, top + row as f32);
                 ui.rectangle(x, y, 1.0, 1.0, color);
             }
         }
@@ -380,7 +444,7 @@ pub fn health(ui: &mut Ui, health: u8) {
     let left = hand_left(ui);
     let top = ui.height - SLOT - 13.0;
     for heart in 0..MAX_HEALTH / 2 {
-        let x = left + heart as f32 * 9.0;
+        let x = left + heart as f32 * 8.0;
         for (row, (start, width)) in [(1, 2), (0, 7), (0, 7), (1, 5), (2, 3), (3, 1)]
             .into_iter()
             .enumerate()

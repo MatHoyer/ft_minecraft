@@ -24,6 +24,7 @@ impl Block {
             || self.armor().is_some()
             || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
             || self == Self::Emerald
+            || (Self::Lapis as u8..=Self::Book as u8).contains(&(self as u8))
             || (Self::GlowstoneDust as u8..=Self::EyeOfEnder as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
@@ -46,6 +47,8 @@ impl Block {
             Stone => Cobblestone,
             CoalOre => Coal,
             DiamondOre => Diamond,
+            LapisOre => Lapis,
+            Bookshelf => Book,
             LitFurnace => Furnace,
             Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame
             | EndPortal => Air,
@@ -74,10 +77,11 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
-            | NetherBrick | Spawner | StoneBrick | EndStone => Some(Tool::Pickaxe),
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door => {
-                Some(Tool::Axe)
+            | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | EnchantingTable => {
+                Some(Tool::Pickaxe)
             }
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
+            | Bookshelf => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             _ => None,
@@ -113,11 +117,20 @@ impl Block {
         }
     }
 
-    /// Seconds to break it while holding something.
     pub fn seconds_to_break(self, held: Block) -> f64 {
+        self.seconds_to_dig(held, 0)
+    }
+
+    /// Seconds to break it while holding something, with this level of
+    /// `Power::Efficiency`.
+    pub fn seconds_to_dig(self, held: Block, efficiency: u8) -> f64 {
         let speed = match held.tool() {
             Some((tool, level)) if Some(tool) == self.best_tool() => {
-                TOOL_SPEEDS[level as usize - 1]
+                let bonus = match efficiency {
+                    0 => 0.0,
+                    level => (level as f64).powi(2) + 1.0,
+                };
+                TOOL_SPEEDS[level as usize - 1] + bonus
             }
             _ => 1.0,
         };
@@ -131,9 +144,11 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace => Some(WoodPickaxe),
-            Netherrack | NetherBrick | Spawner | StoneBrick | EndStone => Some(WoodPickaxe),
+            Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
+                Some(WoodPickaxe)
+            }
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
-            IronOre => Some(StonePickaxe),
+            IronOre | LapisOre => Some(StonePickaxe),
             GoldOre | DiamondOre => Some(IronPickaxe),
             Obsidian => Some(DiamondPickaxe),
             _ => None,

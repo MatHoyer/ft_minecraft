@@ -6,14 +6,11 @@ use protocol::{
     ARMOR_START, CARRIED_SLOT, CHEST_START, Click, FURNACE_START, GRID_START, HAND_SLOTS,
     INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
-use world::{Block, Recipe};
+use world::{Block, Power, Recipe};
 
 use crate::furnaces::{FUEL, INPUT, OUTPUT};
 
-pub const EMPTY: Stack = Stack {
-    block: Block::Air,
-    count: 0,
-};
+pub const EMPTY: Stack = Stack::new(Block::Air, 0);
 
 /// The screen that is open.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +23,8 @@ pub enum Window {
     Chest(IVec3),
     /// With this villager.
     Trade(u32),
+    /// The table there.
+    Enchant(IVec3),
 }
 
 pub struct Pockets {
@@ -140,16 +139,51 @@ impl Pockets {
     }
 
     /// Removes one from a slot of the inventory.
-    pub fn take_one(&mut self, slot: u8) {
-        if self.block(slot).is_some() {
-            take(&mut self.slots[slot as usize], 1);
+    pub fn take_one(&mut self, slot: u8) -> Stack {
+        match self.block(slot) {
+            Some(_) => take(&mut self.slots[slot as usize], 1),
+            None => EMPTY,
         }
+    }
+
+    pub fn stack(&self, slot: u8) -> &Stack {
+        self.slots[..INVENTORY_SLOTS]
+            .get(slot as usize)
+            .unwrap_or(&EMPTY)
+    }
+
+    /// Replaces what is in a slot of the inventory.
+    pub fn replace(&mut self, slot: u8, stack: Stack) {
+        if let Some(place) = self.slots[..INVENTORY_SLOTS].get_mut(slot as usize) {
+            *place = stack;
+        }
+    }
+
+    /// Uses a tool. `luck` is any number. Returns whether it broke.
+    pub fn wear_down(&mut self, slot: u8, uses: u16, luck: u32) -> bool {
+        let slot = self.slots[..INVENTORY_SLOTS].get_mut(slot as usize);
+        slot.is_some_and(|slot| wear_down(slot, uses, luck))
+    }
+
+    /// Every piece on the body. Returns whether one broke.
+    pub fn wear_armor_down(&mut self, uses: u16, luck: u32) -> bool {
+        let mut has_broken = false;
+        for piece in &mut self.slots[ARMOR_START..ARMOR_START + 4] {
+            has_broken |= wear_down(piece, uses, luck);
+        }
+        has_broken
+    }
+
+    /// The sum of the levels of a power on the body.
+    pub fn armor_level(&self, power: Power) -> u8 {
+        let pieces = &self.slots[ARMOR_START..ARMOR_START + 4];
+        pieces.iter().map(|piece| piece.level(power)).sum()
     }
 
     /// For what is alone in its slot: an empty bucket after a full one.
     pub fn turn_into(&mut self, slot: u8, block: Block) {
         if self.block(slot).is_some() {
-            self.slots[slot as usize] = Stack { block, count: 1 };
+            self.slots[slot as usize] = Stack::new(block, 1);
         }
     }
 
@@ -201,7 +235,10 @@ impl Pockets {
                 match self.window {
                     Window::Table => true,
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
-                    Window::Furnace(_) | Window::Chest(_) | Window::Trade(_) => false,
+                    Window::Furnace(_)
+                    | Window::Chest(_)
+                    | Window::Trade(_)
+                    | Window::Enchant(_) => false,
                 }
             }
             ARMOR_START.. => {
@@ -321,11 +358,26 @@ impl Pockets {
 
     fn update_result(&mut self) {
         let grid = std::array::from_fn(|i| self.slots[GRID_START + i].block);
-        self.slots[RESULT_SLOT] = Recipe::find(&grid).map_or(EMPTY, |recipe| Stack {
-            block: recipe.makes,
-            count: recipe.count,
-        });
+        self.slots[RESULT_SLOT] =
+            Recipe::find(&grid).map_or(EMPTY, |recipe| Stack::new(recipe.makes, recipe.count));
     }
+}
+
+fn wear_down(stack: &mut Stack, uses: u16, luck: u32) -> bool {
+    let Some(most) = stack.block.durability().filter(|_| stack.count > 0) else {
+        return false;
+    };
+    // Half of the time with the first level, a third with the second.
+    let resists = !luck.is_multiple_of(stack.level(Power::Unbreaking) as u32 + 1);
+    if resists {
+        return false;
+    }
+    stack.wear += uses;
+    let is_broken = stack.wear >= most;
+    if is_broken {
+        *stack = EMPTY;
+    }
+    is_broken
 }
 
 fn armor_slot(block: Block) -> Option<usize> {
@@ -341,8 +393,8 @@ fn pour(from: &mut Stack, to: &mut Stack, most: u32) -> bool {
     let room = from.block.most_in_slot().saturating_sub(to.count);
     let moved = take(from, room.min(most));
     if moved.count > 0 {
-        to.count += moved.count;
-        to.block = moved.block;
+        let count = to.count + moved.count;
+        *to = Stack { count, ..moved };
     }
     moved.count > 0
 }
@@ -352,12 +404,15 @@ pub fn take(slot: &mut Stack, most: u32) -> Stack {
     if count == 0 {
         return EMPTY;
     }
-    let block = slot.block;
+    let taken = Stack {
+        count,
+        ..slot.clone()
+    };
     slot.count -= count;
     if slot.count == 0 {
         *slot = EMPTY;
     }
-    Stack { block, count }
+    taken
 }
 
 #[cfg(test)]
@@ -371,10 +426,7 @@ mod tests {
     const RESULT: u8 = RESULT_SLOT as u8;
 
     fn with(things: &[(Block, u32)]) -> Pockets {
-        let stack = |(block, count): &(Block, u32)| Stack {
-            block: *block,
-            count: *count,
-        };
+        let stack = |(block, count): &(Block, u32)| Stack::new(*block, *count);
         Pockets::new(things.iter().map(stack).collect())
     }
 
@@ -386,6 +438,25 @@ mod tests {
         let slots = pockets.slots.iter().enumerate();
         let same = slots.filter(|(i, slot)| *i != RESULT_SLOT && slot.block == block);
         same.map(|(_, slot)| slot.count).sum()
+    }
+
+    #[test]
+    fn tools_wear_out_and_keep_their_wear() {
+        let mut pockets = with(&[(Block::WoodPickaxe, 1), (Block::Dirt, 5)]);
+        assert!(!pockets.wear_down(0, 1, 0) && !pockets.wear_down(1, 1, 0));
+        pockets.slots[0].levels = [2, 1, 0, 0];
+        assert!(!pockets.wear_down(0, 1, 1), "it resists half of the time");
+        pockets.click(0, &LEFT);
+        pockets.click(7, &LEFT);
+        assert_eq!(pockets.stack(7).wear, 1);
+        assert_eq!(pockets.stack(7).level(Power::Efficiency), 2);
+        let taken = pockets.take_one(7);
+        assert_eq!((taken.wear, taken.levels), (1, [2, 1, 0, 0]));
+        assert_eq!(pockets.give(taken).count, 0);
+        let broken = (0..100).filter(|_| pockets.wear_down(0, 1, 0)).count();
+        assert_eq!(broken, 1);
+        assert_eq!(pockets.block(0), None);
+        assert_eq!(pockets.stack(1).count, 5);
     }
 
     #[test]
@@ -461,10 +532,7 @@ mod tests {
         pockets.click(furnace + 2, &LEFT);
         assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Dirt, 1));
         pockets.click(2, &LEFT);
-        pockets.slots[FURNACE_START + OUTPUT] = Stack {
-            block: Block::Glass,
-            count: 2,
-        };
+        pockets.slots[FURNACE_START + OUTPUT] = Stack::new(Block::Glass, 2);
         pockets.click(furnace + 2, &LEFT);
         assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Glass, 2));
     }
@@ -526,7 +594,7 @@ mod tests {
             assert!(pockets.slots.iter().all(is_fine));
         }
         let (block, count) = (Block::Dirt, 64);
-        while pockets.give(Stack { block, count }).count == 0 {}
-        assert_eq!(pockets.give(Stack { block, count }).count, 64);
+        while pockets.give(Stack::new(block, count)).count == 0 {}
+        assert_eq!(pockets.give(Stack::new(block, count)).count, 64);
     }
 }

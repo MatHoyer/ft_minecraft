@@ -1,10 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{CHEST_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use protocol::{
+    CHEST_SLOTS, FURNACE_START, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH, Stack, ToClient,
+    ToServer,
+};
 use world::{
-    Block, Body, Column, DAY_SECONDS, Pool, Realm, VIEW_COLUMNS, World, background_threads,
-    columns_around,
+    Block, Body, Column, DAY_SECONDS, Pool, Power, Realm, Tool, VIEW_COLUMNS, World,
+    background_threads, columns_around,
 };
 use worldgen::{ARRIVAL, Generator, Stronghold};
 
@@ -12,12 +15,13 @@ use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
     dragon::{Act as DragonAct, Cloud, Crystal, Dragon, MOST_HEALTH},
     falling::{self, Falling},
-    furnaces::Furnace,
+    furnaces::{Furnace, OUTPUT},
     hunger::{Hunger, MOST, RESERVE},
     items::Item,
     monsters::{Deed, Monster, MonsterKind},
     nature,
     network::{Event, Outbox},
+    orbs::{self, Orb},
     player::Player,
     pockets::{EMPTY, Window},
     save::{Save, SavedPlayer},
@@ -45,6 +49,7 @@ const FIREBALL_RADIUS: i32 = 2;
 /// To the dragon it was healing.
 const CRYSTAL_DAMAGE: u8 = 10;
 const DRAGON_DAMAGE: u8 = 8;
+const DRAGON_POINTS: u32 = 12_000;
 const SECONDS_OF_FUSE: f64 = 4.0;
 /// Before water, lava and sand move.
 const SECONDS_TO_FLOW: f64 = 0.25;
@@ -67,6 +72,7 @@ pub struct Game {
     items: Vec<Item>,
     monsters: Vec<Monster>,
     shots: Vec<Shot>,
+    orbs: Vec<Orb>,
     falling: Vec<Falling>,
     /// Places where something changed nearby, and for how many seconds: water
     /// or sand may move there.
@@ -123,6 +129,7 @@ impl Game {
             items: Vec::new(),
             monsters: Vec::new(),
             shots: Vec::new(),
+            orbs: Vec::new(),
             falling: Vec::new(),
             stirred: HashMap::new(),
             furnaces: save.load_furnaces(),
@@ -184,6 +191,7 @@ impl Game {
             inventory: Vec::new(),
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         });
         log::info!("{name} joined");
         let mut player = Player::new(client, name, outbox, saved);
@@ -234,14 +242,29 @@ impl Game {
                 let kind = self.world.block(block);
                 let is_hard = kind.seconds_to_break(player.in_hand()).is_infinite();
                 if player.can_reach(block) && kind.is_breakable() && !is_hard && block.y > 0 {
-                    let held = player.in_hand();
+                    let held = player.held().clone();
                     player.hunger.tire(0.005);
-                    self.break_block(block, held);
+                    self.break_block(block, &held);
+                    if kind.seconds_to_break(Block::Air) > 0.0 {
+                        let is_sword = matches!(held.block.tool(), Some((Tool::Sword, _)));
+                        self.use_tool(index, 1 + is_sword as u16);
+                    }
                 }
             }
             ToServer::Hold { slot } => player.hold(slot),
             ToServer::Click { slot, click } => {
+                let output = |player: &Player| match player.pockets.window {
+                    Window::Furnace(_) if slot as usize == FURNACE_START + OUTPUT => {
+                        player.pockets.furnace()[OUTPUT].count
+                    }
+                    _ => 0,
+                };
+                let before = output(player);
                 let thrown = player.pockets.click(slot, &click);
+                let smelted = before.saturating_sub(output(player));
+                if smelted > 0 {
+                    player.earn(smelted.div_ceil(3));
+                }
                 match player.pockets.window {
                     Window::Furnace(position) => {
                         if let Some(furnace) = self.furnaces.get_mut(&position) {
@@ -255,7 +278,7 @@ impl Game {
                             self.show_chest(position);
                         }
                     }
-                    Window::Inventory | Window::Table | Window::Trade(_) => {}
+                    Window::Inventory | Window::Table | Window::Trade(_) | Window::Enchant(_) => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
@@ -266,6 +289,9 @@ impl Game {
                     self.toggle_door(block);
                 } else if kind.base() == Block::Bed {
                     self.lie_down(index, block);
+                } else if kind == Block::EnchantingTable {
+                    player.pockets.window = Window::Enchant(block);
+                    self.show_enchantings(index, block);
                 } else if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
                 } else if kind.base() == Block::Chest {
@@ -281,10 +307,10 @@ impl Game {
             ToServer::Open { .. } => {}
             ToServer::Close {} => self.close_pockets(index),
             ToServer::Drop { slot } => {
-                if let Some(block) = player.pockets.block(slot) {
-                    player.pockets.take_one(slot);
+                if player.pockets.block(slot).is_some() {
+                    let stack = player.pockets.take_one(slot);
                     player.send_inventory();
-                    self.throw(index, Stack { block, count: 1 });
+                    self.throw(index, stack);
                 }
             }
             ToServer::Place { block, slot } => self.place(index, block, slot),
@@ -309,6 +335,7 @@ impl Game {
                 } else if player.in_hand() == Block::Shears && animal.shear() {
                     let count = 1 + self.luck() % 3;
                     self.drop(Block::Wool, count, position);
+                    self.use_tool(index, 1);
                     self.make_noise(Noise::Break {}, position);
                 }
             }
@@ -334,7 +361,9 @@ impl Game {
                 self.make_noise(Noise::Place {}, position);
             }
             ToServer::Land { blocks } => {
-                let damage = world::fall_damage(blocks);
+                let softer = player.pockets.armor_level(Power::FeatherFalling) as f32 * 0.12;
+                let damage = world::fall_damage(blocks) as f32 * (1.0 - softer);
+                let damage = damage.ceil() as u8;
                 if damage > 0 {
                     self.wound(index, damage);
                 }
@@ -354,8 +383,10 @@ impl Game {
 
     fn trade(&mut self, index: usize, offer: u8) {
         let player = &mut self.players[index];
-        let Window::Trade(villager) = player.pockets.window else {
-            return;
+        let villager = match player.pockets.window {
+            Window::Trade(villager) => villager,
+            Window::Enchant(table) => return self.enchant(index, table, offer),
+            _ => return,
         };
         let Some(villager) = self.animals.iter_mut().find(|a| a.id == villager) else {
             return;
@@ -377,6 +408,110 @@ impl Game {
         player.send_inventory();
         self.throw(index, left);
         self.make_noise(Noise::Hum {}, position);
+        let points = 3 + self.luck() % 4;
+        self.add_experience(points, position);
+    }
+
+    /// What the table makes of the thing in hand: three choices, better with
+    /// bookshelves around.
+    fn enchantings(&self, index: usize, table: IVec3) -> Vec<Offer> {
+        const MOST_SHELVES: usize = 15;
+        let player = &self.players[index];
+        let held = player.held();
+        if !held.block.can_be_enchanted() || held.is_enchanted() {
+            return Vec::new();
+        }
+        // The square two blocks away, corners too.
+        let shelves = (-2..=2)
+            .flat_map(|x| (-2..=2).map(move |z| (x, z)))
+            .filter(|(x, z): &(i32, i32)| x.abs().max(z.abs()) == 2)
+            .flat_map(|(x, z)| [0, 1].map(|y| table + IVec3::new(x, y, z)))
+            .filter(|place| self.world.block(*place) == Block::Bookshelf)
+            .count();
+        let best = (2 + 2 * shelves.min(MOST_SHELVES) as u32).min(30);
+        [(best / 3).max(1), (best * 2 / 3).max(1), best]
+            .into_iter()
+            .zip(1..)
+            .map(|(levels, price)| {
+                let mixed = (player.enchantings * 4 + price).wrapping_mul(0x9e37_79b9);
+                let luck = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d);
+                Offer {
+                    wants: Stack::new(Block::Lapis, price),
+                    gives: Stack {
+                        levels: held.block.enchanted(levels, luck),
+                        ..held.clone()
+                    },
+                    levels,
+                    left: 1,
+                }
+            })
+            .collect()
+    }
+
+    fn show_enchantings(&mut self, index: usize, table: IVec3) {
+        let offers = self.enchantings(index, table);
+        self.players[index].send(ToClient::Offers { offers });
+    }
+
+    fn enchant(&mut self, index: usize, table: IVec3, offer: u8) {
+        let offers = self.enchantings(index, table);
+        let Some(chosen) = offers.into_iter().nth(offer as usize) else {
+            return;
+        };
+        let is_table = self.world.block(table) == Block::EnchantingTable;
+        let player = &mut self.players[index];
+        let is_able = player.experience.0 >= chosen.levels && player.can_reach(table);
+        if !is_table || !is_able || !player.pockets.pay(&chosen.wants) {
+            return;
+        }
+        // The price is the same in levels.
+        player.experience = (player.experience.0 - chosen.wants.count, 0);
+        player.enchantings = player.enchantings.wrapping_mul(31).wrapping_add(7) % 1_000_000;
+        player.send_experience();
+        player.replace_held(chosen.gives);
+        self.show_enchantings(index, table);
+        self.make_noise(Noise::Chime {}, table.as_dvec3() + 0.5);
+    }
+
+    /// Wears what is in hand.
+    fn use_tool(&mut self, index: usize, uses: u16) {
+        let luck = self.luck();
+        if self.players[index].use_tool(uses, luck) {
+            self.make_noise(Noise::Break {}, self.players[index].eyes());
+        }
+    }
+
+    /// As a few lights that someone has to take.
+    fn add_experience(&mut self, points: u32, position: DVec3) {
+        const MOST_ORBS: usize = 200;
+        const PER_ORB: u32 = 5;
+        let count = points.div_ceil(PER_ORB).min(12);
+        for i in 0..count {
+            let points = points / count + (i < points % count) as u32;
+            if self.orbs.len() < MOST_ORBS {
+                let id = self.new_id();
+                self.orbs
+                    .push(Orb::new(id, points, position + DVec3::Y * 0.3));
+            }
+        }
+    }
+
+    fn move_orbs(&mut self, seconds: f64) {
+        let players: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
+        let mut taken = Vec::new();
+        self.orbs
+            .retain_mut(|orb| match orb.tick(&self.world, &players, seconds) {
+                orbs::End::None => true,
+                orbs::End::Gone => false,
+                orbs::End::Taken(index) => {
+                    taken.push((index, orb.points));
+                    false
+                }
+            });
+        for (index, points) in taken {
+            self.players[index].earn(points);
+            self.make_noise(Noise::Chime {}, self.players[index].eyes());
+        }
     }
 
     fn use_on(&mut self, index: usize, position: IVec3) {
@@ -386,21 +521,20 @@ impl Game {
         if held.is_hoe() && block.can_be_tilled() && !above.is_opaque() {
             // The grass on it goes away.
             if above.is_plant() {
-                self.break_block(position + IVec3::Y, Block::Air);
+                self.break_block(position + IVec3::Y, &EMPTY);
             }
             self.set_block(position, Block::Farmland);
+            self.use_tool(index, 1);
         } else if held == Block::FlintAndSteel && block == Block::Tnt {
             self.light(position, SECONDS_OF_FUSE);
+            self.use_tool(index, 1);
         } else if held == Block::Bucket
             && let Some(full) = block.in_bucket()
         {
             self.set_block(position, Block::Air);
             let player = &mut self.players[index];
             player.take_from_hand();
-            let left = player.pockets.give(Stack {
-                block: full,
-                count: 1,
-            });
+            let left = player.pockets.give(Stack::new(full, 1));
             player.send_inventory();
             self.throw(index, left);
         } else if held == Block::EyeOfEnder && block == Block::EndFrame {
@@ -474,7 +608,8 @@ impl Game {
             .for_each(|stack| self.throw(index, stack));
     }
 
-    fn break_block(&mut self, position: IVec3, held: Block) {
+    fn break_block(&mut self, position: IVec3, tool: &Stack) {
+        let held = tool.block;
         let block = self.world.block(position);
         if block.base() == Block::Chest {
             // Nobody opened it yet: what is in it falls.
@@ -483,17 +618,31 @@ impl Game {
         self.set_block(position, Block::Air);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         let luck = self.luck();
-        if let Some(harvest) = block.harvest(held, luck) {
-            for (block, count) in harvest {
+        let is_whole = !block.is_farmland() && !block.is_crop() && !block.is_furnace();
+        // As many times more as the level, at best.
+        let times = match block.is_multiplied() {
+            true => 1 + (luck >> 9) % (tool.level(Power::Fortune) as u32 + 1),
+            false => 1,
+        };
+        if tool.level(Power::SilkTouch) > 0 && is_whole && block.drops_with(held) {
+            if block != Block::Spawner {
+                self.drop(block.base(), 1, position.as_dvec3());
+            }
+        } else if let Some(harvest) = block.harvest(held, luck) {
+            for (block, count) in harvest.map(|(block, count)| (block, count * times)) {
                 self.drop(block, count, position.as_dvec3());
             }
         } else if block.drops_with(held) && block.drop() != Block::Air {
-            self.drop(block.drop(), 1, position.as_dvec3());
+            self.drop(block.drop(), times, position.as_dvec3());
+        }
+        if held != Block::Air && tool.level(Power::SilkTouch) == 0 && block.drops_with(held) {
+            let points = block.experience(luck >> 4);
+            self.add_experience(points, position.as_dvec3() + 0.5);
         }
         // Plants and doors can't float.
         let above = self.world.block(position + IVec3::Y);
         if above.is_plant() || above.other_half() == Some(IVec3::Y) {
-            self.break_block(position + IVec3::Y, held);
+            self.break_block(position + IVec3::Y, tool);
         }
     }
 
@@ -553,7 +702,10 @@ impl Game {
                 && self.world.block(*place).is_replaceable()
                 && !(block.is_solid() && self.is_someone_in(*place))
         });
-        let needs_floor = block.is_plant() || block == Block::Door;
+        if block == Block::SugarCane && !world::can_hold_cane(&self.world, position) {
+            return;
+        }
+        let needs_floor = block.is_plant() && block != Block::SugarCane || block == Block::Door;
         if player.can_reach(position) && has_room && (!needs_floor || below.is_opaque()) {
             for (place, block) in parts {
                 self.set_block(place, block);
@@ -567,8 +719,13 @@ impl Game {
             }
             let player = &mut self.players[index];
             match held.left_over() {
+                Some(block) if block == held => {
+                    player.pockets.wear_down(slot, 1, 0);
+                }
                 Some(block) => player.pockets.turn_into(slot, block),
-                None => player.pockets.take_one(slot),
+                None => {
+                    player.pockets.take_one(slot);
+                }
             }
             player.send_inventory();
             self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
@@ -974,7 +1131,7 @@ impl Game {
             }
             // Washed away.
             if before.is_plant() && next.is_water() {
-                self.break_block(position, Block::Air);
+                self.break_block(position, &EMPTY);
             }
             self.set_block(position, next);
             if before.is_liquid() && next.is_solid() {
@@ -1016,7 +1173,7 @@ impl Game {
                     let there = self.world.block(place);
                     if there.is_passable() {
                         if there.is_plant() {
-                            self.break_block(place, Block::Air);
+                            self.break_block(place, &EMPTY);
                         }
                         self.set_block(place, block);
                     } else {
@@ -1042,7 +1199,16 @@ impl Game {
 
     fn attack(&mut self, attacker: usize, target: u32) {
         let player = &self.players[attacker];
-        let (from, damage) = (player.body.position, player.in_hand().damage());
+        let (from, held) = (player.body.position, player.held());
+        let sharpness = held.level(Power::Sharpness);
+        let damage = held.block.damage() + sharpness.div_ceil(2) + (sharpness > 0) as u8;
+        let looting = held.level(Power::Looting);
+        // Swords are made for this.
+        let uses = match held.block.tool() {
+            Some((Tool::Sword, _)) => 1,
+            Some(_) => 2,
+            None => 0,
+        };
         // Fireballs can be sent back.
         let ball = self.shots.iter_mut().find(|shot| shot.id == target);
         if let Some(ball) = ball.filter(|ball| ball.position.distance(from) < REACH + 2.5) {
@@ -1061,6 +1227,10 @@ impl Game {
         let is_close =
             is_dragon || all.any(|(id, place)| id == target && from.distance(place) < REACH + 1.5);
         if is_close && target != player.id {
+            if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
+                monster.hunter = Some(looting);
+            }
+            self.use_tool(attacker, uses);
             self.strike(target, damage, from);
         }
     }
@@ -1084,6 +1254,8 @@ impl Game {
             let position = animal.body.position;
             animal.hurt(damage, from);
             if animal.health == 0 {
+                let points = 1 + self.luck() % 3;
+                self.add_experience(points, position);
                 let animal = self.animals.swap_remove(index);
                 self.drop_loot(&animal);
             }
@@ -1103,7 +1275,7 @@ impl Game {
 
     fn drop(&mut self, block: Block, count: u32, position: DVec3) {
         for _ in 0..count {
-            self.drop_item(Stack { block, count: 1 }, position.floor().as_ivec3());
+            self.drop_item(Stack::new(block, 1), position.floor().as_ivec3());
         }
     }
 
@@ -1280,7 +1452,19 @@ impl Game {
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
         let player = &self.players[index];
         let points = player.pockets.armor().map(Block::protection).iter().sum();
-        if self.wound(index, world::soften(damage, points)) {
+        let damage_left = world::soften(damage, points);
+        let magic = player.pockets.armor_level(Power::Protection);
+        let damage_left = world::soften(damage_left, magic);
+        let luck = self.luck();
+        let player = &mut self.players[index];
+        let has_broken = player
+            .pockets
+            .wear_armor_down((damage as u16 / 4).max(1), luck);
+        player.send_inventory();
+        if has_broken {
+            self.make_noise(Noise::Break {}, from);
+        }
+        if self.wound(index, damage_left) {
             let player = &mut self.players[index];
             let away = (player.body.position - from)
                 .with_y(0.0)
@@ -1336,17 +1520,24 @@ impl Game {
             let is_lost = monster.body.position.y < Realm::VOID;
             let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
             if deed != Deed::Nothing {
-                deeds.push((deed, monster.id, monster.kind, monster.body.position));
+                let position = monster.body.position;
+                deeds.push((deed, monster.id, monster.kind, position, monster.hunter));
             }
             !leaves
         });
-        for (deed, id, kind, position) in deeds {
+        for (deed, id, kind, position, hunter) in deeds {
             match deed {
                 Deed::Nothing | Deed::Leave => {}
                 Deed::Die => {
                     let luck = self.luck();
+                    let more = (luck >> 7) % (hunter.unwrap_or(0) as u32 + 1);
+                    if hunter.is_some() {
+                        let points = if kind == MonsterKind::Blaze { 10 } else { 5 };
+                        self.add_experience(points, position);
+                    }
                     for (block, count) in kind.loot(luck) {
-                        self.drop(block, count, position);
+                        let more = if count > 0 { more } else { 0 };
+                        self.drop(block, count + more, position);
                     }
                 }
                 Deed::Call => self.make_noise(kind.voice(), position),
@@ -1453,13 +1644,19 @@ impl Game {
                 let Some(slot) = player.pockets.find(Block::Arrow) else {
                     return;
                 };
-                player.pockets.take_one(slot);
+                let strength = player.held().level(Power::Strength);
+                let is_endless = player.held().level(Power::Infinity) > 0;
+                if !is_endless {
+                    player.pockets.take_one(slot);
+                }
                 player.send_inventory();
                 let speed = power.clamp(0.1, 1.0) as f64 * FULL_SPEED;
                 self.shoot(ShotKind::Arrow, eyes, look * speed, id);
                 if let Some(shot) = self.shots.last_mut() {
-                    shot.is_free = true;
+                    shot.is_free = !is_endless;
+                    shot.strength = strength;
                 }
+                self.use_tool(index, 1);
             }
             Block::EyeOfEnder if Realm::at(eyes.x as i32) == Realm::Overworld => {
                 player.take_from_hand();
@@ -1536,6 +1733,11 @@ impl Game {
                         continue;
                     }
                     let from = shot.position - shot.velocity;
+                    let is_player = self.players.iter().any(|p| p.id == shot.owner);
+                    let monster = self.monsters.iter_mut().find(|m| m.id == id && is_player);
+                    if let Some(monster) = monster {
+                        monster.hunter = monster.hunter.or(Some(0));
+                    }
                     self.strike(id, shot.damage(), from);
                     let burns = shot.kind == ShotKind::Ember;
                     if let Some(player) = self.players.iter_mut().find(|p| p.id == id && burns) {
@@ -1567,7 +1769,7 @@ impl Game {
             return false;
         };
         let (block, count) = (Block::Arrow, 1);
-        if player.pockets.give(Stack { block, count }).count > 0 {
+        if player.pockets.give(Stack::new(block, count)).count > 0 {
             return false;
         }
         player.send_inventory();
@@ -1790,6 +1992,7 @@ impl Game {
             DragonAct::Dead => {
                 self.dragon = None;
                 self.crystals.clear();
+                self.add_experience(DRAGON_POINTS, perch);
                 self.roar(&there);
                 for player in &mut self.players {
                     player.tell("The ender dragon is dead! The way home is open");
@@ -1834,7 +2037,7 @@ impl Game {
             let place = low.as_ivec3() + offset;
             let block = self.world.block(place);
             if block.is_breakable() && block != Block::EndStone && !block.is_blast_proof() {
-                self.break_block(place, Block::Air);
+                self.break_block(place, &EMPTY);
             }
         }
     }
@@ -1984,6 +2187,7 @@ impl Game {
         self.tick_furnaces(seconds);
         self.move_monsters(seconds);
         self.move_shots(seconds);
+        self.move_orbs(seconds);
         self.flow(seconds);
         self.move_falling(seconds);
         self.endure(seconds);
@@ -2046,6 +2250,7 @@ impl Game {
             .chain(self.items.iter().map(Item::entity))
             .chain(self.monsters.iter().map(Monster::entity))
             .chain(self.shots.iter().map(Shot::entity))
+            .chain(self.orbs.iter().map(Orb::entity))
             .chain(self.falling.iter().map(Falling::entity))
             .chain(self.animals.iter().map(Animal::entity))
             .chain(self.dragon.iter().map(Dragon::entity))
@@ -2218,7 +2423,7 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
     };
     let (block, most) = all[luck as usize % all.len()];
     let count = 1 + (luck >> 6) % most;
-    Stack { block, count }
+    Stack::new(block, count)
 }
 
 fn column_of(position: DVec3) -> IVec2 {
@@ -2251,6 +2456,7 @@ mod tests {
             inventory: Vec::new(),
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2286,7 +2492,7 @@ mod tests {
         column[0] = Arc::new(Chunk::filled(Block::Stone));
         game.world.columns.insert(IVec2::ZERO, column);
         let (outbox, _messages) = Outbox::for_tests();
-        let one = |block| Stack { block, count: 1 };
+        let one = |block| Stack::new(block, 1);
         let start = DVec3::new(4.5, 32.0, 16.5);
         let saved = SavedPlayer {
             position: start,
@@ -2296,6 +2502,7 @@ mod tests {
                 .into(),
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2337,13 +2544,14 @@ mod tests {
         column[0] = Arc::new(Chunk::filled(Block::Stone));
         game.world.columns.insert(IVec2::ZERO, column);
         let (outbox, _messages) = Outbox::for_tests();
-        let one = |block| Stack { block, count: 1 };
+        let one = |block| Stack::new(block, 1);
         let saved = SavedPlayer {
             position: DVec3::new(4.5, 32.0, 4.5),
             health: MAX_HEALTH,
             inventory: [Block::WaterBucket, Block::FlintAndSteel].map(one).into(),
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2397,7 +2605,7 @@ mod tests {
             std::env::temp_dir().join(format!("ft_minecraft_portal_{}", std::process::id()));
         let mut game = Game::new(Save::open(&folder, 1).unwrap());
         let (outbox, _messages) = Outbox::for_tests();
-        let one = |block| Stack { block, count: 1 };
+        let one = |block| Stack::new(block, 1);
         let home = game.spawn;
         let saved = SavedPlayer {
             position: home,
@@ -2405,6 +2613,7 @@ mod tests {
             inventory: vec![one(Block::FlintAndSteel)],
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2478,12 +2687,10 @@ mod tests {
         let saved = SavedPlayer {
             position: game.spawn,
             health: MAX_HEALTH,
-            inventory: vec![Stack {
-                block: Block::EyeOfEnder,
-                count: 13,
-            }],
+            inventory: vec![Stack::new(Block::EyeOfEnder, 13)],
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2544,12 +2751,10 @@ mod tests {
         let saved = SavedPlayer {
             position,
             health: MAX_HEALTH,
-            inventory: vec![Stack {
-                block: Block::Bow,
-                count: 1,
-            }],
+            inventory: vec![Stack::new(Block::Bow, 1)],
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2612,7 +2817,7 @@ mod tests {
         let mut game = Game::new(Save::open(&folder, 1).unwrap());
         let (outbox, _messages) = Outbox::for_tests();
         let place = DVec3::new(4.5, 80.0, 4.5);
-        let stack = |block, count| Stack { block, count };
+        let stack = |block, count| Stack::new(block, count);
         let saved = SavedPlayer {
             position: place,
             health: MAX_HEALTH,
@@ -2620,6 +2825,7 @@ mod tests {
             inventory: vec![stack(Block::Wheat, 15), stack(Block::Wheat, 45)],
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2658,6 +2864,74 @@ mod tests {
     }
 
     #[test]
+    fn tools_wear_and_a_table_makes_them_better() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_enchant_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let air: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        game.world.columns.insert(IVec2::ZERO, air);
+        let (outbox, _messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: DVec3::new(8.5, 32.0, 8.5),
+            health: MAX_HEALTH,
+            inventory: vec![
+                Stack::new(Block::DiamondPickaxe, 1),
+                Stack::new(Block::Lapis, 5),
+            ],
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        // Diamonds give points.
+        let ore = IVec3::new(9, 32, 10);
+        game.set_block(ore, Block::DiamondOre);
+        game.act(0, ToServer::Break { block: ore });
+        assert_eq!(game.players[0].held().wear, 1);
+        assert!(!game.orbs.is_empty());
+        for _ in 0..3 * 20 {
+            game.move_orbs(0.05);
+        }
+        assert!(game.orbs.is_empty());
+        // 7 are enough for a level.
+        assert!(game.players[0].experience > (0, 2));
+
+        let table = IVec3::new(10, 32, 8);
+        game.set_block(table, Block::EnchantingTable);
+        game.act(0, ToServer::Open { block: table });
+        let strengths = |game: &Game| -> Vec<u32> {
+            let offers = game.enchantings(0, table);
+            offers.iter().map(|offer| offer.levels).collect()
+        };
+        assert_eq!(strengths(&game), [1, 1, 2]);
+        for i in -2..=2 {
+            for side in [(i, -2), (i, 2), (-2, i), (2, i)] {
+                let place = table + IVec3::new(side.0, 0, side.1);
+                game.set_block(place, Block::Bookshelf);
+            }
+        }
+        assert_eq!(strengths(&game), [10, 20, 30]);
+        game.act(0, ToServer::Trade { offer: 2 });
+        assert!(!game.players[0].held().is_enchanted(), "not enough levels");
+        game.players[0].earn(1395);
+        assert_eq!(game.players[0].experience.0, 30);
+        game.act(0, ToServer::Trade { offer: 2 });
+        let held = game.players[0].held().clone();
+        assert_eq!((held.wear, held.level(Power::Efficiency)), (1, 5));
+        assert_eq!(game.players[0].experience, (27, 0));
+        assert_eq!(game.players[0].pockets.stack(1).count, 2);
+        assert_eq!(strengths(&game), [0; 0], "once is enough");
+        // All of it is saved.
+        game.save();
+        let saved = game.save.load_player("Steve").unwrap();
+        assert_eq!(saved.inventory[0], held);
+        assert_eq!(saved.experience, (27, 0));
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_field_is_tilled_planted_and_harvested() {
         let folder =
             std::env::temp_dir().join(format!("ft_minecraft_field_{}", std::process::id()));
@@ -2666,13 +2940,14 @@ mod tests {
         column[0] = Arc::new(Chunk::filled(Block::Dirt));
         game.world.columns.insert(IVec2::ZERO, column);
         let (outbox, _messages) = Outbox::for_tests();
-        let one = |block| Stack { block, count: 1 };
+        let one = |block| Stack::new(block, 1);
         let saved = SavedPlayer {
             position: DVec3::new(4.5, 32.0, 4.5),
             health: MAX_HEALTH,
             inventory: vec![one(Block::WoodHoe), one(Block::Seeds)],
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2688,7 +2963,7 @@ mod tests {
         game.set_block(crop, Block::WheatStage7);
         game.items.clear();
         // Without the ground, the crop falls too.
-        game.break_block(soil, Block::Air);
+        game.break_block(soil, &EMPTY);
         assert_eq!(game.world.block(crop), Block::Air);
         let mut fallen: Vec<Block> = game.items.iter().map(|item| item.stack.block).collect();
         fallen.sort_by_key(|block| *block as u8);
@@ -2715,12 +2990,10 @@ mod tests {
             let saved = SavedPlayer {
                 position: DVec3::new(4.5, 32.0, 4.5),
                 health: MAX_HEALTH,
-                inventory: vec![Stack {
-                    block: Block::Diamond,
-                    count: 5,
-                }],
+                inventory: vec![Stack::new(Block::Diamond, 5)],
                 home: None,
                 food: (MOST, RESERVE),
+                experience: (0, 0),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -2763,13 +3036,14 @@ mod tests {
         for id in 1..3 {
             let (outbox, messages) = Outbox::for_tests();
             keep.push(messages);
-            let stack = |block| Stack { block, count: 5 };
+            let stack = |block| Stack::new(block, 5);
             let saved = SavedPlayer {
                 position: DVec3::new(10.5, 32.0, 10.5),
                 health: MAX_HEALTH,
                 inventory: vec![stack(Block::Door), stack(Block::Bed), stack(Block::Chest)],
                 home: None,
                 food: (MOST, RESERVE),
+                experience: (0, 0),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -2797,7 +3071,7 @@ mod tests {
         assert!(!game.world.is_solid(door), "closed on someone");
         game.players[1].body.position = DVec3::new(10.5, 32.0, 10.5);
         // Without a floor, it falls, once.
-        game.break_block(door - IVec3::Y, Block::WoodPickaxe);
+        game.break_block(door - IVec3::Y, &Stack::new(Block::WoodPickaxe, 1));
         assert_eq!(game.world.block(door), Block::Air);
         assert_eq!(game.world.block(door + IVec3::Y), Block::Air);
         let doors = |game: &Game| {
@@ -2875,10 +3149,11 @@ mod tests {
             position: game.animals[first].body.position,
             health: MAX_HEALTH,
             inventory: [Block::Shears, Block::CookedBeef]
-                .map(|block| Stack { block, count: 1 })
+                .map(|block| Stack::new(block, 1))
                 .to_vec(),
             home: None,
             food: (6, 0.0),
+            experience: (0, 0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2923,6 +3198,7 @@ mod tests {
             inventory: Vec::new(),
             home: None,
             food: (MOST, RESERVE),
+            experience: (0, 0),
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);
