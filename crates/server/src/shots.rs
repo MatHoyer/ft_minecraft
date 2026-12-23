@@ -30,6 +30,8 @@ pub enum End {
 pub enum ShotKind {
     Arrow,
     Pearl,
+    /// Of a chicken: sometimes there is a young one in it.
+    Egg,
     /// Of a blaze: sets fire.
     Ember,
     /// Of a ghast: explodes.
@@ -86,7 +88,7 @@ impl Shot {
     pub fn damage(&self) -> u8 {
         match self.kind {
             ShotKind::Ember | ShotKind::Pearl | ShotKind::Breath | ShotKind::Eye => 5,
-            ShotKind::Splash(..) => 0,
+            ShotKind::Splash(..) | ShotKind::Egg => 0,
             ShotKind::Bullet => 4,
             ShotKind::Fireball => 6,
             ShotKind::Arrow => {
@@ -135,7 +137,7 @@ impl Shot {
         }
         let falls = matches!(
             self.kind,
-            ShotKind::Arrow | ShotKind::Pearl | ShotKind::Splash(..)
+            ShotKind::Arrow | ShotKind::Pearl | ShotKind::Egg | ShotKind::Splash(..)
         );
         if falls {
             self.velocity.y -= GRAVITY * seconds;
@@ -173,6 +175,7 @@ impl Shot {
                 ShotKind::Pearl => EntityKind::Item {
                     block: Block::EnderPearl,
                 },
+                ShotKind::Egg => EntityKind::Item { block: Block::Egg },
                 ShotKind::Eye => EntityKind::Item {
                     block: Block::EyeOfEnder,
                 },

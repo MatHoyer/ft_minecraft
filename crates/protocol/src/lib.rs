@@ -12,7 +12,7 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;

@@ -384,6 +384,21 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     if let Some(ends) = block.rail_ends() {
         return rail(block, ends, x, y);
     }
+    if block.base() == Cake {
+        let is_cherry = [(4, 4), (11, 5), (7, 8), (4, 12), (12, 11)]
+            .iter()
+            .any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
+        // The icing runs down a bit.
+        let icing = 10 + (random(x / 2, 0, 3) * 2.5) as i32;
+        return match side {
+            Side::Top if is_cherry => opaque(rough([206, 52, 48], x, y, 0.15)),
+            Side::Top => opaque(rough([246, 240, 230], x, y, 0.05)),
+            // What is around it is for the one in hands.
+            Side::Around if y < 8 || !(1..15).contains(&x) => [0; 4],
+            Side::Around if y < icing => opaque(rough([246, 240, 230], x, y, 0.05)),
+            _ => opaque(rough([172, 108, 58], x, y, 0.2)),
+        };
+    }
     if block.is_sign() {
         let is_board = (2..10).contains(&y) && (1..15).contains(&x);
         let is_line = (y == 4 || y == 7) && (3..13).contains(&x);
@@ -1136,15 +1151,28 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
-        Block::Apple => {
+        Block::Apple | Block::GoldenApple => {
+            let skin = if block == Block::Apple {
+                [200, 58, 50]
+            } else {
+                [240, 196, 72]
+            };
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 19).pow(2);
             let light = 1.2 - (x + y - 8) as f32 * 0.03;
             return match (x, y) {
                 (8, 1..=5) => [110, 80, 52, 255],
                 (9..=11, 2 | 3) => [98, 150, 72, 255],
-                _ if distance < 100 => opaque(rough(shade([200, 58, 50], light), x, y, 0.15)),
+                _ if distance < 100 => opaque(rough(shade(skin, light), x, y, 0.15)),
                 _ => [0; 4],
             };
+        }
+        Block::Egg => {
+            // Narrower at the top.
+            let wide = if y < 9 { 2 } else { 1 };
+            let distance = ((x * 2 - 15) * wide).pow(2) / wide + (y * 2 - 18).pow(2);
+            let light = 1.08 - (x + y - 8) as f32 * 0.02;
+            let color = rough(shade([228, 214, 186], light), x, y, 0.06);
+            return if distance < 90 { opaque(color) } else { [0; 4] };
         }
         _ if block == Block::GlassBottle || block.is_bottled() => return bottle(block, x, y),
         Block::Sugar => return heap([242, 242, 246], x, y),
@@ -1404,6 +1432,7 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         }
         Block::Bucket => return bucket(None, x, y),
         Block::WaterBucket => return bucket(Some([64, 118, 196]), x, y),
+        Block::MilkBucket => return bucket(Some([246, 246, 242]), x, y),
         Block::LavaBucket => return bucket(Some([238, 140, 52]), x, y),
         Block::FlintAndSteel => {
             let ring = (x - 5).pow(2) + (y - 5).pow(2);
@@ -1717,7 +1746,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
             Effect::Weakness => [92, 98, 92],
             Effect::Slowness => [104, 122, 146],
             Effect::Harming => [88, 28, 44],
-            Effect::Invisibility | Effect::Levitation => [172, 182, 196],
+            Effect::Invisibility | Effect::Levitation | Effect::Absorption => [172, 182, 196],
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],

@@ -19,6 +19,9 @@ pub enum Effect {
     Invisibility,
     /// Goes up. No potion does it.
     Levitation,
+    /// Health on top of the rest, gone first: as much as its level. Of golden
+    /// apples.
+    Absorption,
 }
 
 /// What was added to a potion.
@@ -27,7 +30,7 @@ pub const LONG: u8 = 1;
 pub const STRONG: u8 = 2;
 
 impl Effect {
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 13;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Speed,
         Self::Strength,
@@ -41,12 +44,16 @@ impl Effect {
         Self::Harming,
         Self::Invisibility,
         Self::Levitation,
+        Self::Absorption,
     ];
 
     /// The potion to drink, or something to show it.
     pub fn potion(self) -> Block {
         if self == Self::Levitation {
             return Block::PoppedChorusFruit;
+        }
+        if self == Self::Absorption {
+            return Block::GoldenApple;
         }
         let number = Block::SpeedPotion as u16 + self as u16;
         Block::from_number(number).unwrap_or(Block::WaterBottle)
@@ -93,6 +100,9 @@ impl Effect {
 impl Block {
     /// Of a potion, to drink or to throw.
     pub fn effect(self) -> Option<Effect> {
+        if !self.is_bottled() {
+            return None;
+        }
         let first = match self.is_splash() {
             true => Self::SplashSpeedPotion,
             false => Self::SpeedPotion,
@@ -197,6 +207,14 @@ impl Effects {
         }
     }
 
+    /// What is left of some damage after `Effect::Absorption`.
+    pub fn absorb(&mut self, damage: u8) -> u8 {
+        let shield = &mut self.0[Effect::Absorption as usize];
+        let absorbed = damage.min(shield.0);
+        shield.0 -= absorbed;
+        damage - absorbed
+    }
+
     pub fn all(&self) -> impl Iterator<Item = (Effect, u8, f32)> {
         let all = Effect::ALL.into_iter().zip(self.0);
         all.filter(|(_, (level, _))| *level > 0)
@@ -263,7 +281,9 @@ mod tests {
         let long = |last| make(&[NetherWart, last, Redstone, FermentedSpiderEye]);
         assert_eq!(long(GoldenCarrot), Some((InvisibilityPotion, LONG)));
         assert_eq!(long(SpiderEye), Some((HarmingPotion, PLAIN)));
-        let brewed = Effect::ALL.into_iter().filter(|e| *e != Effect::Levitation);
+        let brewed = Effect::ALL
+            .into_iter()
+            .filter(|e| !matches!(e, Effect::Levitation | Effect::Absorption));
         for (i, effect) in brewed.enumerate() {
             assert_eq!(
                 (effect as usize, effect.potion().effect()),

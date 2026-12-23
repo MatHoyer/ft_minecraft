@@ -100,7 +100,12 @@ impl Block {
         self.is_bed()
             || matches!(
                 self.base(),
-                Self::Door | Self::Lever | Self::StoneButton | Self::FenceGate | Self::Sign
+                Self::Door
+                    | Self::Lever
+                    | Self::StoneButton
+                    | Self::FenceGate
+                    | Self::Sign
+                    | Self::Cake
             )
     }
 

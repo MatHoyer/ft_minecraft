@@ -23,6 +23,7 @@ impl Block {
             || (Self::Bow as u16..=Self::EnderPearl as u16).contains(&(self as u16))
             || self.armor().is_some()
             || matches!(self, Self::ShulkerShell | Self::Boat | Self::Minecart)
+            || matches!(self, Self::GoldenApple | Self::MilkBucket | Self::Egg)
             || (Self::OrangeDye as u16..=Self::InkSac as u16).contains(&(self as u16))
             || (Self::FishingRod as u16..=Self::CookedFish as u16).contains(&(self as u16))
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
@@ -43,9 +44,9 @@ impl Block {
     pub fn most_in_slot(self) -> u32 {
         match self {
             Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox | Self::Boat => 1,
-            Self::FishingRod | Self::Minecart => 1,
+            Self::FishingRod | Self::Minecart | Self::MilkBucket | Self::Cake => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
-            Self::EnderPearl | Self::Bucket | Self::Sign => 16,
+            Self::EnderPearl | Self::Bucket | Self::Sign | Self::Egg => 16,
             _ if self.is_bottled() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
@@ -64,8 +65,8 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
-            Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame
-            | EndPortal | EndGateway => Air,
+            Cake | Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame
+            | FullEndFrame | EndPortal | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
