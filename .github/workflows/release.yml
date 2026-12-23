@@ -1,12 +1,13 @@
-# A tag like v1.0.0 publishes a release: the game, the server, and its Docker
-# image. Pull requests run everything but the publishing: main requires it.
+# Merging a change of VERSION (a release PR) into main tags that commit 1.2.3 and
+# publishes the game, the server and its Docker image. Pull requests run
+# everything but the publishing: main requires it.
 name: release
 
 on:
   pull_request:
   push:
-    tags: ["v*"]
-  workflow_dispatch:
+    branches: [main]
+    paths: [VERSION]
 
 permissions:
   contents: read
@@ -88,9 +89,6 @@ jobs:
 
   docker:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
     steps:
       - uses: actions/checkout@v7
       - run: docker build -t "$IMAGE" .
@@ -102,29 +100,41 @@ jobs:
           docker stop server
           docker logs server
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
-      - name: Publish
-        if: github.ref_type == 'tag'
-        env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker tag "$IMAGE" "$IMAGE:$GITHUB_REF_NAME"
-          docker push "$IMAGE:$GITHUB_REF_NAME"
-          docker push "$IMAGE:latest"
 
   publish:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push'
     needs: [build, docker]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Tag
+        run: |
+          v=$(cat VERSION)
+          echo "v=$v" >> "$GITHUB_ENV"
+          # A re-run finds its own tag.
+          if git rev-parse -q --verify "refs/tags/$v" >/dev/null; then
+            test "$(git rev-list -n1 "$v")" = "$GITHUB_SHA" || { echo "::error::tag $v is on another commit"; exit 1; }
+          else
+            git tag "$v" && git push origin "$v"
+          fi
+      - name: Docker image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -t "$IMAGE:$v" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$v"
+          docker push "$IMAGE:latest"
+      - name: GitHub release
         run: |
           cat > notes.md <<NOTES
           | | Game | Server |
@@ -137,6 +147,6 @@ jobs:
           open it once, then allow it in System Settings, Privacy & Security.
 
           Server with Docker:
-          \`docker run -d -p 4242:4242 -v ft_minecraft:/save $IMAGE:$GITHUB_REF_NAME\`
+          \`docker run -d -p 4242:4242 -v ft_minecraft:/save $IMAGE:$v\`
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$v" dist/* --verify-tag --title "$v" --notes-file notes.md --generate-notes
