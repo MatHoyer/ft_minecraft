@@ -1119,6 +1119,7 @@ fn shapes_are_drawn() {
         (-2, 20, -3, Block::IronBlock),
         (-3, 20, -4, Block::BrewingStand),
         (-3, 20, -5, Block::Melon),
+        (2, 20, -1, Block::ShulkerBox),
         (1, 20, -1, Block::Pumpkin),
         (0, 20, -1, Block::CarvedPumpkin.facing_to(IVec3::Z)),
         (-1, 20, -1, Block::JackOLantern.facing_to(IVec3::Z)),

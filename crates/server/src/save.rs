@@ -12,6 +12,7 @@ use world::{Block, Column, DAY_SECONDS, Effect, Effects, MORNING, split};
 use crate::{
     animals::Animal,
     furnaces::Furnace,
+    game::Boxes,
     hunger::{MOST, RESERVE},
     pockets::EMPTY,
     stands::Stand,
@@ -244,6 +245,25 @@ impl Save {
             Some((position, stacks))
         };
         std::iter::from_fn(chest).collect()
+    }
+
+    pub fn save_boxes(&self, boxes: &Boxes) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        boxes.last.write(&mut bytes);
+        for (number, stacks) in &boxes.full {
+            number.write(&mut bytes);
+            stacks.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("boxes"), &bytes)
+    }
+
+    pub fn load_boxes(&self) -> Boxes {
+        let bytes = fs::read(self.folder.join("boxes")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        let last = Wire::read(&mut input).unwrap_or(0);
+        let one = || Some((Wire::read(&mut input)?, Wire::read(&mut input)?));
+        let full = std::iter::from_fn(one).collect();
+        Boxes { last, full }
     }
 
     pub fn save_portals(&self, portals: &Vec<IVec3>) -> io::Result<()> {

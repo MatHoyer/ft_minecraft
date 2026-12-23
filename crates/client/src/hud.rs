@@ -40,6 +40,8 @@ pub enum Window {
     Chest {
         is_double: bool,
     },
+    /// Of a shulker.
+    Box,
     /// Brewing: the fuel left and the work done, up to 255.
     Stand {
         fuel: u8,
@@ -90,6 +92,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
         Window::Table | Window::Anvil { .. } => 3,
         Window::Furnace { .. }
         | Window::Chest { .. }
+        | Window::Box
         | Window::Stand { .. }
         | Window::Trade
         | Window::Creative { .. } => 0,
@@ -104,9 +107,9 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 ((piece % 2) as f32, (piece / 2) as f32 + 0.5)
             }
             ARMOR_START.. => return None,
-            CHEST_START.. if let Window::Chest { is_double } = window => {
+            CHEST_START.. if matches!(window, Window::Chest { .. } | Window::Box) => {
                 let cell = slot - CHEST_START;
-                if cell >= CHEST_SLOTS && !is_double {
+                if cell >= CHEST_SLOTS && window != (Window::Chest { is_double: true }) {
                     return None;
                 }
                 let row = (cell / HAND_SLOTS) as f32;
@@ -230,6 +233,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Stand { .. } => "Brewing stand",
         Window::Chest { is_double: false } => "Chest",
         Window::Chest { is_double: true } => "Large chest",
+        Window::Box => "Shulker box",
         // See `offers`.
         Window::Trade => "",
         Window::Creative { .. } => "Creative",
@@ -723,6 +727,7 @@ mod tests {
                 (furnace, 3),
                 (Window::Chest { is_double: false }, 27),
                 (Window::Chest { is_double: true }, 54),
+                (Window::Box, 27),
             ] {
                 let (_, _, places) = places(&ui, window);
                 assert_eq!(places.len(), GRID_START + more);

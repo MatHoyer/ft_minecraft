@@ -22,6 +22,25 @@ impl Stack {
         }
     }
 
+    /// A shulker box, and the number of what is in it, up to 24 bits. It goes
+    /// where others have their wear and levels.
+    pub fn boxed(number: u32) -> Self {
+        Self {
+            wear: (number & 0xfff) as u16,
+            levels: std::array::from_fn(|place| (number >> (12 + place * 3) & 7) as u8),
+            ..Self::new(Block::ShulkerBox, 1)
+        }
+    }
+
+    pub fn box_number(&self) -> Option<u32> {
+        let high = self
+            .levels
+            .iter()
+            .rev()
+            .fold(0, |all, level| all << 3 | *level as u32);
+        (self.block == Block::ShulkerBox).then_some(high << 12 | self.wear as u32)
+    }
+
     /// Wings never break, but stop working just before.
     pub fn can_glide(&self) -> bool {
         let most = Block::Elytra.durability().unwrap_or(0);
@@ -35,7 +54,7 @@ impl Stack {
     }
 
     pub fn is_enchanted(&self) -> bool {
-        self.levels != [0; 4] && self.block.effect().is_none()
+        self.levels != [0; 4] && self.block.effect().is_none() && self.block != Block::ShulkerBox
     }
 
     /// With its powers.

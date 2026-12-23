@@ -340,6 +340,7 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
     let is_stuck = matches!(
         block.base(),
         Block::Chest
+            | Block::ShulkerBox
             | Block::Door
             | Block::Bed
             | Block::EnchantingTable
