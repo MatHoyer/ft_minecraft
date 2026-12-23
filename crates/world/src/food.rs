@@ -24,6 +24,8 @@ impl Block {
         use Block::*;
         let (points, reserve) = match self {
             RawMutton | RawChicken => (2, 1.2),
+            RawFish => (2, 0.4),
+            CookedFish => (5, 6.0),
             RawBeef | RawPork => (3, 1.8),
             CookedMutton => (6, 9.6),
             CookedChicken => (6, 7.2),

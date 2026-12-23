@@ -1050,6 +1050,8 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::IronIngot => return ingot([212, 210, 208], x, y),
         Block::GoldIngot => return ingot([236, 204, 96], x, y),
         Block::Shears => return shears(x, y),
+        Block::RawFish => return fish([136, 164, 182], x, y),
+        Block::CookedFish => return fish([186, 146, 98], x, y),
         Block::RawMutton => return steak([206, 96, 88], [238, 214, 200], x, y),
         Block::CookedMutton => return steak([150, 98, 62], [196, 156, 112], x, y),
         Block::RawBeef => return steak([190, 62, 58], [240, 206, 196], x, y),
@@ -1156,6 +1158,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             };
             let color = rough(shade([158, 114, 160], light), x, y, 0.12);
             return if is_shell { opaque(color) } else { [0; 4] };
+        }
+        Block::FishingRod => {
+            let is_stick = aside.abs() < 2 && (2..28).contains(&along);
+            // Hangs from the tip.
+            let is_line = x == 14 && (3..12).contains(&y);
+            let is_hook = (12..14).contains(&y) && (13..15).contains(&x);
+            return match (is_stick, is_line, is_hook) {
+                (true, ..) => opaque(rough([138, 100, 62], x, y, 0.2)),
+                (_, true, _) => [214, 214, 214, 255],
+                (.., true) => [186, 60, 54, 255],
+                _ => [0; 4],
+            };
         }
         Block::Boat => {
             let away = (x * 2 - 15).abs();
@@ -1493,6 +1507,18 @@ fn steak(meat: Color, fat: Color, x: i32, y: i32) -> [u8; 4] {
     }
     let is_fat = distance > 118 && across + down < 4 || soft(x, y, 19) > 0.78;
     opaque(rough(if is_fat { fat } else { meat }, x, y, 0.12))
+}
+
+fn fish(skin: Color, x: i32, y: i32) -> [u8; 4] {
+    let down = y * 2 - 16;
+    let is_body = (x * 2 - 13).pow(2) * 2 / 5 + down.pow(2) * 2 < 58;
+    let is_tail = (11..15).contains(&x) && down.abs() <= (x - 10) * 2;
+    let light = 1.1 - down as f32 * 0.03;
+    match (x, y) {
+        (4, 7) => [32, 34, 40, 255],
+        _ if is_body || is_tail => opaque(rough(shade(skin, light), x, y, 0.14)),
+        _ => [0; 4],
+    }
 }
 
 /// Meat around a bone.

@@ -88,6 +88,7 @@ Part 6, a richer world:
 34. [x] Cities of the End, elytra and firework rockets
 35. [x] Shulkers, and their boxes
 36. [x] Boats, for two
+37. [x] Fishing
 
 ## Rules
 

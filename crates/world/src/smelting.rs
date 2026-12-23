@@ -20,6 +20,7 @@ impl Block {
             RawBeef => Some(CookedBeef),
             RawPork => Some(CookedPork),
             RawChicken => Some(CookedChicken),
+            RawFish => Some(CookedFish),
             OakLog | JungleLog | SequoiaLog | AcaciaLog => Some(Charcoal),
             _ => None,
         }

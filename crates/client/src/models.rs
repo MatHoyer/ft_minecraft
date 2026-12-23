@@ -344,10 +344,8 @@ impl Boxes {
 
     /// The light that goes from a crystal to the dragon.
     pub fn beam(&mut self, from: DVec3, to: DVec3, camera_chunk_corner: DVec3) {
-        const HALF: f32 = 0.09;
         let start = (from - camera_chunk_corner).as_vec3() + Vec3::Y * 1.1;
-        let line = (to - camera_chunk_corner).as_vec3() + Vec3::Y * 1.6 - start;
-        let turn = glam::Quat::from_rotation_arc(Vec3::Z, line.normalize_or(Vec3::Z));
+        let end = (to - camera_chunk_corner).as_vec3() + Vec3::Y * 1.6;
         let layer = Skin::Crystal.layer();
         let look = Look {
             front: layer,
@@ -355,12 +353,42 @@ impl Boxes {
             tint: NO_TINT,
             light: Light::FULL,
         };
+        self.stretch(start, end, 0.09, look);
+    }
+
+    fn stretch(&mut self, start: Vec3, end: Vec3, half: f32, look: Look) {
+        let line = end - start;
+        let turn = glam::Quat::from_rotation_arc(Vec3::Z, line.normalize_or(Vec3::Z));
         self.part(
             Mat4::from_translation(start) * Mat4::from_quat(turn),
-            Vec3::new(-HALF, -HALF, 0.0),
-            Vec3::new(HALF, HALF, line.length()),
+            Vec3::new(-half, -half, 0.0),
+            Vec3::new(half, half, line.length()),
             look,
         );
+    }
+
+    /// Of someone who fishes: it hangs a bit.
+    pub fn line(&mut self, from: DVec3, to: DVec3, camera_chunk_corner: DVec3, light: Light) {
+        const PIECES: u32 = 8;
+        let white = Skin::White.layer();
+        let look = Look {
+            front: white,
+            rest: white,
+            tint: [30, 30, 32],
+            light,
+        };
+        let from = (from - camera_chunk_corner).as_vec3();
+        let to = (to - camera_chunk_corner).as_vec3();
+        let sag = (from.distance(to) * 0.08).min(0.8);
+        let at = |piece: u32| {
+            let part = piece as f32 / PIECES as f32;
+            from.lerp(to, part) - Vec3::Y * sag * 4.0 * part * (1.0 - part)
+        };
+        for piece in 0..PIECES {
+            // Thin close to our eyes, but still there far away.
+            let half = 0.002 + 0.008 * piece as f32 / PIECES as f32;
+            self.stretch(at(piece), at(piece + 1), half, look);
+        }
     }
 
     /// Black lines around the block we point at.
@@ -1022,6 +1050,26 @@ impl Boxes {
                 let spin = Mat4::from_rotation_y(creature.age * 3.0) * Mat4::from_rotation_x(0.8);
                 let place = Mat4::from_translation(position + Vec3::Y * 0.12);
                 self.part(place * spin, Vec3::splat(-0.07), Vec3::splat(0.07), look);
+            }
+            EntityKind::Bobber { .. } => {
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                part(
+                    [-0.09, 0.0, -0.09],
+                    [0.09, 0.1, 0.09],
+                    plain([214, 208, 198]),
+                );
+                part(
+                    [-0.09, 0.1, -0.09],
+                    [0.09, 0.19, 0.09],
+                    plain([186, 44, 40]),
+                );
+                part(
+                    [-0.015, 0.19, -0.015],
+                    [0.015, 0.27, 0.015],
+                    plain([60, 48, 40]),
+                );
             }
             EntityKind::Boat {} => {
                 let planks = block_layer(Block::Planks, IVec3::Y);

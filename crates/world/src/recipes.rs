@@ -104,6 +104,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(4, Block::EndRod, &["r", "x"]),
     recipe(3, Block::FireworkRocket, &["ag"]),
     recipe(1, Block::ShulkerBox, &["H", "J", "H"]),
+    recipe(1, Block::FishingRod, &["  /", " /s", "/ s"]),
     recipe(1, Block::Boat, &["P P", "PPP"]),
     recipe(1, Block::Shears, &[" I", "I "]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
