@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 69] = {
+const TURNED: [[Block; 4]; 70] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -321,6 +321,7 @@ const TURNED: [[Block; 4]; 69] = {
             OnPoweredRailUpNorth,
             OnPoweredRailUpWest,
         ],
+        [SideHopper, SideHopperEast, SideHopperNorth, SideHopperWest],
     ]
 };
 
@@ -409,11 +410,21 @@ impl Block {
             OpenGate => FenceGate,
             WallTorch => Torch,
             WallSign => Sign,
+            SideHopper => Hopper,
             EatenCake1 | EatenCake2 | EatenCake3 | EatenCake4 | EatenCake5 | EatenCake6 => Cake,
             RailEast | RailUp | RailCurve => Rail,
             PoweredRailEast | PoweredRailUp | OnPoweredRail | OnPoweredRailEast
             | OnPoweredRailUp => PoweredRail,
             base => base.dyed_bed().unwrap_or(base),
+        }
+    }
+
+    /// Of a hopper: where it puts things.
+    pub fn pours_to(self) -> Option<IVec3> {
+        match self.flat() {
+            Self::Hopper => Some(IVec3::NEG_Y),
+            Self::SideHopper => Some(self.facing()),
+            _ => None,
         }
     }
 

@@ -7,6 +7,7 @@ mod fires;
 mod fishing;
 mod golems;
 mod guards;
+mod hoppers;
 mod horses;
 mod outer_end;
 mod potions;
@@ -167,6 +168,7 @@ pub struct Game {
     weather: Weather,
     until_time: f64,
     since_save: f64,
+    until_hoppers: f64,
 }
 
 impl Game {
@@ -247,6 +249,7 @@ impl Game {
             weather: save.load_weather(),
             until_time: 0.0,
             since_save: 0.0,
+            until_hoppers: 0.0,
             save,
         }
     }
@@ -419,6 +422,7 @@ impl Game {
                     self.break_block(block, &held);
                     let is_empty = kind.base() != Block::Chest
                         && !matches!(kind, Block::BrewingStand | Block::ShulkerBox)
+                        && kind.base() != Block::Hopper
                         && !kind.is_furnace();
                     if is_creative && is_empty {
                         // They have as many as they want.
@@ -475,7 +479,7 @@ impl Game {
                             self.show_stand(position);
                         }
                     }
-                    window @ (Window::Chest(..) | Window::Box(_)) => {
+                    window @ (Window::Chest(..) | Window::Box(_) | Window::Hopper(_)) => {
                         let halves = player.pockets.chest().as_chunks::<CHEST_SLOTS>().0;
                         for (chest, half) in window.chests().zip(halves) {
                             if let Some(stacks) = self.chests.get_mut(&chest) {
@@ -523,6 +527,10 @@ impl Game {
                     self.show_chest(first);
                 } else if kind == Block::ShulkerBox {
                     player.pockets.window = Window::Box(block);
+                    self.fill_chest(block);
+                    self.show_chest(block);
+                } else if kind.base() == Block::Hopper {
+                    player.pockets.window = Window::Hopper(block);
                     self.fill_chest(block);
                     self.show_chest(block);
                 } else if kind == Block::BrewingStand {
@@ -1040,6 +1048,10 @@ impl Game {
                 vec![(position, hung.facing_to(out))]
             }
             Block::Ladder => vec![(position, block.facing_to(out))],
+            // Toward what was clicked.
+            Block::Hopper if FACINGS.contains(&out) => {
+                vec![(position, Block::SideHopper.facing_to(-out))]
+            }
             _ if block.is_shaped() => {
                 let turned = block.facing_to(-side);
                 let placed = if is_high { turned.raised() } else { turned };
@@ -1084,6 +1096,8 @@ impl Game {
             }
             if block == Block::ShulkerBox {
                 self.open_box(index, slot, position);
+            } else if block == Block::Hopper {
+                self.fill_chest(position);
             } else if block == Block::Sign {
                 self.ask_sign(index, position);
             }
@@ -1500,7 +1514,7 @@ impl Game {
             let boxed = self.close_box(position);
             self.empty(position, vec![boxed]);
         }
-        if block.base() != Block::Chest
+        if !matches!(block.base(), Block::Chest | Block::Hopper)
             && let Some(stacks) = self.chests.remove(&position)
         {
             self.empty(position, stacks);
@@ -2981,6 +2995,7 @@ impl Game {
             .retain_mut(|item| item.tick(&self.world, seconds));
         self.pick_up_items();
         self.tick_furnaces(seconds);
+        self.tick_hoppers(seconds);
         self.tick_stands(seconds);
         self.move_monsters(seconds);
         self.move_shots(seconds);

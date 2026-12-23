@@ -87,6 +87,7 @@ enum Shape {
     Rod,
     Cake { eaten: i32 },
     Carpet,
+    Hopper,
 }
 
 impl Block {
@@ -112,6 +113,7 @@ impl Block {
             Self::ChorusFlower => Some(Shape::Flower),
             Self::BrewingStand => Some(Shape::Stand),
             Self::EndRod => Some(Shape::Rod),
+            Self::Hopper | Self::SideHopper => Some(Shape::Hopper),
             _ if flat.is_carpet() => Some(Shape::Carpet),
             _ if flat.bitten().is_some() => Some(Shape::Cake {
                 eaten: flat as i32 - Self::Cake as i32,
@@ -305,6 +307,22 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             let joined = sides.filter(|side| beside(*side).is_chorus() || is_ground(*side));
             let middle = part([4, 4, 4], [12, 12, 12]);
             [middle].into_iter().chain(joined.map(arm)).collect()
+        }
+        Some(Shape::Hopper) => {
+            // A bowl, narrower under it, and where things come out.
+            let spout = match block.pours_to() {
+                Some(IVec3::NEG_Y) | None => part([6, 0, 6], [10, 4, 10]),
+                Some(side) => part([6, 4, 12], [10, 8, 16]).facing(side),
+            };
+            vec![
+                part([0, 10, 0], [16, 11, 16]),
+                part([0, 11, 0], [2, 16, 16]),
+                part([14, 11, 0], [16, 16, 16]),
+                part([2, 11, 0], [14, 16, 2]),
+                part([2, 11, 14], [14, 16, 16]),
+                part([4, 4, 4], [12, 10, 12]),
+                spout,
+            ]
         }
         Some(Shape::Fence) => {
             let mut parts = vec![part([6, 0, 6], [10, 16, 10])];

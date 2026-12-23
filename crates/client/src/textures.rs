@@ -412,6 +412,9 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             (is_board || is_post) as u8 * 255,
         ];
     }
+    if block == Hopper && side != Side::Around {
+        return opaque(rough([84, 86, 92], x, y, 0.14));
+    }
     if block == Anvil && side != Side::Around {
         return opaque(rough([74, 74, 80], x, y, 0.12));
     }
@@ -462,12 +465,18 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             BrewingStand => {
                 (7..9).contains(&x) && y > 1 || y > 12 && (1..15).contains(&x) && x % 7 != 0
             }
+            Hopper => match y {
+                2..8 => (1..15).contains(&x),
+                8..12 => (4..12).contains(&x),
+                12..15 => (6..10).contains(&x),
+                _ => false,
+            },
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
             _ if block.is_carpet() => (10..13).contains(&y),
             _ => (5..12).contains(&y),
         };
-        let shown = if matches!(block, Anvil | BrewingStand) || block.is_chorus() {
+        let shown = if matches!(block, Anvil | BrewingStand | Hopper) || block.is_chorus() {
             Side::Top
         } else {
             Side::Around

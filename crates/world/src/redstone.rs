@@ -358,6 +358,8 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
         block.base(),
         Block::Chest
             | Block::ShulkerBox
+            | Block::Hopper
+            | Block::BrewingStand
             | Block::Sign
             | Block::Door
             | Block::EnchantingTable
@@ -541,8 +543,10 @@ mod tests {
         assert_eq!(pushed(&world, piston), None);
         world.set_block(at(5, 5), Block::Air);
         assert_eq!(pushed(&world, piston).map(|line| line.len()), Some(2));
-        world.set_block(at(4, 5), Block::Obsidian);
-        assert_eq!(pushed(&world, piston), None);
+        for heavy in [Block::Obsidian, Block::SideHopper] {
+            world.set_block(at(4, 5), heavy);
+            assert_eq!(pushed(&world, piston), None);
+        }
         let up = Block::Piston.facing_to(IVec3::Y);
         assert!(up.is_piston() && up.facing() == IVec3::Y);
         assert!(!is_extended(&world, piston));

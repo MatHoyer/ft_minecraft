@@ -42,6 +42,7 @@ pub enum Window {
     },
     /// Of a shulker.
     Box,
+    Hopper,
     /// Brewing: the fuel left and the work done, up to 255.
     Stand {
         fuel: u8,
@@ -94,6 +95,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
         Window::Furnace { .. }
         | Window::Chest { .. }
         | Window::Box
+        | Window::Hopper
         | Window::Stand { .. }
         | Window::Trade
         | Window::Creative { .. } => 0,
@@ -124,6 +126,10 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                     4 => (1.0, 0.0),
                     _ => return None,
                 }
+            }
+            // One row of 5, in the middle.
+            CHEST_START.. if window == Window::Hopper && slot < CHEST_START + 5 => {
+                (2.0 + (slot - CHEST_START) as f32, 1.0)
             }
             CHEST_START.. => return None,
             FURNACE_START.. if !matches!(window, Window::Furnace { .. }) => return None,
@@ -235,6 +241,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Chest { is_double: false } => "Chest",
         Window::Chest { is_double: true } => "Large chest",
         Window::Box => "Shulker box",
+        Window::Hopper => "Hopper",
         // See `offers`.
         Window::Trade => "",
         Window::Creative { .. } => "Creative",
@@ -771,6 +778,7 @@ mod tests {
                 (Window::Chest { is_double: false }, 27),
                 (Window::Chest { is_double: true }, 54),
                 (Window::Box, 27),
+                (Window::Hopper, 5),
             ] {
                 let (_, _, places) = places(&ui, window);
                 assert_eq!(places.len(), GRID_START + more);

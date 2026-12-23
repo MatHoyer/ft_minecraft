@@ -643,11 +643,16 @@ pub enum Block {
     Cobweb,
     Shield,
     Saddle,
+    Hopper,
+    SideHopper,
+    SideHopperEast,
+    SideHopperNorth,
+    SideHopperWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 639] = {
+    pub const ALL: [Self; 644] = {
         use Block::*;
         [
             Air,
@@ -1289,6 +1294,11 @@ impl Block {
             Cobweb,
             Shield,
             Saddle,
+            Hopper,
+            SideHopper,
+            SideHopperEast,
+            SideHopperNorth,
+            SideHopperWest,
         ]
     };
 
@@ -1404,7 +1414,7 @@ impl Block {
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
             BrewingStand => 0.5,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
-            GoldBlock => 3.0,
+            GoldBlock | Hopper => 3.0,
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
@@ -1456,7 +1466,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Saddle), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::SideHopperWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

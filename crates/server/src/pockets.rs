@@ -14,6 +14,8 @@ use crate::{
     stands,
 };
 
+/// The first ones of a chest, for the rest it works the same.
+pub const HOPPER_SLOTS: usize = 5;
 pub const EMPTY: Stack = Stack::new(Block::Air, 0);
 
 /// The screen that is open.
@@ -28,6 +30,7 @@ pub enum Window {
     Chest(IVec3, Option<IVec3>),
     /// Of a shulker.
     Box(IVec3),
+    Hopper(IVec3),
     /// With this villager.
     Trade(u32),
     /// The table there.
@@ -41,7 +44,7 @@ impl Window {
     pub fn chests(self) -> impl Iterator<Item = IVec3> {
         let (first, second) = match self {
             Self::Chest(first, second) => (Some(first), second),
-            Self::Box(place) => (Some(place), None),
+            Self::Box(place) | Self::Hopper(place) => (Some(place), None),
             _ => (None, None),
         };
         first.into_iter().chain(second)
@@ -118,7 +121,10 @@ impl Pockets {
     }
 
     fn chest_slots(&self) -> usize {
-        self.window.chests().count() * CHEST_SLOTS
+        match self.window {
+            Window::Hopper(_) => HOPPER_SLOTS,
+            window => window.chests().count() * CHEST_SLOTS,
+        }
     }
 
     /// From head to feet. Air for what isn't there.
@@ -318,6 +324,7 @@ impl Pockets {
                     Window::Furnace(_)
                     | Window::Chest(..)
                     | Window::Box(_)
+                    | Window::Hopper(_)
                     | Window::Trade(_)
                     | Window::Stand(_)
                     | Window::Enchant(_) => false,
@@ -531,7 +538,7 @@ fn armor_slot(block: Block) -> Option<usize> {
 
 /// Moves up to `most` things. Returns false if they can't be together, or if
 /// the slot is full.
-fn pour(from: &mut Stack, to: &mut Stack, most: u32) -> bool {
+pub fn pour(from: &mut Stack, to: &mut Stack, most: u32) -> bool {
     if from.count == 0 || to.count > 0 && to.block != from.block {
         return false;
     }
