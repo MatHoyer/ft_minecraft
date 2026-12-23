@@ -11,7 +11,7 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Pool, Power, Realm, Tool, VIEW_COLUMNS, World,
     background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Generator, Stronghold};
+use worldgen::{ARRIVAL, Biome, Generator, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
@@ -707,7 +707,9 @@ impl Game {
                 (position - side, Block::BedHead.facing_to(-side)),
             ],
             Block::RedstoneRepeater => vec![(position, block.facing_to(-side))],
-            Block::Piston => vec![(position, block.facing_to(player.closest_side()))],
+            Block::Piston | Block::StickyPiston => {
+                vec![(position, block.facing_to(player.closest_side()))]
+            }
             _ => vec![(position, block.facing_to(side))],
         };
         let has_room = parts.iter().all(|(place, block)| {
@@ -1551,10 +1553,17 @@ impl Game {
             match deed {
                 Deed::Nothing | Deed::Leave => {}
                 Deed::Die => {
+                    if let MonsterKind::Slime(size) = kind {
+                        self.split_slime(size, position);
+                    }
                     let luck = self.luck();
                     let more = (luck >> 7) % (hunter.unwrap_or(0) as u32 + 1);
                     if hunter.is_some() {
-                        let points = if kind == MonsterKind::Blaze { 10 } else { 5 };
+                        let points = match kind {
+                            MonsterKind::Blaze => 10,
+                            MonsterKind::Slime(size) => size as u32,
+                            _ => 5,
+                        };
                         self.add_experience(points, position);
                     }
                     for (block, count) in kind.loot(luck) {
@@ -1589,6 +1598,42 @@ impl Game {
                 Deed::Teleport => self.warp(id),
             }
         }
+    }
+
+    /// Into a few that are half as big.
+    fn split_slime(&mut self, size: u8, position: DVec3) {
+        if size < 2 {
+            return;
+        }
+        for i in 0..2 + self.luck() % 3 {
+            let side = DVec3::new((i % 2) as f64 - 0.5, 0.2, (i / 2) as f64 - 0.5);
+            let id = self.new_id();
+            let place = position + side * size as f64 * 0.25;
+            self.monsters
+                .push(Monster::new(id, MonsterKind::Slime(size / 2), place));
+        }
+    }
+
+    /// In swamps, and deep under some places.
+    fn has_slimes(&self, place: DVec3) -> bool {
+        const DEEP: f64 = 40.0;
+        let block = place.floor().as_ivec3();
+        if place.y < DEEP {
+            let column = world::split(block).0;
+            let mixed = (column.x.wrapping_mul(0x1f12_3bb5) ^ column.z.wrapping_mul(0x5f35_6495))
+                as u32
+                ^ self.save.seed;
+            return (mixed.wrapping_mul(0x9e37_79b9) >> 16).is_multiple_of(10);
+        }
+        self.generator.surface(block.x, block.z).biome == Biome::Swamp
+    }
+
+    /// Enough room for the biggest slimes.
+    fn is_wide(&self, feet: DVec3) -> bool {
+        let block = feet.floor().as_ivec3();
+        (0..27)
+            .map(|i| block + IVec3::new(i % 3 - 1, i / 9, i / 3 % 3 - 1))
+            .all(|place| !self.world.is_solid(place))
     }
 
     /// Endermen hate being looked at.
@@ -1897,6 +1942,8 @@ impl Game {
             }
             if let Some(place) = self.floor_near(place).filter(|place| self.is_dark(*place)) {
                 let kind = match luck % 20 {
+                    0..8 if self.has_slimes(place) => MonsterKind::Slime(1 << (luck >> 5 & 1)),
+                    8..12 if self.has_slimes(place) && self.is_wide(place) => MonsterKind::Slime(4),
                     0 if self.is_high(place) => MonsterKind::Enderman,
                     0..4 => MonsterKind::Creeper,
                     4..8 => MonsterKind::Spider,
@@ -2948,6 +2995,26 @@ mod tests {
         game.toggle_door(door);
         wait(&mut game, 0.5);
         assert!(game.world.block(door).is_open_door());
+        // A sticky one takes back what it pushed.
+        let sticky = at(20, 5);
+        game.set_block(sticky, Block::StickyPiston.facing_to(IVec3::X));
+        game.set_block(sticky + IVec3::X, Block::Sand);
+        game.set_block(sticky - IVec3::X, Block::OnLever);
+        wait(&mut game, 0.5);
+        assert_eq!(game.world.block(sticky + IVec3::X * 2), Block::Sand);
+        game.switch(sticky - IVec3::X);
+        wait(&mut game, 0.5);
+        assert_eq!(game.world.block(sticky + IVec3::X), Block::Sand);
+        assert_eq!(game.world.block(sticky + IVec3::X * 2), Block::Air);
+        // Big slimes become smaller ones.
+        game.split_slime(4, DVec3::new(10.0, 33.0, 20.0));
+        assert!((2..5).contains(&game.monsters.len()));
+        assert!(
+            game.monsters
+                .iter()
+                .all(|m| m.kind == MonsterKind::Slime(2))
+        );
+        game.monsters.clear();
         // The two parts of a piston go together.
         game.switch(at(5, 5));
         wait(&mut game, 0.5);

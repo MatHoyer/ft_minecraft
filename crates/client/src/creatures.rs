@@ -102,6 +102,7 @@ impl Creature {
             EntityKind::Spider {} => (0.7, 0.9),
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),
+            EntityKind::Slime { size } => (size as f64 * 0.26, size as f64 * 0.52),
             // Hitting it sends it back.
             EntityKind::Fireball { big: true } => (0.7, 1.4),
             EntityKind::Enderman { .. } => (0.4, 2.8),
@@ -197,6 +198,7 @@ impl Creatures {
                         | EntityKind::Fireball { .. }
                         | EntityKind::Ghast { .. }
                         | EntityKind::Blaze {}
+                        | EntityKind::Slime { .. }
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
                         | EntityKind::Orb {}

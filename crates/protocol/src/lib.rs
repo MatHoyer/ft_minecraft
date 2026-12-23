@@ -147,6 +147,7 @@ wire! {
         Warp { },
         Moan { },
         Snort { },
+        Squish { },
         Hum { },
         Chime { },
         Roar { },
@@ -171,6 +172,7 @@ wire! {
         Piglin { angry: bool },
         Ghast { shooting: bool },
         Blaze { },
+        Slime { size: u8 },
         Fireball { big: bool },
         Dragon { },
         /// Heals the dragon.

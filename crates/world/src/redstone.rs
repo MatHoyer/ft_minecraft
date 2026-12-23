@@ -72,7 +72,7 @@ impl Block {
 
     /// Drawn together with what is around it.
     pub fn is_circuit(self) -> bool {
-        self.is_on_floor() || self.base() == Self::Piston
+        self.is_on_floor() || self.is_piston() || self.is_piston_head()
     }
 
     /// Something happens when clicking on it with anything in hand.
@@ -89,7 +89,7 @@ impl Block {
 
     /// Without what comes out of it.
     pub fn is_piston(self) -> bool {
-        self.base() == Self::Piston && !self.is_piston_head()
+        matches!(self.base(), Self::Piston | Self::StickyPiston) && !self.is_piston_head()
     }
 
     pub fn is_piston_head(self) -> bool {
@@ -308,6 +308,11 @@ pub fn pushed(world: &World, piston: IVec3) -> Option<Vec<IVec3>> {
         }
         line.push(place);
     }
+}
+
+/// What a sticky piston takes back with it, given where that is.
+pub fn is_pulled(world: &World, place: IVec3) -> bool {
+    !world.block(place).is_passable() && can_be_pushed(world, place)
 }
 
 fn can_be_pushed(world: &World, place: IVec3) -> bool {

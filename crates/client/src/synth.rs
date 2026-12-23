@@ -30,6 +30,7 @@ pub enum Effect {
     Warp,
     Moan,
     Snort,
+    Squish,
     Roar,
     Hum,
     Chime,
@@ -72,6 +73,7 @@ fn loudness(effect: Effect) -> f32 {
         | Effect::Pickup
         | Effect::Oink
         | Effect::Snort
+        | Effect::Squish
         | Effect::Hum
         | Effect::Chime
         | Effect::Cluck
@@ -239,6 +241,11 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
             let voice = tone(turn, 92.0 - 22.0 * (part * 2.0).fract());
             let snore = 0.6 + 0.4 * (t * 150.0).sin();
             muffle.pass(voice.powi(3) + random.noise() * 0.35, 0.35) * snore * grunt
+        }),
+        Effect::Squish => play(0.28, &mut |t, part, turn| {
+            let drop = tone(turn, 150.0 - 80.0 * part);
+            let wet = muffle.pass(random.noise(), 0.12 + 0.1 * (t * 60.0).sin().abs());
+            (drop * 0.6 + wet * 0.9) * (part * std::f32::consts::PI).sin()
         }),
         Effect::Warp => play(0.7, &mut |t, part, turn| {
             let voice = tone(turn, 180.0 + 260.0 * part + 30.0 * (t * 42.0).sin());
@@ -549,7 +556,8 @@ mod tests {
         use Effect::*;
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
-            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Roar, Hum, Chime,
+            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Squish, Roar, Hum,
+            Chime,
         ]
         .into_iter()
         .enumerate()

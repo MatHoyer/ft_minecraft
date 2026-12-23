@@ -241,11 +241,18 @@ pub enum Block {
     PistonHeadWest,
     PistonHeadUp,
     PistonHeadDown,
+    SlimeBall,
+    StickyPiston,
+    StickyPistonEast,
+    StickyPistonNorth,
+    StickyPistonWest,
+    StickyPistonUp,
+    StickyPistonDown,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 237] = {
+    pub const ALL: [Self; 244] = {
         use Block::*;
         [
             Air,
@@ -485,6 +492,13 @@ impl Block {
             PistonHeadWest,
             PistonHeadUp,
             PistonHeadDown,
+            SlimeBall,
+            StickyPiston,
+            StickyPistonEast,
+            StickyPistonNorth,
+            StickyPistonWest,
+            StickyPistonUp,
+            StickyPistonDown,
         ]
     };
 
@@ -573,7 +587,7 @@ impl Block {
             Glowstone | RedstoneLamp => 0.3,
             Lever | StoneButton | StonePressurePlate => 0.5,
             EnchantingTable => 5.0,
-            Bookshelf | Piston => 1.5,
+            Bookshelf | Piston | StickyPiston => 1.5,
             RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
@@ -618,7 +632,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::PistonHeadDown),
+            Some(&Block::StickyPistonDown),
             "one is missing"
         );
         assert_eq!(Block::from_number(255), None);

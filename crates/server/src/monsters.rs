@@ -29,6 +29,8 @@ pub enum MonsterKind {
     Piglin,
     Ghast,
     Blaze,
+    /// How big: 1, 2 or 4.
+    Slime(u8),
 }
 
 struct Traits {
@@ -52,6 +54,11 @@ impl MonsterKind {
             Self::Piglin => (0.3, 1.8, 20, 4.0, 1.4, 6),
             Self::Ghast => (1.9, 3.8, 10, 2.5, 0.0, 0),
             Self::Blaze => (0.3, 1.7, 20, 2.6, 0.0, 0),
+            Self::Slime(size) => {
+                let half = size as f64 * 0.255;
+                let damage = if size > 1 { size } else { 0 };
+                (half, half * 2.0, size * size, 2.6, half + 0.9, damage)
+            }
         };
         Traits {
             half_width,
@@ -91,6 +98,7 @@ impl MonsterKind {
             Self::Piglin => Noise::Snort {},
             Self::Ghast => Noise::Moan {},
             Self::Blaze => Noise::Rattle {},
+            Self::Slime(_) => Noise::Squish {},
         }
     }
 
@@ -110,6 +118,8 @@ impl MonsterKind {
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
             Self::Ghast => [(Block::Gunpowder, some), (Block::Air, 0)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
+            Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
+            Self::Slime(_) => [(Block::Air, 0); 2],
         }
     }
 }
@@ -273,6 +283,12 @@ impl Monster {
         if walk != DVec3::ZERO && !sees {
             self.yaw = (walk.x as f32).atan2(-walk.z as f32);
         }
+        let passes = |every: f64| (before / every) as u32 != (self.age / every) as u32;
+        // They only move by jumping.
+        let is_slime = matches!(self.kind, MonsterKind::Slime(_));
+        let hops = is_slime && passes(if sees { 0.9 } else { 2.0 });
+        let is_resting = is_slime && self.body.on_ground && !hops;
+        let walk = if is_resting { DVec3::ZERO } else { walk };
         let flies = self.kind.flies();
         // A bit above us, up and down.
         let above = match sees {
@@ -285,13 +301,13 @@ impl Monster {
             walk: if flies { walk.with_y(rise) } else { walk },
             fly: flies,
             // Over the obstacle, or up to the surface.
-            jump: self.body.in_water
+            jump: hops && walk != DVec3::ZERO
+                || self.body.in_water
                 || self.body.in_lava
-                || self.body.blocked && walk != DVec3::ZERO,
+                || self.body.blocked && walk != DVec3::ZERO && !is_slime,
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
-        let passes = |every: f64| (before / every) as u32 != (self.age / every) as u32;
         if self.kind == MonsterKind::Spider && walk != DVec3::ZERO {
             if self.body.blocked {
                 self.body.velocity.y = CLIMB_SPEED;
@@ -318,6 +334,7 @@ impl Monster {
             | MonsterKind::Spider
             | MonsterKind::Enderman
             | MonsterKind::Piglin
+            | MonsterKind::Slime(2..)
                 if is_ready && distance < traits.reach =>
             {
                 self.until_hit = SECONDS_BETWEEN_HITS;
@@ -385,6 +402,7 @@ impl Monster {
                     shooting: self.shots > 0 && self.until_hit > SECONDS_BETWEEN_FIREBALLS - 0.7,
                 },
                 MonsterKind::Blaze => EntityKind::Blaze {},
+                MonsterKind::Slime(size) => EntityKind::Slime { size },
                 MonsterKind::Enderman => EntityKind::Enderman {
                     angry: self.is_angry,
                 },
@@ -434,6 +452,25 @@ mod tests {
             .count();
         assert!((8..=11).contains(&hits), "{hits}");
         assert!(zombie.body.position.distance(target) < 1.5);
+    }
+
+    #[test]
+    fn slimes_hop_to_us_and_only_big_ones_hurt() {
+        let world = world();
+        for (size, hurts) in [(1, false), (2, true)] {
+            let mut slime = Monster::new(1, MonsterKind::Slime(size), DVec3::new(4.0, 32.0, 4.0));
+            let target = [DVec3::new(11.0, 32.0, 4.0)];
+            let (mut hits, mut hops, mut was_down) = (0, 0, true);
+            for _ in 0..20 * 12 {
+                let deed = slime.tick(&world, &target, false, 0.05);
+                hits += matches!(deed, Deed::Hit { .. }) as u32;
+                hops += (was_down && !slime.body.on_ground) as u32;
+                was_down = slime.body.on_ground;
+            }
+            assert!(slime.body.position.distance(target[0]) < 2.0);
+            assert_eq!(hits > 0, hurts, "size {size}");
+            assert!(hops > 4, "{hops}");
+        }
     }
 
     #[test]

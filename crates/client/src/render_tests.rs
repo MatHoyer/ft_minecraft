@@ -408,6 +408,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         animal(Species::Villager { job: 4 }, false),
         EntityKind::Skeleton {},
         EntityKind::Spider {},
+        EntityKind::Slime { size: 2 },
         EntityKind::Enderman { angry: true },
         EntityKind::Arrow {},
     ];
@@ -802,6 +803,9 @@ fn redstone_is_drawn() {
         (4, 20, -6, Block::PistonHead.facing_to(IVec3::NEG_X)),
         (7, 20, -6, Block::Piston),
         (0, 20, -7, Block::RedstoneOre),
+        (-6, 20, -8, Block::StickyPiston),
+        (-6, 20, -7, Block::PistonHead),
+        (-6, 20, -6, Block::Planks),
         (-3, 20, -8, Block::PistonUp),
         (-3, 21, -8, Block::PistonHeadUp),
     ] {
@@ -823,7 +827,7 @@ fn redstone_is_drawn() {
         Block::RedstoneRepeater,
         Block::RedstoneLamp,
         Block::Piston,
-        Block::RedstoneOre,
+        Block::StickyPiston,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     render_with(

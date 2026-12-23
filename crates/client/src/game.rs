@@ -341,6 +341,7 @@ impl Game {
                     Noise::Warp {} => Effect::Warp,
                     Noise::Moan {} => Effect::Moan,
                     Noise::Snort {} => Effect::Snort,
+                    Noise::Squish {} => Effect::Squish,
                     Noise::Roar {} => Effect::Roar,
                     Noise::Hum {} => Effect::Hum,
                     Noise::Chime {} => Effect::Chime,
