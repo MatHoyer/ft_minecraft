@@ -731,11 +731,26 @@ pub enum Block {
     SnowLayer6,
     SnowLayer7,
     Snowball,
+    EmeraldBlock,
+    LapisBlock,
+    RedstoneBlock,
+    CoalBlock,
+    HayBale,
+    QuartzSlab,
+    QuartzSlabTop,
+    QuartzStairs,
+    QuartzStairsEast,
+    QuartzStairsNorth,
+    QuartzStairsWest,
+    QuartzStairsTop,
+    QuartzStairsTopEast,
+    QuartzStairsTopNorth,
+    QuartzStairsTopWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 727] = {
+    pub const ALL: [Self; 742] = {
         use Block::*;
         [
             Air,
@@ -1465,6 +1480,21 @@ impl Block {
             SnowLayer6,
             SnowLayer7,
             Snowball,
+            EmeraldBlock,
+            LapisBlock,
+            RedstoneBlock,
+            CoalBlock,
+            HayBale,
+            QuartzSlab,
+            QuartzSlabTop,
+            QuartzStairs,
+            QuartzStairsEast,
+            QuartzStairsNorth,
+            QuartzStairsWest,
+            QuartzStairsTop,
+            QuartzStairsTopEast,
+            QuartzStairsTopNorth,
+            QuartzStairsTopWest,
         ]
     };
 
@@ -1588,6 +1618,8 @@ impl Block {
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
             BrewingStand => 0.5,
+            EmeraldBlock | RedstoneBlock | CoalBlock => 5.0,
+            LapisBlock => 3.0,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
             Beacon | GoldBlock | Hopper | NetherQuartzOre | Observer => 3.0,
             QuartzBlock => 0.8,
@@ -1642,7 +1674,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Snowball), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::QuartzStairsTopWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

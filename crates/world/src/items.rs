@@ -114,11 +114,10 @@ impl Block {
             | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian
             | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
-            | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur
-            | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail
-            | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock | Observer => {
-                Some(Tool::Pickaxe)
-            }
+            | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock | EnchantingTable
+            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
+            | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail | DetectorRail
+            | Hopper | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -186,8 +185,9 @@ impl Block {
             Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
-            IronBlock => Some(StonePickaxe),
-            GoldBlock | DiamondBlock => Some(IronPickaxe),
+            CoalBlock | RedstoneBlock => Some(WoodPickaxe),
+            IronBlock | LapisBlock => Some(StonePickaxe),
+            GoldBlock | DiamondBlock | EmeraldBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
                 Some(WoodPickaxe)
             }

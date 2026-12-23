@@ -52,7 +52,7 @@ impl Part {
 }
 
 /// What it is made of, the thing in pockets, and the one at the top.
-const SLABS: [(Block, Block, Block); 5] = {
+const SLABS: [(Block, Block, Block); 6] = {
     use Block::*;
     [
         (Stone, StoneSlab, StoneSlabTop),
@@ -60,16 +60,18 @@ const SLABS: [(Block, Block, Block); 5] = {
         (Planks, PlankSlab, PlankSlabTop),
         (StoneBrick, StoneBrickSlab, StoneBrickSlabTop),
         (Sandstone, SandstoneSlab, SandstoneSlabTop),
+        (QuartzBlock, QuartzSlab, QuartzSlabTop),
     ]
 };
 /// The same, for the ones that face +z. The last ones are upside down.
-pub(crate) const STAIRS: [(Block, Block, Block); 4] = {
+pub(crate) const STAIRS: [(Block, Block, Block); 5] = {
     use Block::*;
     [
         (Cobblestone, CobblestoneStairs, CobblestoneStairsTop),
         (Planks, PlankStairs, PlankStairsTop),
         (StoneBrick, StoneBrickStairs, StoneBrickStairsTop),
         (Sandstone, SandstoneStairs, SandstoneStairsTop),
+        (QuartzBlock, QuartzStairs, QuartzStairsTop),
     ]
 };
 

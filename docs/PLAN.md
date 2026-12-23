@@ -114,6 +114,7 @@ Part 6, a richer world:
 60. [x] Minecarts with a chest
 61. [x] Layers of snow, and snowballs
 62. [x] Golems of snow
+63. [x] Blocks of emerald, lapis, redstone, coal and hay, quartz stairs
 
 ## Rules
 
