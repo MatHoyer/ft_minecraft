@@ -66,6 +66,8 @@ pub struct Player {
     shown_air: (u8, bool),
     /// Seconds before one may appear nearby.
     pub until_monster: f64,
+    /// What they know of the dragon, see `ToClient::Boss`.
+    pub shown_boss: u8,
     /// The last one they were told about.
     pub biome: Option<Biome>,
     /// The connection is dead: remove them.
@@ -100,6 +102,7 @@ impl Player {
             breath: SECONDS_OF_BREATH,
             shown_air: (BUBBLES, false),
             until_monster: SECONDS_OF_PEACE,
+            shown_boss: 0,
             biome: None,
             gone: false,
         }

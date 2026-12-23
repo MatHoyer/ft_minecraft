@@ -107,6 +107,8 @@ wire! {
         Time { seconds: f64 },
         /// The biome the player is in now, for the music.
         Biome { number: u8 },
+        /// What is left of the dragon, up to 255. 0 without one.
+        Boss { left: u8 },
     }
 
     pub enum Click {
@@ -136,6 +138,7 @@ wire! {
         Warp { },
         Moan { },
         Snort { },
+        Roar { },
     }
 
     pub enum Species {
@@ -157,6 +160,12 @@ wire! {
         Ghast { shooting: bool },
         Blaze { },
         Fireball { big: bool },
+        Dragon { },
+        /// Heals the dragon.
+        Crystal { },
+        /// Of the dragon: flies, then becomes a cloud.
+        Breath { },
+        Cloud { },
         Arrow { },
         Item { block: Block },
         /// A whole one, that falls.

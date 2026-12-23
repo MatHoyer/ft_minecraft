@@ -93,6 +93,11 @@ pub enum Skin {
     GhastHide,
     BlazeFace,
     BlazeHide,
+    DragonFace,
+    DragonHide,
+    DragonWing,
+    DragonFin,
+    Crystal,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -101,7 +106,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 36] = [
+    const ALL: [Self; 41] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -134,6 +139,11 @@ impl Skin {
         Self::GhastHide,
         Self::BlazeFace,
         Self::BlazeHide,
+        Self::DragonFace,
+        Self::DragonHide,
+        Self::DragonWing,
+        Self::DragonFin,
+        Self::Crystal,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -376,6 +386,11 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 0.84..0.9 => [48, 74, 96],
                 _ => rough([12, 14, 26], x, y, 0.4),
             })
+        }
+        DragonEgg => {
+            let is_spot = soft(x, y, 39) > 0.66;
+            let color = if is_spot { [92, 34, 122] } else { [22, 16, 28] };
+            opaque(rough(color, x, y, 0.4))
         }
         Netherrack => {
             let light = 0.72 + soft(x, y, 33) * 0.35 + random(x / 2, y, 33) * 0.25;
@@ -1155,6 +1170,28 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => rough([240, 188, 66], x, y, 0.3),
         },
         Skin::BlazeHide => rough([240, 180, 58], x, y, 0.35),
+        Skin::DragonFace => match (x, y) {
+            (3 | 12, 6 | 7) => [160, 40, 200],
+            (1..=4 | 11..=14, 6 | 7) => [224, 122, 250],
+            _ => rough([34, 32, 38], x, y, 0.4),
+        },
+        Skin::DragonHide => {
+            // Scales.
+            let shift = if y / 3 % 2 == 0 { 0 } else { 2 };
+            let is_edge = y % 3 == 2 || (x + shift) % 4 == 3;
+            let color = if is_edge { [24, 22, 28] } else { [42, 40, 48] };
+            rough(color, x, y, 0.3)
+        }
+        Skin::DragonWing => {
+            let color = if x % 5 == 0 {
+                [60, 56, 66]
+            } else {
+                [38, 36, 44]
+            };
+            rough(color, x, y, 0.2)
+        }
+        Skin::DragonFin => rough([112, 108, 120], x, y, 0.25),
+        Skin::Crystal => rough([242, 142, 226], x, y, 0.3),
         Skin::Armor => rough([236; 3], x, y, 0.16),
         Skin::Bones => rough([206, 206, 200], x, y, 0.14),
         Skin::Ribs => match (x, y) {

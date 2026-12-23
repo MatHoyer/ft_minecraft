@@ -199,11 +199,12 @@ pub enum Block {
     EndFrame,
     FullEndFrame,
     EndPortal,
+    DragonEgg,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 195] = {
+    pub const ALL: [Self; 196] = {
         use Block::*;
         [
             Air,
@@ -401,6 +402,7 @@ impl Block {
             EndFrame,
             FullEndFrame,
             EndPortal,
+            DragonEgg,
         ]
     };
 
@@ -472,7 +474,7 @@ impl Block {
         use Block::*;
         match self.base() {
             Bedrock | EndFrame | FullEndFrame => f64::INFINITY,
-            EndStone => 3.0,
+            EndStone | DragonEgg => 3.0,
             Obsidian => 50.0,
             Spawner => 5.0,
             NetherBrick => 2.0,
@@ -520,7 +522,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::EndPortal), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::DragonEgg), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

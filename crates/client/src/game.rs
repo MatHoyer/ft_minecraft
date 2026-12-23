@@ -75,6 +75,8 @@ pub struct Game {
     food: u8,
     /// Air left under water, out of 10.
     bubbles: u8,
+    /// What is left of the dragon, up to 255. 0 without one.
+    boss: u8,
     burning: bool,
     /// Seconds spent in a portal.
     portal: f64,
@@ -122,6 +124,7 @@ impl Game {
             health: MAX_HEALTH,
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
+            boss: 0,
             burning: false,
             portal: 0.0,
             eating: 0.0,
@@ -301,6 +304,7 @@ impl Game {
             ToClient::Players { names } => self.names = names,
             ToClient::Message { text } => self.message = (text, SECONDS_OF_MESSAGE),
             ToClient::Time { seconds } => self.time = seconds,
+            ToClient::Boss { left } => self.boss = left,
             ToClient::Biome { number } => self.audio.enter_biome(number),
             ToClient::Sound { noise, position } => {
                 let effect = match noise {
@@ -324,6 +328,7 @@ impl Game {
                     Noise::Warp {} => Effect::Warp,
                     Noise::Moan {} => Effect::Moan,
                     Noise::Snort {} => Effect::Snort,
+                    Noise::Roar {} => Effect::Roar,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -702,6 +707,9 @@ impl Game {
         for creature in self.creatures.0.values() {
             boxes.creature(creature, corner, self.light_at(creature.position));
         }
+        for (crystal, dragon) in self.creatures.healers() {
+            boxes.beam(crystal, dragon, corner);
+        }
         boxes
     }
 
@@ -740,6 +748,7 @@ impl Game {
         hud::hunger(&mut ui, self.food);
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
+        hud::boss(&mut ui, self.boss);
         if self.show_stats {
             let position = Realm::local(self.player.body.position.floor());
             let lines = [

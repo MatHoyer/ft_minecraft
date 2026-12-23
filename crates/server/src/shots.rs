@@ -34,6 +34,8 @@ pub enum ShotKind {
     Ember,
     /// Of a ghast: explodes.
     Fireball,
+    /// Of the dragon: becomes a cloud.
+    Breath,
     /// An eye of ender: shows the way.
     Eye,
 }
@@ -73,7 +75,7 @@ impl Shot {
     /// Faster arrows hurt more.
     pub fn damage(&self) -> u8 {
         match self.kind {
-            ShotKind::Ember | ShotKind::Pearl | ShotKind::Eye => 5,
+            ShotKind::Ember | ShotKind::Pearl | ShotKind::Breath | ShotKind::Eye => 5,
             ShotKind::Fireball => 6,
             ShotKind::Arrow => (self.velocity.length() / 10.0).ceil() as u8,
         }
@@ -145,6 +147,7 @@ impl Shot {
                 ShotKind::Eye => EntityKind::Item {
                     block: Block::EyeOfEnder,
                 },
+                ShotKind::Breath => EntityKind::Breath {},
                 ShotKind::Ember => EntityKind::Fireball { big: false },
                 ShotKind::Fireball => EntityKind::Fireball { big: true },
             },

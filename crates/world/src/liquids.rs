@@ -90,7 +90,10 @@ impl Block {
 
     /// Falls when nothing holds it.
     pub fn is_loose(self) -> bool {
-        matches!(self, Self::Sand | Self::RedSand | Self::Gravel)
+        matches!(
+            self,
+            Self::Sand | Self::RedSand | Self::Gravel | Self::DragonEgg
+        )
     }
 
     /// Doesn't stop liquids nor what falls.

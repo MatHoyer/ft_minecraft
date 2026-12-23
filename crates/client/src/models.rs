@@ -202,6 +202,27 @@ impl Boxes {
         }
     }
 
+    /// The light that goes from a crystal to the dragon.
+    pub fn beam(&mut self, from: DVec3, to: DVec3, camera_chunk_corner: DVec3) {
+        const HALF: f32 = 0.09;
+        let start = (from - camera_chunk_corner).as_vec3() + Vec3::Y * 1.1;
+        let line = (to - camera_chunk_corner).as_vec3() + Vec3::Y * 1.6 - start;
+        let turn = glam::Quat::from_rotation_arc(Vec3::Z, line.normalize_or(Vec3::Z));
+        let layer = Skin::Crystal.layer();
+        let look = Look {
+            front: layer,
+            rest: layer,
+            tint: NO_TINT,
+            light: Light::FULL,
+        };
+        self.part(
+            Mat4::from_translation(start) * Mat4::from_quat(turn),
+            Vec3::new(-HALF, -HALF, 0.0),
+            Vec3::new(HALF, HALF, line.length()),
+            look,
+        );
+    }
+
     /// Black lines around the block we point at.
     pub fn outline(&mut self, block: IVec3, camera_chunk_corner: DVec3) {
         const THICKNESS: f32 = 0.012;
@@ -628,6 +649,140 @@ impl Boxes {
                     light
                 };
                 self.block(place, *block, 0.99, light);
+            }
+            EntityKind::Dragon {} => {
+                let hide = look(Skin::DragonHide, Skin::DragonHide);
+                let wing = look(Skin::DragonWing, Skin::DragonWing);
+                let bone = look(Skin::DragonFin, Skin::DragonFin);
+                let age = creature.age;
+                let body = feet * Mat4::from_translation(Vec3::Y * 1.6) * head;
+                let at = |x: f32, y: f32, z: f32| body * Mat4::from_translation(Vec3::new(x, y, z));
+                let mut cube = |place: Mat4, half: [f32; 3], look| {
+                    self.part(place, -Vec3::from(half), half.into(), look);
+                };
+                cube(at(0.0, 0.0, 0.4), [1.3, 1.1, 2.6], hide);
+                for i in 0..3 {
+                    cube(at(0.0, 1.35, i as f32 * 1.6 - 1.2), [0.12, 0.35, 0.5], bone);
+                }
+                // The neck and the tail bend like snakes.
+                let sway = |i: f32| (age * 1.7 - i * 0.5).sin();
+                for i in 0..5 {
+                    let far = i as f32;
+                    let place = at(sway(far) * 0.06 * far, 0.3 + far * 0.16, -2.4 - far * 0.85);
+                    cube(place, [0.5, 0.5, 0.46], hide);
+                    cube(
+                        place * Mat4::from_translation(Vec3::Y * 0.65),
+                        [0.08, 0.2, 0.25],
+                        bone,
+                    );
+                }
+                for i in 0..10 {
+                    let far = i as f32;
+                    let place = at(
+                        sway(far) * 0.11 * far,
+                        0.2 + sway(far + 2.0) * 0.05 * far,
+                        3.4 + far * 0.85,
+                    );
+                    let half = 0.55 - far * 0.035;
+                    cube(place, [half, half, 0.46], hide);
+                    cube(
+                        place * Mat4::from_translation(Vec3::Y * (half + 0.15)),
+                        [0.08, 0.2, 0.25],
+                        bone,
+                    );
+                }
+                let skull = at(sway(5.0) * 0.3, 1.2, -6.9);
+                let on =
+                    |x: f32, y: f32, z: f32| skull * Mat4::from_translation(Vec3::new(x, y, z));
+                cube(
+                    skull,
+                    [0.8, 0.65, 0.8],
+                    look(Skin::DragonFace, Skin::DragonHide),
+                );
+                cube(on(0.0, -0.15, -1.4), [0.55, 0.25, 0.7], hide);
+                let jaw = 0.18 + 0.12 * (age * 2.3).sin();
+                let jaw = on(0.0, -0.45, -0.7) * Mat4::from_rotation_x(-jaw);
+                cube(
+                    jaw * Mat4::from_translation(Vec3::Z * -0.7),
+                    [0.5, 0.12, 0.7],
+                    hide,
+                );
+                for side in [-1.0, 1.0] {
+                    cube(on(side * 0.5, 0.85, 0.4), [0.1, 0.25, 0.3], bone);
+                    cube(on(side * 0.3, 0.2, -1.9), [0.1, 0.12, 0.15], bone);
+                    let flap = (age * 4.2).sin() * 0.55 + 0.12;
+                    let fold = (age * 4.2 - 1.1).sin() * 0.6 - 0.1;
+                    let shoulder = at(side * 1.2, 0.8, -1.4) * Mat4::from_rotation_z(side * flap);
+                    let elbow = shoulder
+                        * Mat4::from_translation(Vec3::X * side * 5.0)
+                        * Mat4::from_rotation_z(side * fold);
+                    for (joint, deep) in [(shoulder, 2.2), (elbow, 1.8)] {
+                        let half = joint * Mat4::from_translation(Vec3::X * side * 2.5);
+                        cube(half, [2.5, 0.2, 0.22], bone);
+                        let skin = half * Mat4::from_translation(Vec3::Z * deep);
+                        cube(skin, [2.5, 0.05, deep], wing);
+                    }
+                    for (z, long) in [(-1.3, 0.8), (2.2, 1.0)] {
+                        let hip = at(side * 1.1, -0.7, z) * Mat4::from_rotation_x(0.5);
+                        let leg = hip * Mat4::from_translation(Vec3::Y * -long * 0.7);
+                        cube(leg, [0.35, long * 0.7, 0.35], hide);
+                        let foot = hip * Mat4::from_translation(Vec3::new(0.0, -long * 1.4, -0.3));
+                        cube(foot, [0.4, 0.15, 0.6], hide);
+                    }
+                }
+            }
+            EntityKind::Crystal {} => {
+                let glow = |skin: Skin| Look {
+                    light: Light::FULL,
+                    ..look(skin, skin)
+                };
+                let up = 1.1 + (creature.age * 2.0).sin() * 0.15;
+                let spin = Mat4::from_rotation_y(creature.age * 1.4)
+                    * Mat4::from_rotation_x(std::f32::consts::FRAC_PI_4)
+                    * Mat4::from_rotation_z(0.615);
+                let middle = Mat4::from_translation(position + Vec3::Y * up);
+                let glass = block_layer(Block::Glass, IVec3::Y);
+                let case = Look {
+                    front: glass,
+                    rest: glass,
+                    ..glow(Skin::White)
+                };
+                self.part(middle * spin, Vec3::splat(-0.6), Vec3::splat(0.6), case);
+                let inside = middle * spin * spin;
+                self.part(inside, Vec3::splat(-0.45), Vec3::splat(0.45), case);
+                let core = inside * spin;
+                self.part(
+                    core,
+                    Vec3::splat(-0.3),
+                    Vec3::splat(0.3),
+                    glow(Skin::Crystal),
+                );
+            }
+            EntityKind::Breath {} | EntityKind::Cloud {} => {
+                let layer = block_layer(Block::Portal, IVec3::Y);
+                let look = Look {
+                    front: layer,
+                    rest: layer,
+                    tint: NO_TINT,
+                    light: Light::FULL,
+                };
+                let is_cloud = matches!(creature.kind, EntityKind::Cloud {});
+                let (count, wide) = if is_cloud { (26, 2.6) } else { (7, 0.35) };
+                for i in 0..count {
+                    // Evenly spread, each at its own pace.
+                    let turn = i as f32 * 2.4 + creature.age * 0.7;
+                    let far = ((i as f32 + 0.5) / count as f32).sqrt() * wide;
+                    let up = 0.25 + ((creature.age * 0.5 + i as f32 * 0.37) % 1.0) * 0.7;
+                    let half = 0.13 + (i % 3) as f32 * 0.04;
+                    let place = position + Vec3::new(turn.cos() * far, up, turn.sin() * far);
+                    let spin = Mat4::from_rotation_y(turn) * Mat4::from_rotation_x(turn * 1.3);
+                    self.part(
+                        Mat4::from_translation(place) * spin,
+                        Vec3::splat(-half),
+                        Vec3::splat(half),
+                        look,
+                    );
+                }
             }
             EntityKind::Fireball { big } => {
                 let half = Vec3::splat(if *big { 0.5 } else { 0.16 });
