@@ -2,6 +2,7 @@ mod chat;
 mod circuits;
 mod fires;
 mod golems;
+mod guards;
 mod outer_end;
 mod potions;
 mod trees;
@@ -116,6 +117,10 @@ pub struct Game {
     /// 0 once somebody won.
     dragon_health: u8,
     dragon_kills: u8,
+    /// Where the shulkers that died were.
+    dead_guards: HashSet<IVec3>,
+    /// Seconds before we look for those who are missing.
+    until_guards: f64,
     crystals: Vec<Crystal>,
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
@@ -137,6 +142,7 @@ impl Game {
             standing: u32::MAX,
             kills: 0,
             placed: Vec::new(),
+            dead_guards: Vec::new(),
         });
         let pillars = worldgen::pillars(save.seed);
         let standing = (0..pillars.len()).filter(|pillar| fight.standing >> pillar & 1 == 1);
@@ -180,6 +186,8 @@ impl Game {
             dragon: None,
             dragon_health: fight.health,
             dragon_kills: fight.kills,
+            dead_guards: HashSet::from_iter(fight.dead_guards),
+            until_guards: 0.0,
             crystals,
             clouds: Vec::new(),
             spawners: HashMap::new(),
@@ -1464,6 +1472,11 @@ impl Game {
         // Fireballs can be sent back.
         let ball = self.shots.iter_mut().find(|shot| shot.id == target);
         if let Some(ball) = ball.filter(|ball| ball.position.distance(from) < REACH + 2.5) {
+            if ball.kind == ShotKind::Bullet {
+                let position = ball.position;
+                self.shots.retain(|shot| shot.id != target);
+                return self.make_noise(Noise::Break {}, position);
+            }
             ball.velocity = player.look() * ball.velocity.length() * 1.5;
             ball.owner = player.id;
             return;
@@ -1853,6 +1866,9 @@ impl Game {
                     if let MonsterKind::Slime(size) = kind {
                         self.split_slime(size, position);
                     }
+                    if kind == MonsterKind::Shulker {
+                        self.remember_guard(position);
+                    }
                     let luck = self.luck();
                     let more = (luck >> 7) % (hunter.unwrap_or(0) as u32 + 1);
                     if hunter.is_some() {
@@ -1877,6 +1893,10 @@ impl Game {
                     const SPEED: f64 = 32.0;
                     let from = position + DVec3::Y * 1.4;
                     let luck = self.luck();
+                    if kind == MonsterKind::Shulker {
+                        self.shoot_bullet(position, player, id);
+                        continue;
+                    }
                     // They miss sometimes.
                     let miss = |shift: u32| ((luck >> shift) % 100) as f64 / 100.0 - 0.5;
                     let target = targets[player] + DVec3::new(miss(0), 1.2 + miss(7), miss(14));
@@ -2068,6 +2088,7 @@ impl Game {
             .collect();
         let mut kept = Vec::new();
         for mut shot in std::mem::take(&mut self.shots) {
+            self.guide(&mut shot, seconds);
             let end = shot.tick(&self.world, &bodies, seconds);
             match end {
                 End::Gone if shot.kind == ShotKind::Eye => {
@@ -2110,7 +2131,15 @@ impl Game {
                         self.set_block(place, Block::Fire);
                     }
                 }
+                End::Wall if shot.kind == ShotKind::Bullet => {
+                    self.make_noise(Noise::Thud {}, shot.position);
+                }
+                // Those who shoot don't hurt themselves.
+                End::Hit(id) if shot.kind == ShotKind::Bullet && id == shot.owner => {}
                 End::Hit(id) => {
+                    if shot.kind == ShotKind::Bullet {
+                        self.lift(id);
+                    }
                     let monster = self.monsters.iter().find(|m| m.id == id);
                     if monster.is_some_and(|m| m.kind == MonsterKind::Enderman) {
                         // Too quick for arrows.
@@ -2608,6 +2637,7 @@ impl Game {
         self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
         self.tick_spawners(seconds);
+        self.call_guards(seconds);
         self.cross_portals(seconds);
         self.tick_dragon(seconds);
         self.tell_biomes();
@@ -2792,6 +2822,7 @@ impl Game {
                 .sum(),
             kills: self.dragon_kills,
             placed: placed.map(Crystal::ground).collect(),
+            dead_guards: Vec::from_iter(self.dead_guards.iter().copied()),
         };
         if let Err(error) = self.save.save_dragon(&fight) {
             log::error!("cannot save the dragon: {error}");

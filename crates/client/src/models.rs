@@ -1191,6 +1191,43 @@ impl Boxes {
                     * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
                 self.item(hand, Block::Bow, 0.8, light);
             }
+            EntityKind::Shulker { open } => {
+                let shell = block_layer(Block::Purpur, IVec3::X);
+                let shell = Look {
+                    front: shell,
+                    rest: shell,
+                    ..look(Skin::White, Skin::White)
+                };
+                // The lid goes up, and something looks at us.
+                let lid = if *open { 0.85 } else { 0.5 };
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                part([-0.48, 0.0, -0.48], [0.48, 0.5, 0.48], shell);
+                part([-0.5, lid, -0.5], [0.5, lid + 0.5, 0.5], shell);
+                part([-0.2, 0.4, -0.2], [0.2, 0.84, 0.2], plain([214, 206, 146]));
+                for side in [-1.0, 1.0] {
+                    let x = side * 0.1;
+                    let eye = plain([40, 30, 44]);
+                    part([x - 0.04, 0.62, -0.21], [x + 0.04, 0.7, 0.21], eye);
+                }
+            }
+            EntityKind::Bullet {} => {
+                let spin = Mat4::from_translation(position + Vec3::Y * 0.16)
+                    * Mat4::from_rotation_y(creature.age * 5.0)
+                    * Mat4::from_rotation_x(creature.age * 3.0);
+                let bright = Look {
+                    light: Light::FULL,
+                    ..plain([222, 206, 232])
+                };
+                for half in [
+                    Vec3::new(0.16, 0.05, 0.16),
+                    Vec3::new(0.05, 0.16, 0.16),
+                    Vec3::new(0.16, 0.16, 0.05),
+                ] {
+                    self.part(spin, -half, half, bright);
+                }
+            }
             EntityKind::Slime { size } => {
                 let half = *size as f32 * 0.255;
                 let (min, max) = (

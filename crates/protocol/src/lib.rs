@@ -197,6 +197,9 @@ wire! {
         Ghast { shooting: bool },
         Blaze { },
         Slime { size: u8 },
+        Shulker { open: bool },
+        /// Of a shulker: follows who it is for.
+        Bullet { },
         Fireball { big: bool },
         Dragon { },
         /// Heals the dragon.

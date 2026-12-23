@@ -36,6 +36,8 @@ pub enum ShotKind {
     Fireball,
     /// Of the dragon: becomes a cloud.
     Breath,
+    /// Of a shulker: follows its target.
+    Bullet,
     /// An eye of ender: shows the way.
     Eye,
     /// A potion, and what was added to it.
@@ -49,6 +51,8 @@ pub struct Shot {
     pub velocity: DVec3,
     /// The number of who shot it.
     pub owner: u32,
+    /// The number of who a bullet follows.
+    pub target: u32,
     /// The level of `Power::Strength` of the bow.
     pub strength: u8,
     /// Can be taken back.
@@ -66,6 +70,7 @@ impl Shot {
             position,
             velocity,
             owner,
+            target: 0,
             strength: 0,
             is_free: false,
             age: 0.0,
@@ -82,6 +87,7 @@ impl Shot {
         match self.kind {
             ShotKind::Ember | ShotKind::Pearl | ShotKind::Breath | ShotKind::Eye => 5,
             ShotKind::Splash(..) => 0,
+            ShotKind::Bullet => 4,
             ShotKind::Fireball => 6,
             ShotKind::Arrow => {
                 let bonus = match self.strength {
@@ -91,6 +97,13 @@ impl Shot {
                 (self.velocity.length() / 10.0 * bonus).ceil() as u8
             }
         }
+    }
+
+    /// Turns toward a place.
+    pub fn follow(&mut self, place: DVec3, seconds: f64) {
+        const SPEED: f64 = 6.0;
+        let wanted = (place - self.position).normalize_or_zero() * SPEED;
+        self.velocity += (wanted - self.velocity) * (1.0 - (-3.0 * seconds).exp());
     }
 
     pub fn tick(&mut self, world: &World, bodies: &[(u32, Body)], seconds: f64) -> End {
@@ -165,6 +178,7 @@ impl Shot {
                 },
                 ShotKind::Splash(block, _) => EntityKind::Item { block },
                 ShotKind::Breath => EntityKind::Breath {},
+                ShotKind::Bullet => EntityKind::Bullet {},
                 ShotKind::Ember => EntityKind::Fireball { big: false },
                 ShotKind::Fireball => EntityKind::Fireball { big: true },
             },

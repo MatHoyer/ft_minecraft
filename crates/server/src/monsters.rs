@@ -10,6 +10,9 @@ const SECONDS_BETWEEN_ARROWS: f64 = 2.2;
 const SECONDS_BETWEEN_EMBERS: f64 = 0.35;
 const SECONDS_BETWEEN_VOLLEYS: f64 = 4.0;
 const SECONDS_BETWEEN_FIREBALLS: f64 = 4.5;
+const SECONDS_BETWEEN_BULLETS: f64 = 3.5;
+/// Shulkers open this long before they shoot: the time to hit them.
+const SECONDS_OPEN: f64 = 1.6;
 const CLIMB_SPEED: f64 = 4.0;
 /// From here, spiders jump on their prey.
 const LEAP: std::ops::Range<f64> = 2.0..4.5;
@@ -29,6 +32,8 @@ pub enum MonsterKind {
     Piglin,
     Ghast,
     Blaze,
+    /// Never moves.
+    Shulker,
     /// How big: 1, 2 or 4.
     Slime(u8),
 }
@@ -54,6 +59,7 @@ impl MonsterKind {
             Self::Piglin => (0.3, 1.8, 20, 4.0, 1.4, 6),
             Self::Ghast => (1.9, 3.8, 10, 2.5, 0.0, 0),
             Self::Blaze => (0.3, 1.7, 20, 2.6, 0.0, 0),
+            Self::Shulker => (0.5, 1.0, 30, 0.0, 0.0, 0),
             Self::Slime(size) => {
                 let half = size as f64 * 0.255;
                 let damage = if size > 1 { size } else { 0 };
@@ -80,6 +86,7 @@ impl MonsterKind {
             Self::Skeleton => Some((SIGHT, 4.0..12.0)),
             Self::Ghast => Some((48.0, 12.0..34.0)),
             Self::Blaze => Some((32.0, 4.0..14.0)),
+            Self::Shulker => Some((20.0, 0.0..20.0)),
             _ => None,
         }
     }
@@ -98,6 +105,7 @@ impl MonsterKind {
             Self::Piglin => Noise::Snort {},
             Self::Ghast => Noise::Moan {},
             Self::Blaze => Noise::Rattle {},
+            Self::Shulker => Noise::Thud {},
             Self::Slime(_) => Noise::Squish {},
         }
     }
@@ -124,7 +132,7 @@ impl MonsterKind {
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
-            Self::Slime(_) => [(Block::Air, 0); 2],
+            Self::Slime(_) | Self::Shulker => [(Block::Air, 0); 2],
         }
     }
 }
@@ -169,6 +177,8 @@ pub struct Monster {
     /// Wants to be somewhere else.
     is_startled: bool,
     is_burning: bool,
+    /// Of shulkers: about to shoot.
+    is_open: bool,
     /// How many it shot.
     shots: u32,
     pub effects: Effects,
@@ -194,6 +204,7 @@ impl Monster {
             is_angry: false,
             is_startled: false,
             is_burning: false,
+            is_open: false,
             shots: 0,
             effects: Effects::default(),
             hunter: None,
@@ -201,6 +212,12 @@ impl Monster {
     }
 
     pub fn hurt(&mut self, damage: u8, from: DVec3) {
+        let is_closed = self.kind == MonsterKind::Shulker && !self.is_open;
+        let damage = if is_closed {
+            world::soften(damage, 20)
+        } else {
+            damage
+        };
         self.health = self.health.saturating_sub(damage);
         self.hurts = self.hurts.wrapping_add(1);
         let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
@@ -271,6 +288,21 @@ impl Monster {
             let wall = world.trace(self.eyes(), direction, length, Block::is_solid);
             wall.is_none()
         };
+        if self.kind == MonsterKind::Shulker {
+            self.is_open = can_shoot && self.until_hit < SECONDS_OPEN;
+            let shoots = can_shoot && self.until_hit <= 0.0;
+            if shoots {
+                self.until_hit = SECONDS_BETWEEN_BULLETS;
+            } else if !can_shoot {
+                // Time to come closer.
+                self.until_hit = self.until_hit.max(SECONDS_OPEN);
+            }
+            return if shoots {
+                Deed::Shoot(player)
+            } else {
+                Deed::Nothing
+            };
+        }
         let swells = self.kind == MonsterKind::Creeper && self.fuse > 0.0;
         let walk = if swells {
             DVec3::ZERO
@@ -423,6 +455,7 @@ impl Monster {
                     shooting: self.shots > 0 && self.until_hit > SECONDS_BETWEEN_FIREBALLS - 0.7,
                 },
                 MonsterKind::Blaze => EntityKind::Blaze {},
+                MonsterKind::Shulker => EntityKind::Shulker { open: self.is_open },
                 MonsterKind::Slime(size) => EntityKind::Slime { size },
                 MonsterKind::Enderman => EntityKind::Enderman {
                     angry: self.is_angry,

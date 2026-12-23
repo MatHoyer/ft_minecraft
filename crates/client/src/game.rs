@@ -353,6 +353,7 @@ impl Game {
                     }
                 }
                 self.player.haste = self.effects.speed();
+                self.player.lift = self.effects.level(world::Effect::Levitation) as f64;
             }
             ToClient::Splash { position, potion } => {
                 let light = self.light_at(position.as_dvec3());

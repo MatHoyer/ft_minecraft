@@ -33,6 +33,8 @@ pub struct Player {
     pub can_sprint: bool,
     /// Of potions: how many times faster we walk.
     pub haste: f64,
+    /// Of shulkers: how fast we go up, in blocks per second.
+    pub lift: f64,
     /// Wears wings that work.
     pub has_wings: bool,
     pub gliding: bool,
@@ -58,6 +60,7 @@ impl Player {
             sprinting: false,
             can_sprint: true,
             haste: 1.0,
+            lift: 0.0,
             has_wings: false,
             gliding: false,
             boost: 0.0,
@@ -98,6 +101,7 @@ impl Player {
             fly: self.flying,
             glide: self.gliding.then(|| self.camera.look().as_dvec3()),
             boost: self.boost > 0.0,
+            lift: self.lift,
         };
         self.boost -= seconds;
         let (was_on_ground, before) = (self.body.on_ground, self.body.position.y);
@@ -130,7 +134,7 @@ impl Player {
         self.top = self.top.max(self.body.position.y);
         let fallen = self.top - self.body.position.y;
         let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
-        if self.body.on_ground || is_held || self.flying {
+        if self.body.on_ground || is_held || self.flying || self.lift > 0.0 {
             self.top = self.body.position.y;
         }
         if self.body.on_ground {

@@ -765,7 +765,17 @@ fn a_city_of_the_end_is_drawn() {
         hurts: 0,
         burning: false,
     };
-    creatures.receive(vec![flyer(1, -1.5, true), flyer(2, 1.8, false)]);
+    let other = |i: u32, side: f64, kind| Entity {
+        kind,
+        ..flyer(i, side, false)
+    };
+    creatures.receive(vec![
+        flyer(1, -1.5, true),
+        flyer(2, 1.8, false),
+        other(3, -0.3, EntityKind::Shulker { open: false }),
+        other(4, 0.9, EntityKind::Shulker { open: true }),
+        other(5, 0.3, EntityKind::Bullet {}),
+    ]);
     let mut boxes = Boxes::default();
     for creature in creatures.0.values() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);

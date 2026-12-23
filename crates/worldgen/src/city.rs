@@ -85,6 +85,19 @@ impl City {
         self.has_ship.then_some(place)
     }
 
+    /// Where shulkers wait.
+    pub fn guards(&self) -> Vec<IVec3> {
+        let (up, across) = (IVec3::Y, self.across());
+        let tower = (1..self.storeys).map(|storey| {
+            let side = if storey % 2 == 0 { 1 } else { -1 };
+            let corner = IVec3::new(-side, 0, side) * (HALF - 1);
+            self.center + up * (storey * STOREY + 1) + corner
+        });
+        let room = [-1, 1].map(|side| self.top() + across * side * (WIDE - 1) + up);
+        let ship = self.ship_chest().map(|chest| chest + across * 2);
+        tower.chain(room).chain(ship).collect()
+    }
+
     pub fn draw(&self, draft: &mut Draft) {
         let middle = draft.origin + CHUNK_SIZE / 2;
         let away = (middle - IVec2::new(self.center.x, self.center.z)).abs();

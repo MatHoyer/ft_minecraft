@@ -53,6 +53,8 @@ pub struct Motion {
     pub fly: bool,
     /// Where they look, with their wings open.
     pub glide: Option<DVec3>,
+    /// Blocks per second, up. 0 to fall like everyone.
+    pub lift: f64,
     /// Pushed by a rocket. Only when gliding.
     pub boost: bool,
 }
@@ -116,6 +118,8 @@ impl Body {
         let mut travel_y = None;
         if motion.fly {
             self.velocity.y += (motion.walk.y - self.velocity.y) * grip;
+        } else if motion.lift > 0.0 {
+            self.velocity.y += (motion.lift - self.velocity.y) * (1.0 - (-4.5 * seconds).exp());
         } else if in_liquid {
             let wanted = match (motion.jump, motion.dive) {
                 // Climb out of the water onto the shore.
