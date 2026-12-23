@@ -52,7 +52,7 @@ impl Part {
 }
 
 /// What it is made of, the thing in pockets, and the one at the top.
-const SLABS: [(Block, Block, Block); 6] = {
+const SLABS: [(Block, Block, Block); 8] = {
     use Block::*;
     [
         (Stone, StoneSlab, StoneSlabTop),
@@ -61,10 +61,12 @@ const SLABS: [(Block, Block, Block); 6] = {
         (StoneBrick, StoneBrickSlab, StoneBrickSlabTop),
         (Sandstone, SandstoneSlab, SandstoneSlabTop),
         (QuartzBlock, QuartzSlab, QuartzSlabTop),
+        (Bricks, BrickSlab, BrickSlabTop),
+        (NetherBrick, NetherBrickSlab, NetherBrickSlabTop),
     ]
 };
 /// The same, for the ones that face +z. The last ones are upside down.
-pub(crate) const STAIRS: [(Block, Block, Block); 5] = {
+pub(crate) const STAIRS: [(Block, Block, Block); 7] = {
     use Block::*;
     [
         (Cobblestone, CobblestoneStairs, CobblestoneStairsTop),
@@ -72,11 +74,13 @@ pub(crate) const STAIRS: [(Block, Block, Block); 5] = {
         (StoneBrick, StoneBrickStairs, StoneBrickStairsTop),
         (Sandstone, SandstoneStairs, SandstoneStairsTop),
         (QuartzBlock, QuartzStairs, QuartzStairsTop),
+        (Bricks, BrickStairs, BrickStairsTop),
+        (NetherBrick, NetherBrickStairs, NetherBrickStairsTop),
     ]
 };
 
 /// What it is made of, and the wall.
-const WALLS: [(Block, Block); 6] = {
+const WALLS: [(Block, Block); 7] = {
     use Block::*;
     [
         (Cobblestone, CobblestoneWall),
@@ -84,6 +88,7 @@ const WALLS: [(Block, Block); 6] = {
         (StoneBrick, StoneBrickWall),
         (Sandstone, SandstoneWall),
         (NetherBrick, NetherBrickWall),
+        (Bricks, BrickWall),
         (EndStoneBrick, EndStoneBrickWall),
     ]
 };
@@ -338,6 +343,7 @@ fn rails(block: Block, block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
 fn joins_panes(beside: Block) -> bool {
     beside.is_opaque()
         || beside == Block::Glass
+        || beside.is_stained_glass()
         || matches!(beside.shape(), Some(Shape::Pane | Shape::Wall))
 }
 

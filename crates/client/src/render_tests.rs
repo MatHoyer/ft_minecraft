@@ -8,7 +8,7 @@ use std::{
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{Armor, Entity, EntityKind, Species};
-use world::{Block, CHUNK_SIZE, Chunk, World, columns_around};
+use world::{Block, CHUNK_SIZE, Chunk, Dyed, World, columns_around};
 use worldgen::Generator;
 
 use crate::{
@@ -1819,6 +1819,19 @@ fn shapes_are_drawn() {
     for (i, block) in minerals.into_iter().enumerate() {
         terrain.set_block(IVec3::new(i as i32 - 9, 20, -2), block);
     }
+    // Colors, behind the rest: glass is in front of the others.
+    for color in 0..16 {
+        let kinds = [Dyed::Glass, Dyed::Terracotta, Dyed::Concrete, Dyed::Powder];
+        for (i, kind) in kinds.into_iter().enumerate() {
+            let (i, x) = (i as i32, color as i32 - 9);
+            let place = IVec3::new(x, 21 + i * 2, -14 - i.min(1));
+            terrain.set_block(place, kind.of(color));
+        }
+    }
+    let bricks = [Block::Clay, Block::Terracotta, Block::Bricks];
+    for (i, block) in bricks.into_iter().enumerate() {
+        terrain.set_block(IVec3::new(6 + i as i32, 20, -4), block);
+    }
     let layers = Block::ALL.into_iter().filter(|block| block.layers() > 0);
     for block in layers {
         terrain.set_block(IVec3::new(block.layers() - 9, 20, -1), block);
@@ -1855,8 +1868,9 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::CobblestoneWall,
         Block::Lantern,
-        Block::Chain,
-        Block::IronNugget,
+        Block::ClayBall,
+        Block::Brick,
+        Block::RedStainedGlass,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     hud::sign(&mut ui, "Bob's house\nkeep o");

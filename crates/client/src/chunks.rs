@@ -93,11 +93,21 @@ impl Chunks {
             device,
             PipelineOptions {
                 label: "water",
-                source: concat!(
-                    include_str!("shaders/view.wgsl"),
-                    include_str!("shaders/surfaces.wgsl"),
-                    include_str!("shaders/shadow.wgsl"),
-                    include_str!("shaders/water.wgsl")
+                source: format!(
+                    "{}const TINTS = array({});",
+                    concat!(
+                        include_str!("shaders/view.wgsl"),
+                        include_str!("shaders/surfaces.wgsl"),
+                        include_str!("shaders/shadow.wgsl"),
+                        include_str!("shaders/water.wgsl")
+                    ),
+                    world::COLORS
+                        .iter()
+                        .map(|color| {
+                            let [r, g, b] = color.light;
+                            format!("vec3<f32>({r}, {g}, {b}),")
+                        })
+                        .collect::<String>(),
                 )
                 .into(),
                 layouts: water_layouts,

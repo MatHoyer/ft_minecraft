@@ -1670,7 +1670,7 @@ impl Game {
             false
         });
         for (position, before, next) in changes {
-            if before.is_loose() {
+            if before.is_loose() && next == Block::Air {
                 self.set_block(position, Block::Air);
                 self.let_fall(before, position, None);
                 continue;
@@ -1725,6 +1725,11 @@ impl Game {
                         if there.is_fragile() {
                             self.break_block(place, &EMPTY);
                         }
+                        // Powder may have taken the place of all the water.
+                        let block = match block.hardened() {
+                            Some(concrete) if there.is_water() => concrete,
+                            _ => block,
+                        };
                         self.set_block(place, block);
                     } else {
                         self.drop(block, 1, position);
@@ -3756,6 +3761,18 @@ mod tests {
         wait(&mut game, 5.0);
         assert!(!game.world.block(source + IVec3::X * 3).is_liquid(), "dry");
         assert!(game.stirred.is_empty());
+
+        // Powder hardens in it.
+        for (at, block) in [
+            (source, Block::Water),
+            (source + IVec3::Y * 6, Block::RedConcretePowder),
+        ] {
+            game.set_block(at, block);
+        }
+        wait(&mut game, 4.0);
+        assert_eq!(game.world.block(source), Block::RedConcrete);
+        game.set_block(source, Block::Air);
+        wait(&mut game, 5.0);
 
         // Lava burns, and TNT digs.
         game.set_block(IVec3::new(4, 32, 4), Block::Lava);

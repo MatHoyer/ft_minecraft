@@ -1,5 +1,5 @@
 use glam::IVec3;
-use world::{Block, CHUNK_SIZE, Chunk, World, shown_parts};
+use world::{Block, CHUNK_SIZE, Chunk, Dyed, World, shown_parts};
 
 use crate::{lamp_light::LampLight, sky_light::SkyLight, textures::block_layer};
 
@@ -150,6 +150,7 @@ pub fn chunk_mesh(
                     continue;
                 }
                 let (is_water, is_liquid) = (block.is_water(), block.is_liquid());
+                let is_glass = block.is_stained_glass();
                 let mut exposed = false;
                 // No green under the snow.
                 let is_snowy = block.is_grass() && block_at(local + IVec3::Y).layers() > 0;
@@ -163,8 +164,15 @@ pub fn chunk_mesh(
                         continue;
                     }
                     exposed = true;
-                    let (texture, face_and_layer) = pack(block_layer(shown, face.out), index as u8);
-                    let vertices = if is_water {
+                    let (mut texture, face_and_layer) =
+                        pack(block_layer(shown, face.out), index as u8);
+                    // The shader of water has no images, only colors: 0 is water.
+                    if is_water {
+                        texture = 0;
+                    } else if let Some((Dyed::Glass, color)) = block.dyed() {
+                        texture = color as u8 + 1;
+                    }
+                    let vertices = if is_water || is_glass {
                         &mut mesh.water
                     } else {
                         &mut mesh.solid
@@ -419,6 +427,19 @@ mod tests {
         let mesh = mesh(&world, IVec3::ZERO);
         assert_eq!(mesh.solid.len() / 4, 6, "stone is visible through water");
         assert_eq!(mesh.water.len() / 4, 4 + 5);
+    }
+
+    #[test]
+    fn stained_glass_is_drawn_with_water() {
+        let mut world = world_with([]);
+        for (x, block) in [(5, Block::RedStainedGlass), (6, Block::RedStainedGlass)] {
+            world.set_block(IVec3::new(x, 5, 5), block);
+        }
+        world.set_block(IVec3::new(7, 5, 5), Block::Water);
+        let mesh = mesh(&world, IVec3::ZERO);
+        let count = |texture| mesh.water.iter().filter(|v| v.texture == texture).count() / 4;
+        assert!(mesh.solid.is_empty());
+        assert_eq!((count(15), count(0)), (10, 6));
     }
 
     #[test]

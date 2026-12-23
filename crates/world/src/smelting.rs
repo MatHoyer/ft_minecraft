@@ -16,6 +16,8 @@ impl Block {
             Sand | RedSand => Some(Glass),
             Cobblestone => Some(Stone),
             Netherrack => Some(NetherBrick),
+            ClayBall => Some(Brick),
+            Clay => Some(Terracotta),
             ChorusFruit => Some(PoppedChorusFruit),
             RawMutton => Some(CookedMutton),
             RawBeef => Some(CookedBeef),

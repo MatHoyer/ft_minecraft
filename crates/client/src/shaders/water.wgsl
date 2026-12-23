@@ -4,6 +4,11 @@ struct Corner {
     @location(0) place: vec3<f32>,
     @location(1) sky: f32,
     @location(2) @interpolate(flat) is_top: u32,
+    /// 0 for water. For stained glass, its place in TINTS, plus one.
+    @location(3) @interpolate(flat) tint: u32,
+    @location(4) uv: vec2<f32>,
+    /// From the sky, and from lamps.
+    @location(5) light: vec2<f32>,
 }
 
 @vertex
@@ -21,6 +26,9 @@ fn vertex(
         position - view.camera,
         f32(max(uv_lamp_face_sky.w, uv_lamp_face_sky.y)) / 255.0,
         u32((uv_lamp_face_sky.z & 7u) == 0u),
+        position_and_texture.w,
+        vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, uv_lamp_face_sky.x >> 1u & 1u)),
+        vec2<f32>(uv_lamp_face_sky.wy) / 255.0,
     );
 }
 
@@ -40,6 +48,15 @@ fn wave_normal(position: vec2<f32>) -> vec3<f32> {
 fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let distance = length(corner.place);
     let direction = corner.place / distance;
+    if corner.tint != 0u {
+        // TINTS is written after this file, from the colors of wool.
+        var tints = TINTS;
+        let tint = pow(tints[corner.tint - 1u] / 255.0, vec3(2.2));
+        let light = corner.light.x * day_or_night() + pow(corner.light.y, 1.8);
+        let edges = min(corner.uv, 1.0 - corner.uv);
+        let alpha = select(0.45, 0.85, min(edges.x, edges.y) < 1.0 / 16.0);
+        return vec4(add_fog(tint * light, corner.place), mix(alpha, 1.0, fog_at(corner.place)));
+    }
     // From below, only a shiny ceiling.
     if view.under_water != 0u {
         let color = add_fog(vec3(0.35, 0.55, 0.7) * corner.sky * day_or_night(), corner.place);

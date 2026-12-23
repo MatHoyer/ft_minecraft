@@ -103,6 +103,25 @@ pub const COLORS: [Color; 16] = {
     ]
 };
 
+/// What else can have the 16 colors, in the same order as in `Block`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Dyed {
+    Terracotta,
+    /// Falls, and becomes concrete in water.
+    Powder,
+    Concrete,
+    Glass,
+}
+
+impl Dyed {
+    const ALL: [Self; 4] = [Self::Terracotta, Self::Powder, Self::Concrete, Self::Glass];
+
+    pub fn of(self, color: usize) -> Block {
+        let first = Block::WhiteTerracotta as usize;
+        Block::ALL[first + self as usize * COLORS.len() + color]
+    }
+}
+
 /// Two dyes make two of another.
 const MIXES: [(Block, Block, Block); 9] = {
     use Block::*;
@@ -163,6 +182,25 @@ impl Block {
             .position(|c| [c.wool, c.carpet, c.bed].contains(&base))
     }
 
+    /// What it is, and its place in `COLORS`.
+    pub fn dyed(self) -> Option<(Dyed, usize)> {
+        let place = (self as usize).checked_sub(Self::WhiteTerracotta as usize)?;
+        let dyed = Dyed::ALL.get(place / COLORS.len())?;
+        Some((*dyed, place % COLORS.len()))
+    }
+
+    pub fn is_stained_glass(self) -> bool {
+        matches!(self.dyed(), Some((Dyed::Glass, _)))
+    }
+
+    /// Of powder: the concrete it becomes in water.
+    pub fn hardened(self) -> Option<Self> {
+        match self.dyed()? {
+            (Dyed::Powder, color) => Some(Dyed::Concrete.of(color)),
+            _ => None,
+        }
+    }
+
     /// The color that it gives to other things.
     pub fn dyes(self) -> Option<usize> {
         COLORS.iter().position(|c| c.dye == Some(self))
@@ -179,6 +217,7 @@ pub fn crafted(grid: &[Block; 9]) -> Option<(Block, u32)> {
         [Block::BlueFlower] => Some((Block::LightBlueDye, 1)),
         [a, b] => dyed(a, b).or_else(|| dyed(b, a)).or_else(|| carpet(grid)),
         [_, _, _, _, _, _] => bed(grid),
+        [_, _, _, _, _, _, _, _, _] => eight_dyed(&things),
         _ => None,
     };
     made.or_else(shaped)
@@ -197,6 +236,20 @@ fn dyed(dye: Block, thing: Block) -> Option<(Block, u32)> {
         _ => return None,
     };
     (after != thing).then_some((after, 1))
+}
+
+/// One dye for eight blocks, in any order.
+fn eight_dyed(things: &[Block]) -> Option<(Block, u32)> {
+    let color = things.iter().find_map(|thing| thing.dyes())?;
+    let count = |thing| things.iter().filter(|other| **other == thing).count();
+    let sand = count(Block::Sand) + count(Block::RedSand);
+    let made = match (count(Block::Terracotta), count(Block::Glass)) {
+        (8, _) => Dyed::Terracotta,
+        (_, 8) => Dyed::Glass,
+        _ if (sand, count(Block::Gravel)) == (4, 4) => Dyed::Powder,
+        _ => return None,
+    };
+    Some((made.of(color), 8))
 }
 
 /// Two pieces of the same wool, side by side.
@@ -259,6 +312,24 @@ mod tests {
             assert_eq!(two(dye, color.wool), None);
         }
         assert_eq!(two(RedDye, Stone), None);
+    }
+
+    #[test]
+    fn a_dye_colors_eight_blocks() {
+        let (d, t, g) = (LightBlueDye, Terracotta, Glass);
+        let made = crafted(&[t, t, t, t, d, t, t, t, t]);
+        assert_eq!(made, Some((LightBlueTerracotta, 8)));
+        let made = crafted(&[g, g, g, g, g, g, g, g, InkSac]);
+        assert_eq!(made, Some((BlackStainedGlass, 8)));
+        let (s, r) = (Sand, Gravel);
+        let made = crafted(&[BoneMeal, s, s, r, r, r, s, RedSand, r]);
+        assert_eq!(made, Some((WhiteConcretePowder, 8)));
+        assert_eq!(crafted(&[t, t, t, t, d, d, t, t, t]), None);
+        assert_eq!(crafted(&[g, t, t, t, d, t, t, t, t]), None);
+        assert_eq!(BlackConcretePowder.hardened(), Some(BlackConcrete));
+        assert_eq!(BlackStainedGlass.dyed(), Some((Dyed::Glass, 15)));
+        assert_eq!((Terracotta.dyed(), BrickStairs.dyed()), (None, None));
+        assert!(!RedStainedGlass.is_opaque() && RedConcrete.is_opaque());
     }
 
     #[test]

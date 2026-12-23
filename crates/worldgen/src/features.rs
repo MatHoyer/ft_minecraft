@@ -172,6 +172,14 @@ pub fn add_ores(seed: u32, draft: &mut Draft, column: IVec2) {
     for ore in &ORES {
         add_ore(&mut random, draft, origin, ore, Block::Stone);
     }
+    // At the bottom of rivers and lakes.
+    const CLAY: Ore = Ore {
+        block: Block::Clay,
+        clusters: 16,
+        size: (30, 60),
+        highest: world::SEA_LEVEL - 1,
+    };
+    add_ore(&mut random, draft, origin, &CLAY, Block::Sand);
 }
 
 pub fn add_quartz(seed: u32, draft: &mut Draft) {
