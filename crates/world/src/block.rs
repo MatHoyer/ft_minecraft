@@ -590,11 +590,34 @@ pub enum Block {
     BlackBedHeadEast,
     BlackBedHeadNorth,
     BlackBedHeadWest,
+    Rail,
+    RailEast,
+    PoweredRail,
+    PoweredRailEast,
+    OnPoweredRail,
+    OnPoweredRailEast,
+    Minecart,
+    RailUp,
+    RailUpEast,
+    RailUpNorth,
+    RailUpWest,
+    RailCurve,
+    RailCurveEast,
+    RailCurveNorth,
+    RailCurveWest,
+    PoweredRailUp,
+    PoweredRailUpEast,
+    PoweredRailUpNorth,
+    PoweredRailUpWest,
+    OnPoweredRailUp,
+    OnPoweredRailUpEast,
+    OnPoweredRailUpNorth,
+    OnPoweredRailUpWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 586] = {
+    pub const ALL: [Self; 609] = {
         use Block::*;
         [
             Air,
@@ -1183,6 +1206,29 @@ impl Block {
             BlackBedHeadEast,
             BlackBedHeadNorth,
             BlackBedHeadWest,
+            Rail,
+            RailEast,
+            PoweredRail,
+            PoweredRailEast,
+            OnPoweredRail,
+            OnPoweredRailEast,
+            Minecart,
+            RailUp,
+            RailUpEast,
+            RailUpNorth,
+            RailUpWest,
+            RailCurve,
+            RailCurveEast,
+            RailCurveNorth,
+            RailCurveWest,
+            PoweredRailUp,
+            PoweredRailUpEast,
+            PoweredRailUpNorth,
+            PoweredRailUpWest,
+            OnPoweredRailUp,
+            OnPoweredRailUpEast,
+            OnPoweredRailUpNorth,
+            OnPoweredRailUpWest,
         ]
     };
 
@@ -1264,6 +1310,7 @@ impl Block {
             && self.base() != Self::RedstoneTorch
             && !self.is_sapling()
             && !self.is_crop()
+            && !self.is_rail()
             && !self.is_model()
             && !self.is_shaped()
     }
@@ -1301,6 +1348,7 @@ impl Block {
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
+            _ if self.is_rail() => 0.7,
             Lever | StoneButton | StonePressurePlate => 0.5,
             EnchantingTable => 5.0,
             Bookshelf | Piston | StickyPiston => 1.5,
@@ -1349,7 +1397,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::BlackBedHeadWest),
+            Some(&Block::OnPoweredRailUpWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

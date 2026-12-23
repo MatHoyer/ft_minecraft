@@ -112,6 +112,7 @@ impl Creature {
             EntityKind::Dragon {} => (2.6, 3.2),
             EntityKind::Crystal {} => (1.0, 2.0),
             EntityKind::Boat {} => (0.75, 0.6),
+            EntityKind::Minecart {} => (0.5, 0.7),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
                 species: Species::Chicken {},
@@ -227,6 +228,7 @@ impl Creatures {
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
                         | EntityKind::Boat {}
+                        | EntityKind::Minecart {}
                         | EntityKind::Bobber { .. }
                         | EntityKind::Player { sitting: true, .. }
                         | EntityKind::Orb {}
@@ -251,7 +253,7 @@ impl Creatures {
         for creature in self.0.values_mut() {
             let is_sitting = matches!(creature.kind, EntityKind::Player { sitting: true, .. });
             if is_sitting && creature.last.position.distance(known) < 1.0 {
-                creature.position = position + protocol::seat(yaw, false);
+                creature.position = position + protocol::seat(yaw, protocol::BACK_SEAT);
             }
         }
     }

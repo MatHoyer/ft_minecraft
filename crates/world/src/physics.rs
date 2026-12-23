@@ -406,7 +406,7 @@ impl World {
         let mut distance = 0.0;
         while distance <= max_distance {
             let kind = self.block(block);
-            if stops(kind) && block.y >= 0 && kind.is_shaped() {
+            if stops(kind) && block.y >= 0 && (kind.is_shaped() || kind.is_rail()) {
                 // The line may go through its empty side.
                 let parts = shown_parts(kind, |side| self.block(block + side));
                 let hit = parts

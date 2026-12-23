@@ -1,5 +1,6 @@
 mod boats;
 mod boxes;
+mod carts;
 mod chat;
 mod circuits;
 mod fires;
@@ -173,9 +174,11 @@ impl Game {
         let first_id = FIRST_ENTITY_ID + crystals.len() as u32;
         let (herds, animals) = save.load_animals(first_id);
         let id_of_boat = first_id + animals.len() as u32;
-        let boats = (id_of_boat..).zip(save.load_boats());
-        let boats: Vec<Boat> = boats
-            .map(|(id, (position, yaw))| Boat::new(id, position, yaw))
+        let boats = save.load_boats().into_iter().map(|boat| (boat, false));
+        let carts = save.load_carts().into_iter().map(|cart| (cart, true));
+        let boats: Vec<Boat> = (id_of_boat..)
+            .zip(boats.chain(carts))
+            .map(|(id, ((position, yaw), is_cart))| Boat::new(id, position, yaw, is_cart))
             .collect();
         Self {
             atlas: None,
@@ -350,7 +353,7 @@ impl Game {
                     && !self
                         .boats
                         .iter()
-                        .any(|b| b.riders.first() == Some(&player.id));
+                        .any(|b| !b.is_cart && b.riders.first() == Some(&player.id));
                 let position = match is_passenger {
                     true => player.body.position,
                     false => position,
@@ -360,6 +363,7 @@ impl Game {
             }
             ToServer::Steer { yaw } => self.follow_rower(index, Some(yaw)),
             ToServer::Write { block, text } => self.write_sign(index, block, &text),
+            ToServer::Lean { forward } => player.leans = forward,
             ToServer::Leave {} => self.step_out(index),
             ToServer::Break { block } => {
                 let kind = self.world.block(block);
@@ -779,6 +783,11 @@ impl Game {
                 return;
             }
             self.players[index].take_from_hand();
+        } else if held == Block::Minecart {
+            if !self.put_cart(index, position) {
+                return;
+            }
+            self.players[index].take_from_hand();
         } else if held == Block::BoneMeal && block.is_sapling() {
             // Often more than one is needed.
             if self.luck() % 100 < 45 {
@@ -994,6 +1003,9 @@ impl Game {
                 self.ask_sign(index, position);
             }
             self.wake_golem(position);
+            if block.is_rail() {
+                self.lay_rail(position, side);
+            }
             if block == Block::Fire {
                 self.open_portal(position);
             } else if block == Block::Water && Realm::at(position.x) == Realm::Nether {

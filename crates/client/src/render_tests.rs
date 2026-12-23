@@ -742,6 +742,105 @@ fn an_outer_island_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn minecarts_are_drawn() {
+    use crate::hud;
+    use protocol::Stack;
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    for square in columns_around(world::VIEW_COLUMNS + 1) {
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        terrain.insert(square, air);
+    }
+    for (x, z) in (-40..40).flat_map(|x| (-50..30).map(move |z| (x, z))) {
+        terrain.set_block(IVec3::new(x, 19, z), Block::Grass);
+    }
+    let east = |block: Block| block.facing_to(IVec3::X);
+    for x in 1..5 {
+        for y in 20..20 + x.min(2) {
+            terrain.set_block(IVec3::new(x, y, -5), Block::Stone);
+        }
+    }
+    for (x, y, z, block) in [
+        (-4, 20, -3, Block::Rail),
+        (-4, 20, -2, Block::RailCurve.facing_to(IVec3::X)),
+        (-4, 20, -4, Block::Rail),
+        (-4, 20, -5, Block::RailCurve),
+        (-3, 20, -5, Block::RailEast),
+        (-2, 20, -5, Block::OnPoweredRailEast),
+        (-1, 20, -5, Block::OnPoweredRailEast),
+        (0, 20, -5, east(Block::RailUp)),
+        (1, 21, -5, east(Block::OnPoweredRailUp)),
+        (2, 22, -5, Block::RailEast),
+        (3, 22, -5, Block::RailEast),
+        (-3, 20, -2, Block::RailEast),
+        (-2, 20, -2, Block::RailEast),
+        (-1, 20, -2, Block::PoweredRailEast),
+        (0, 20, -2, Block::PoweredRailEast),
+        (1, 20, -2, Block::RailEast),
+        (2, 20, -2, Block::RailCurve.facing_to(IVec3::NEG_X)),
+        (2, 20, -1, Block::Rail),
+    ] {
+        terrain.set_block(IVec3::new(x, y, z), block);
+    }
+    let mut camera = Camera::new(DVec3::new(0.0, 24.6, 1.5));
+    camera.turn(0.0, -0.75);
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let half = std::f32::consts::FRAC_PI_2;
+    let entity = |id, kind, position, pitch| Entity {
+        id,
+        kind,
+        position,
+        yaw: half,
+        pitch,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    let friend = EntityKind::Player {
+        hidden: false,
+        gliding: false,
+        sitting: true,
+        held: Block::Air,
+        armor: Armor {
+            helmet: Block::Air,
+            chestplate: Block::Air,
+            leggings: Block::Air,
+            boots: Block::Air,
+        },
+    };
+    let ridden = DVec3::new(-1.2, 20.0625, -1.5);
+    let mut creatures = Creatures::default();
+    creatures.receive(vec![
+        entity(1, EntityKind::Minecart {}, ridden, 0.0),
+        entity(2, friend, ridden + protocol::seat(half, -0.2), 0.0),
+        entity(
+            3,
+            EntityKind::Minecart {},
+            DVec3::new(0.5, 20.5625, -4.5),
+            half / 2.0,
+        ),
+    ]);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let items = [Block::Rail, Block::PoweredRail, Block::Minecart];
+    hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "minecarts",
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn boats_are_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
@@ -787,13 +886,13 @@ fn boats_are_drawn() {
         entity(
             2,
             friend(Block::Air),
-            full.0 + protocol::seat(full.1, true),
+            full.0 + protocol::seat(full.1, protocol::FRONT_SEAT),
             full.1,
         ),
         entity(
             3,
             friend(Block::IronLeggings),
-            full.0 + protocol::seat(full.1, false),
+            full.0 + protocol::seat(full.1, protocol::BACK_SEAT),
             full.1,
         ),
         entity(4, EntityKind::Boat {}, DVec3::new(2.4, 20.76, -4.0), 0.5),

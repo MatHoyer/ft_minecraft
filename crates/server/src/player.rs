@@ -85,6 +85,8 @@ pub struct Player {
     /// The connection is dead: remove them.
     /// In a boat: how far from its middle.
     pub seat: Option<DVec3>,
+    /// Pushes the minecart they are in.
+    pub leans: bool,
     pub gone: bool,
 }
 
@@ -126,6 +128,7 @@ impl Player {
             until_worn: 1.0,
             is_operator: false,
             seat: None,
+            leans: false,
             gone: false,
         }
     }

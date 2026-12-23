@@ -136,6 +136,12 @@ pub fn chunk_mesh(
                     mesh.cubes += 1;
                     continue;
                 }
+                if let Some(ends) = block.rail_ends() {
+                    let lamp = lamps.at(origin + local);
+                    add_rail(&mut mesh.solid, local, block, ends, light_at(local), lamp);
+                    mesh.cubes += 1;
+                    continue;
+                }
                 if block.is_shaped() {
                     let beside = |side| block_at(local + side);
                     let vertices = &mut mesh.solid;
@@ -239,19 +245,55 @@ fn add_shaped(
             for (u, v) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
                 let (right, up) = (face.right * u, face.up * v);
                 let is_far = (face.out + right + up).cmpgt(IVec3::ZERO);
-                let corner = local * 16 + IVec3::select(is_far, part.max, part.min);
-                let sixteenths = (corner % 16).as_u8vec3();
-                let packed: glam::U8Vec3 = (corner / 16).as_u8vec3() | (sixteenths & 3) << 6;
-                let high: glam::U8Vec3 = sixteenths >> 2;
+                let (position, uv) =
+                    pack_corner(local * 16 + IVec3::select(is_far, part.max, part.min));
                 vertices.push(Vertex {
-                    position: packed.to_array(),
+                    position,
                     texture,
-                    uv: high.x | high.y << 2 | high.z << 4,
+                    uv,
                     lamp: lamp_at(front, right, up),
                     face: layer_and_face | SHAPED,
                     sky: light_at(front),
                 });
             }
+        }
+    }
+}
+
+/// The position and the `uv` of a corner given in sixteenths. See `SHAPED`.
+fn pack_corner(corner: IVec3) -> ([u8; 3], u8) {
+    let sixteenths = (corner % 16).as_u8vec3();
+    let packed: glam::U8Vec3 = (corner / 16).as_u8vec3() | (sixteenths & 3) << 6;
+    let high: glam::U8Vec3 = sixteenths >> 2;
+    (packed.to_array(), high.x | high.y << 2 | high.z << 4)
+}
+
+/// An image on the ground or on a slope, visible from both sides.
+fn add_rail(
+    vertices: &mut Vec<Vertex>,
+    local: IVec3,
+    block: Block,
+    ends: [IVec3; 2],
+    sky: u8,
+    lamp: u8,
+) {
+    let (texture, face) = pack(block_layer(block, IVec3::Y), 0);
+    let corners = [(0, 1), (1, 1), (1, 0), (0, 0)].map(|(x, z)| {
+        let from_middle = IVec3::new(x * 2 - 1, 0, z * 2 - 1);
+        let is_high = |end: &IVec3| end.y > 0 && end.with_y(0).dot(from_middle) > 0;
+        let y = 1 + 16 * ends.iter().any(is_high) as i32;
+        pack_corner(local * 16 + IVec3::new(x * 16, y, z * 16))
+    });
+    for order in [[0, 1, 2, 3], [3, 2, 1, 0]] {
+        for (position, uv) in order.map(|i| corners[i]) {
+            vertices.push(Vertex {
+                position,
+                texture,
+                uv,
+                lamp,
+                face: face | SHAPED,
+                sky,
+            });
         }
     }
 }
