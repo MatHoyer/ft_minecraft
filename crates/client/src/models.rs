@@ -1,0 +1,335 @@
+//! Everything made of boxes that move: players, monsters, items, our own hand.
+
+use glam::{DVec3, IVec3, Mat4, Vec3};
+use protocol::EntityKind;
+use world::Block;
+
+use crate::{
+    creatures::Creature,
+    gpu::{self, DEPTH_FORMAT, PipelineOptions},
+    mesh::FACES,
+    textures::{Skin, block_layer},
+};
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    /// Relative to the corner of the camera's chunk.
+    position: [f32; 3],
+    normal: [f32; 3],
+    uv: [f32; 2],
+    texture: u32,
+    /// The color, and the light of the sky.
+    tint_and_sky: [u8; 4],
+}
+
+type Tint = [u8; 3];
+const NO_TINT: Tint = [255; 3];
+const HURT_TINT: Tint = [255, 110, 110];
+
+/// The boxes to draw this frame.
+#[derive(Default)]
+pub struct Boxes {
+    vertices: Vec<Vertex>,
+}
+
+/// Which image goes on a box: one in front, one everywhere else.
+#[derive(Clone, Copy)]
+struct Look {
+    front: u8,
+    rest: u8,
+    tint: Tint,
+    sky: u8,
+}
+
+impl Boxes {
+    fn add(
+        &mut self,
+        transform: Mat4,
+        min: Vec3,
+        max: Vec3,
+        layer: impl Fn(IVec3) -> u8,
+        look: Look,
+    ) {
+        let center = (min + max) / 2.0;
+        let half = (max - min) / 2.0;
+        let [r, g, b] = look.tint;
+        for face in &FACES {
+            let [out, right, up] = [face.out, face.right, face.up].map(IVec3::as_vec3);
+            let corner = |u: f32, v: f32| {
+                let offset = out + right * (2.0 * u - 1.0) + up * (2.0 * v - 1.0);
+                Vertex {
+                    position: transform
+                        .transform_point3(center + offset * half)
+                        .to_array(),
+                    normal: transform
+                        .transform_vector3(out)
+                        .normalize_or_zero()
+                        .to_array(),
+                    uv: [u, 1.0 - v],
+                    texture: layer(face.out) as u32,
+                    tint_and_sky: [r, g, b, look.sky],
+                }
+            };
+            let [a, b, c, d] = [
+                corner(0.0, 0.0),
+                corner(1.0, 0.0),
+                corner(1.0, 1.0),
+                corner(0.0, 1.0),
+            ];
+            self.vertices.extend([a, b, c, a, c, d]);
+        }
+    }
+
+    /// A part of a body. Its front is toward -z.
+    fn part(&mut self, transform: Mat4, min: Vec3, max: Vec3, look: Look) {
+        let layer = |out| {
+            if out == IVec3::NEG_Z {
+                look.front
+            } else {
+                look.rest
+            }
+        };
+        self.add(transform, min, max, layer, look);
+    }
+
+    fn block(&mut self, transform: Mat4, block: Block, size: f32, sky: u8) {
+        let half = Vec3::splat(size / 2.0);
+        let look = Look {
+            front: 0,
+            rest: 0,
+            tint: NO_TINT,
+            sky,
+        };
+        // A plant looks better as a thin card.
+        let half = if block.is_plant() {
+            half.with_z(0.01)
+        } else {
+            half
+        };
+        self.add(transform, -half, half, |out| block_layer(block, out), look);
+    }
+
+    /// Black lines around the block we point at.
+    pub fn outline(&mut self, block: IVec3, camera_chunk_corner: DVec3) {
+        const THICKNESS: f32 = 0.012;
+        let corner = (block.as_dvec3() - camera_chunk_corner).as_vec3();
+        let look = Look {
+            front: Skin::White.layer(),
+            rest: Skin::White.layer(),
+            tint: [0; 3],
+            sky: 255,
+        };
+        for axis in 0..3 {
+            for (a, b) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+                let mut start = Vec3::ZERO;
+                start[(axis + 1) % 3] = a;
+                start[(axis + 2) % 3] = b;
+                let mut end = start;
+                end[axis] = 1.0;
+                self.part(
+                    Mat4::from_translation(corner),
+                    start - THICKNESS,
+                    end + THICKNESS,
+                    look,
+                );
+            }
+        }
+    }
+
+    /// Our own arm, or what it holds. `swing` goes from 0 to 1 during a hit.
+    pub fn hand(&mut self, from_camera: Mat4, held: Option<Block>, swing: f32, sky: u8) {
+        let hit = (swing * std::f32::consts::PI).sin();
+        let place = from_camera
+            * Mat4::from_translation(Vec3::new(0.42 - hit * 0.2, -0.36 + hit * 0.12, -0.75))
+            * Mat4::from_rotation_x(-hit * 1.1);
+        match held {
+            Some(block) => self.block(place * Mat4::from_rotation_y(0.7), block, 0.28, sky),
+            None => {
+                let look = Look {
+                    front: Skin::Arm.layer(),
+                    rest: Skin::Arm.layer(),
+                    tint: NO_TINT,
+                    sky,
+                };
+                self.part(
+                    place * Mat4::from_rotation_y(0.35) * Mat4::from_rotation_x(0.5),
+                    Vec3::new(-0.08, -0.08, -0.1),
+                    Vec3::new(0.08, 0.08, 0.6),
+                    look,
+                );
+            }
+        }
+    }
+
+    pub fn creature(&mut self, creature: &Creature, camera_chunk_corner: DVec3, sky: u8) {
+        let position = (creature.position - camera_chunk_corner).as_vec3();
+        let feet = Mat4::from_translation(position) * Mat4::from_rotation_y(-creature.yaw);
+        let tint = if creature.is_hurt() {
+            HURT_TINT
+        } else {
+            NO_TINT
+        };
+        let look = |front: Skin, rest: Skin| Look {
+            front: front.layer(),
+            rest: rest.layer(),
+            tint,
+            sky,
+        };
+        // Legs and arms swing back and forth while walking.
+        let step = creature.step.sin() * creature.step_size;
+        let head = Mat4::from_rotation_x(creature.pitch);
+        let hit = (creature.swing * std::f32::consts::PI).sin();
+        let mut limb = |x: f32, y: f32, z: f32, angle: f32, half: f32, length: f32, look| {
+            let joint = feet * Mat4::from_translation(Vec3::new(x, y, z));
+            self.part(
+                joint * Mat4::from_rotation_x(angle),
+                Vec3::new(-half, -length, -half),
+                Vec3::new(half, 0.0, half),
+                look,
+            );
+        };
+        match &creature.kind {
+            EntityKind::Item { block } => {
+                let turn = Mat4::from_rotation_y(creature.age);
+                let height = 0.25 + (creature.age * 2.0).sin() * 0.05;
+                let place = Mat4::from_translation(position + Vec3::Y * height) * turn;
+                self.block(place, *block, 0.25, sky);
+            }
+            EntityKind::Creeper { swelling } => {
+                let skin = Skin::CreeperBody;
+                for (x, z) in [(-0.12, -0.2), (0.12, -0.2), (-0.12, 0.2), (0.12, 0.2)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.35, z, angle, 0.12, 0.35, look(skin, skin));
+                }
+                let pulse = if *swelling {
+                    (creature.age * 14.0).sin() * 0.08 + 1.12
+                } else {
+                    1.0
+                };
+                let body = feet * Mat4::from_scale(Vec3::new(pulse, 1.0, pulse));
+                self.part(
+                    body,
+                    Vec3::new(-0.24, 0.35, -0.14),
+                    Vec3::new(0.24, 1.1, 0.14),
+                    look(skin, skin),
+                );
+                self.part(
+                    body * Mat4::from_translation(Vec3::Y * 1.1) * head,
+                    Vec3::new(-0.25, 0.0, -0.25),
+                    Vec3::new(0.25, 0.5, 0.25),
+                    look(Skin::CreeperFace, skin),
+                );
+            }
+            EntityKind::Player {} | EntityKind::Zombie {} => {
+                let is_zombie = matches!(creature.kind, EntityKind::Zombie {});
+                let (face, back, arm, shirt) = if is_zombie {
+                    (
+                        Skin::ZombieFace,
+                        Skin::ZombieArm,
+                        Skin::ZombieArm,
+                        Skin::ZombieShirt,
+                    )
+                } else {
+                    (Skin::Face, Skin::Hair, Skin::Arm, Skin::Shirt)
+                };
+                // Zombies keep their arms in front of them.
+                let arms = if is_zombie { 1.4 } else { 0.0 };
+                let legs = look(Skin::Trousers, Skin::Trousers);
+                limb(-0.13, 0.72, 0.0, step, 0.12, 0.72, legs);
+                limb(0.13, 0.72, 0.0, -step, 0.12, 0.72, legs);
+                let quiet = if is_zombie { 0.15 } else { 1.0 };
+                limb(
+                    -0.35,
+                    1.35,
+                    0.0,
+                    arms - step * quiet,
+                    0.1,
+                    0.65,
+                    look(arm, arm),
+                );
+                let right = arms + step * quiet + hit * 1.6;
+                limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
+                self.part(
+                    feet,
+                    Vec3::new(-0.25, 0.72, -0.13),
+                    Vec3::new(0.25, 1.37, 0.13),
+                    look(shirt, shirt),
+                );
+                self.part(
+                    feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
+                    Vec3::new(-0.22, 0.0, -0.22),
+                    Vec3::new(0.22, 0.44, 0.22),
+                    look(face, back),
+                );
+            }
+        }
+    }
+}
+
+/// Draws [`Boxes`] on the graphics card.
+pub struct BoxPainter {
+    pipeline: wgpu::RenderPipeline,
+    /// Reused every frame, replaced by a bigger one when needed.
+    vertices: wgpu::Buffer,
+    count: u32,
+}
+
+impl BoxPainter {
+    pub fn new(
+        device: &wgpu::Device,
+        layouts: &[&wgpu::BindGroupLayout],
+        format: wgpu::TextureFormat,
+    ) -> Self {
+        let pipeline = gpu::create_pipeline(
+            device,
+            PipelineOptions {
+                label: "boxes",
+                source: concat!(
+                    include_str!("shaders/view.wgsl"),
+                    include_str!("shaders/boxes.wgsl")
+                )
+                .into(),
+                layouts,
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Vertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32, 4 => Unorm8x4
+                    ],
+                })],
+                targets: &[Some(format.into())],
+                depth: Some(wgpu::DepthStencilState {
+                    format: DEPTH_FORMAT,
+                    depth_write_enabled: Some(true),
+                    depth_compare: Some(wgpu::CompareFunction::Greater),
+                    stencil: Default::default(),
+                    bias: Default::default(),
+                }),
+                cull_mode: Some(wgpu::Face::Back),
+                ..Default::default()
+            },
+        );
+        Self {
+            pipeline,
+            vertices: gpu::create_vertex_buffer(device, 256 * 1024),
+            count: 0,
+        }
+    }
+
+    pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, boxes: &Boxes) {
+        gpu::refill(
+            device,
+            queue,
+            &mut self.vertices,
+            bytemuck::cast_slice(&boxes.vertices),
+        );
+        self.count = boxes.vertices.len() as u32;
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.draw(0..self.count, 0..1);
+    }
+}

@@ -1,9 +1,11 @@
+use glam::IVec3;
 use wgpu::util::DeviceExt;
+use world::Block;
 
 use crate::{
     font,
     gpu::{self, PipelineOptions},
-    textures::BlockTextures,
+    textures::{BlockTextures, block_layer},
 };
 
 const FONT: u32 = 255;
@@ -68,6 +70,12 @@ impl Ui {
             ];
             self.quad([x + i as f32 * width, y, width, height], uv, color, FONT);
         }
+    }
+
+    /// The image of a block.
+    pub fn icon(&mut self, x: f32, y: f32, size: f32, block: Block) {
+        let layer = block_layer(block, IVec3::X) as u32;
+        self.quad([x, y, size, size], [0.0, 0.0, 1.0, 1.0], WHITE, layer);
     }
 
     fn quad(
@@ -171,17 +179,14 @@ impl UiPainter {
         Self {
             pipeline,
             font,
-            vertices: create_vertex_buffer(device, 64 * 1024),
+            vertices: gpu::create_vertex_buffer(device, 64 * 1024),
             count: 0,
         }
     }
 
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, ui: &Ui) {
-        let bytes: &[u8] = bytemuck::cast_slice(&ui.vertices);
-        if bytes.len() as u64 > self.vertices.size() {
-            self.vertices = create_vertex_buffer(device, bytes.len().next_power_of_two() as u64);
-        }
-        queue.write_buffer(&self.vertices, 0, bytes);
+        let bytes = bytemuck::cast_slice(&ui.vertices);
+        gpu::refill(device, queue, &mut self.vertices, bytes);
         self.count = ui.vertices.len() as u32;
     }
 
@@ -192,13 +197,4 @@ impl UiPainter {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.draw(0..self.count, 0..1);
     }
-}
-
-fn create_vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
-    device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("ui"),
-        size,
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-        mapped_at_creation: false,
-    })
 }

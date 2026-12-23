@@ -1,0 +1,131 @@
+use std::{
+    collections::HashMap,
+    fs::{self, File, OpenOptions},
+    io::{self, BufWriter, Write},
+    path::{Path, PathBuf},
+};
+
+use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
+use protocol::{Stack, Wire};
+use world::{Block, Column, split};
+
+/// What is kept between two runs: the seed, the changed blocks, the players.
+/// The rest of the world is generated again.
+///
+/// shortcut: all changed blocks stay in memory, about 30 bytes each. Load them
+/// by region when worlds reach millions of changes.
+pub struct Save {
+    folder: PathBuf,
+    pub seed: u32,
+    edits: HashMap<IVec2, HashMap<IVec3, Block>>,
+    /// Changes are added at the end, so a power cut only loses the last ones.
+    log: BufWriter<File>,
+}
+
+pub struct SavedPlayer {
+    pub position: DVec3,
+    pub health: u8,
+    pub inventory: Vec<Stack>,
+}
+
+impl Save {
+    /// `seed` is only used for a new world.
+    pub fn open(folder: &Path, seed: u32) -> io::Result<Self> {
+        fs::create_dir_all(folder.join("players"))?;
+        let seed_file = folder.join("seed");
+        let seed = match fs::read_to_string(&seed_file) {
+            Ok(text) => text
+                .trim()
+                .parse()
+                .map_err(|_| io::Error::other(format!("{} is damaged", seed_file.display())))?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::write(&seed_file, seed.to_string())?;
+                seed
+            }
+            Err(error) => return Err(error),
+        };
+
+        let log_file = folder.join("edits");
+        let bytes = match fs::read(&log_file) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Vec::new(),
+            result => result?,
+        };
+        let mut edits: HashMap<IVec2, HashMap<IVec3, Block>> = HashMap::new();
+        let mut input = bytes.as_slice();
+        // Stops at a change that was only half written.
+        while let Some((position, block)) = read_edit(&mut input) {
+            let column = edits.entry(split(position).0.xz()).or_default();
+            column.insert(position, block);
+        }
+
+        // Start again without the changes that were replaced by later ones.
+        let mut compact = Vec::new();
+        for (position, block) in edits.values().flatten() {
+            position.write(&mut compact);
+            block.write(&mut compact);
+        }
+        replace_file(&log_file, &compact)?;
+        let log = BufWriter::new(OpenOptions::new().append(true).open(&log_file)?);
+        Ok(Self {
+            folder: folder.to_owned(),
+            seed,
+            edits,
+            log,
+        })
+    }
+
+    pub fn record(&mut self, position: IVec3, block: Block) -> io::Result<()> {
+        let column = self.edits.entry(split(position).0.xz()).or_default();
+        column.insert(position, block);
+        let mut bytes = Vec::new();
+        position.write(&mut bytes);
+        block.write(&mut bytes);
+        self.log.write_all(&bytes)
+    }
+
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.log.flush()
+    }
+
+    /// Puts the changes back in a freshly generated column.
+    pub fn apply(&self, position: IVec2, column: &mut Column) {
+        for (position, block) in self.edits.get(&position).into_iter().flatten() {
+            let (chunk, local) = split(*position);
+            if let Some(chunk) = column.get_mut(chunk.y as usize) {
+                std::sync::Arc::make_mut(chunk).set(local, *block);
+            }
+        }
+    }
+
+    /// `name` must be safe to use as a file name.
+    pub fn save_player(&self, name: &str, player: &SavedPlayer) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        player.position.write(&mut bytes);
+        player.health.write(&mut bytes);
+        player.inventory.write(&mut bytes);
+        replace_file(&self.folder.join("players").join(name), &bytes)
+    }
+
+    pub fn load_player(&self, name: &str) -> Option<SavedPlayer> {
+        let bytes = fs::read(self.folder.join("players").join(name)).ok()?;
+        let mut input = bytes.as_slice();
+        Some(SavedPlayer {
+            position: Wire::read(&mut input)?,
+            health: Wire::read(&mut input)?,
+            inventory: Wire::read(&mut input)?,
+        })
+    }
+}
+
+fn read_edit(input: &mut &[u8]) -> Option<(IVec3, Block)> {
+    Some((Wire::read(input)?, Wire::read(input)?))
+}
+
+/// Never leaves a half written file, even if the power goes out.
+fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    let mut file = File::create(&temporary)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(temporary, path)
+}

@@ -1,10 +1,11 @@
-use glam::{DVec3, IVec3, Mat4, Vec3};
+use glam::{IVec3, Mat4, Vec3};
 use world::CHUNK_SIZE;
 
 use crate::{
     camera::Camera,
     chunks::Chunks,
     gpu::{self, DEPTH_FORMAT, PipelineOptions},
+    models::{BoxPainter, Boxes},
     textures::BlockTextures,
     ui::{Ui, UiPainter},
 };
@@ -21,6 +22,13 @@ struct View {
     padding: u32,
 }
 
+/// What to draw this frame, besides the chunks.
+pub struct Scene<'a> {
+    pub camera: &'a Camera,
+    pub boxes: &'a Boxes,
+    pub ui: &'a Ui,
+}
+
 /// Draws everything.
 pub struct Renderer {
     pub chunks: Chunks,
@@ -28,6 +36,7 @@ pub struct Renderer {
     view_bindings: wgpu::BindGroup,
     blocks: BlockTextures,
     sky: wgpu::RenderPipeline,
+    boxes: BoxPainter,
     ui: UiPainter,
     depth: wgpu::TextureView,
     aspect: f32,
@@ -92,6 +101,7 @@ impl Renderer {
         );
         Self {
             chunks: Chunks::new(device, &[&view_layout, &blocks.layout], config.format),
+            boxes: BoxPainter::new(device, &[&view_layout, &blocks.layout], config.format),
             ui: UiPainter::new(device, queue, &blocks, config.format),
             view,
             view_bindings,
@@ -113,10 +123,11 @@ impl Renderer {
         queue: &wgpu::Queue,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
-        camera: &Camera,
-        ui: &Ui,
+        scene: &Scene,
     ) {
+        let Scene { camera, boxes, ui } = scene;
         self.look_from(queue, camera);
+        self.boxes.prepare(device, queue, boxes);
         self.ui.prepare(device, queue, ui);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -141,6 +152,7 @@ impl Renderer {
         pass.set_bind_group(0, &self.view_bindings, &[]);
         pass.set_bind_group(1, &self.blocks.bindings, &[]);
         self.chunks.draw(&mut pass);
+        self.boxes.draw(&mut pass);
         pass.set_pipeline(&self.sky);
         pass.draw(0..3, 0..1);
         self.chunks.draw_water(&mut pass);
@@ -163,16 +175,16 @@ impl Renderer {
     }
 
     fn look_from(&mut self, queue: &wgpu::Queue, camera: &Camera) {
-        let size = CHUNK_SIZE as f64;
-        let chunk: DVec3 = (camera.position / size).floor();
-        let to_screen = camera.matrix_for(chunk * size, self.aspect);
-        self.chunks.look_from(chunk.as_ivec3(), to_screen);
+        let corner = camera.chunk_corner();
+        let chunk = (corner / CHUNK_SIZE as f64).as_ivec3();
+        let to_screen = camera.matrix_for(corner, self.aspect);
+        self.chunks.look_from(chunk, to_screen);
         let view = View {
             to_screen,
             from_screen: camera.matrix_for(camera.position, self.aspect).inverse(),
-            camera: (camera.position - chunk * size).as_vec3(),
+            camera: (camera.position - corner).as_vec3(),
             time: 0.0,
-            camera_chunk: chunk.as_ivec3(),
+            camera_chunk: chunk,
             padding: 0,
         };
         queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));

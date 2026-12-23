@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 
 use glam::DVec3;
+use protocol::EYE_HEIGHT;
 use winit::keyboard::KeyCode;
 use world::{Block, Body, Motion, World};
 
@@ -10,7 +11,6 @@ use crate::camera::Camera;
 const WALK_SPEED: f64 = 1.0;
 const SPRINT_MULTIPLIER: f64 = 2.0;
 const FLY_MULTIPLIER: f64 = 20.0;
-const EYE_HEIGHT: f64 = 1.62;
 
 /// The person playing on this computer.
 pub struct Player {
@@ -53,6 +53,11 @@ impl Player {
         };
         self.body.step(world, motion, seconds);
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
+    }
+
+    pub fn teleport(&mut self, position: DVec3) {
+        self.body.position = position;
+        self.body.velocity = DVec3::ZERO;
     }
 
     pub fn is_under_water(&self, world: &World) -> bool {

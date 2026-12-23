@@ -7,11 +7,18 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Vec3Swizzles};
+use protocol::{Entity, EntityKind};
 use world::{Block, CHUNK_SIZE, Chunk, World, columns_around};
 use worldgen::Generator;
 
 use crate::{
-    camera::Camera, mesh::chunk_mesh, renderer::Renderer, sky_light::SkyLight, terrain::Terrain,
+    camera::Camera,
+    creatures::Creatures,
+    mesh::chunk_mesh,
+    models::Boxes,
+    renderer::{Renderer, Scene},
+    sky_light::SkyLight,
+    terrain::Terrain,
     ui::Ui,
 };
 
@@ -55,6 +62,7 @@ fn render(
     queue: &wgpu::Queue,
     renderer: &mut Renderer,
     camera: &Camera,
+    boxes: &Boxes,
     name: &str,
 ) -> Image {
     let size = wgpu::Extent3d {
@@ -87,8 +95,11 @@ fn render(
         queue,
         &mut encoder,
         &image.create_view(&Default::default()),
-        camera,
-        &ui,
+        &Scene {
+            camera,
+            boxes,
+            ui: &ui,
+        },
     );
     encoder.copy_texture_to_buffer(
         image.as_image_copy(),
@@ -136,7 +147,14 @@ fn block_is_visible_at_the_edge_of_the_world() {
     let light = SkyLight::new(&world, chunk_position.xz());
     let mesh = chunk_mesh(&world, chunk_position, &light);
     renderer.chunks.insert(&device, chunk_position, &mesh);
-    let image = render(&device, &queue, &mut renderer, &camera, "block");
+    let image = render(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &Boxes::default(),
+        "block",
+    );
     let is_block = |x, y| {
         let [_, green, blue] = image.pixel(x, y);
         green > blue
@@ -145,18 +163,52 @@ fn block_is_visible_at_the_edge_of_the_world() {
     assert!(!is_block(2, 2), "sky missing");
 }
 
+/// What the server would send, without a server.
+fn load(terrain: &mut Terrain, generator: Generator, camera: DVec3) {
+    let center = world::split(camera.floor().as_ivec3()).0.xz();
+    let offsets = columns_around(world::VIEW_COLUMNS + 1);
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = offsets
+            .chunks(offsets.len().div_ceil(4))
+            .map(|part| {
+                scope.spawn(move || {
+                    let position = |offset| center + offset;
+                    part.iter()
+                        .map(|offset| (position(*offset), generator.column(position(*offset))))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for (position, column) in jobs.into_iter().flat_map(|job| job.join().unwrap()) {
+            terrain.insert(position, column);
+        }
+    });
+}
+
+fn build(terrain: &mut Terrain, device: &wgpu::Device, renderer: &mut Renderer, camera: DVec3) {
+    let start = Instant::now();
+    while !terrain.is_ready(camera) {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "loading is stuck"
+        );
+        terrain.update(device, &mut renderer.chunks, camera);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 #[test]
 #[ignore = "needs a graphics card"]
-fn terrain_loads_around_the_camera_and_unloads_behind_it() {
+fn the_world_is_drawn_from_everywhere() {
     let (device, queue) = open_gpu();
-    let mut renderer = new_renderer(&device, &queue);
-    let mut terrain = Terrain::new(42);
-    let mut camera;
-    // In a tunnel below the origin's surroundings.
     let generator = Generator::new(42);
+    // In a tunnel.
     let cave = (0..200_000)
         .map(|i| IVec3::new(i % 100, 20 + i / 10_000, i / 100 % 100))
-        .find(|p| (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z, generator.ground(p.x, p.z))))
+        .find(|p| {
+            let ground = generator.ground(p.x, p.z);
+            (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z, ground))
+        })
         .unwrap();
     for (name, position, turn) in [
         ("terrain_near", DVec3::new(0.5, 130.0, 0.5), (0.5, -0.1)),
@@ -168,22 +220,73 @@ fn terrain_loads_around_the_camera_and_unloads_behind_it() {
             (0.5, -0.4),
         ),
     ] {
-        camera = Camera::new(position);
+        let mut renderer = new_renderer(&device, &queue);
+        let mut terrain = Terrain::new();
+        let mut camera = Camera::new(position);
         camera.turn(turn.0, turn.1);
-        let start = Instant::now();
-        while !terrain.is_loaded(position) {
-            assert!(
-                start.elapsed() < Duration::from_secs(60),
-                "loading is stuck"
-            );
-            terrain.update(&device, &mut renderer.chunks, position);
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        let loading = start.elapsed();
-        let most = columns_around(world::VIEW_COLUMNS + 3).len();
-        assert!(terrain.world.columns.len() <= most, "old columns kept");
-        render(&device, &queue, &mut renderer, &camera, name);
-        eprintln!("{name}: {loading:?}, {:?}", renderer.chunks.stats());
+        load(&mut terrain, generator, position);
+        build(&mut terrain, &device, &mut renderer, position);
+        let boxes = Boxes::default();
+        render(&device, &queue, &mut renderer, &camera, &boxes, name);
         assert!(renderer.chunks.stats().triangles > 1000, "nothing drawn");
+        eprintln!("{name}: {:?}", renderer.chunks.stats());
     }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn creatures_and_broken_blocks_are_drawn() {
+    let (device, queue) = open_gpu();
+    let generator = Generator::new(42);
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let spawn = generator.spawn();
+    let mut camera = Camera::new(spawn + DVec3::Y * 1.62);
+    camera.turn(0.0, -0.25);
+    load(&mut terrain, generator, spawn);
+    build(&mut terrain, &device, &mut renderer, spawn);
+    let before = renderer.chunks.stats();
+
+    let ground = spawn.floor().as_ivec3() - IVec3::Y;
+    for x in -4..5 {
+        for z in -9..1 {
+            for y in 0..6 {
+                let block = if y == 0 { Block::Sandstone } else { Block::Air };
+                terrain.set_block(ground + IVec3::new(x, y, z), block);
+            }
+        }
+    }
+    build(&mut terrain, &device, &mut renderer, spawn);
+
+    let kinds = [
+        EntityKind::Player {},
+        EntityKind::Zombie {},
+        EntityKind::Creeper { swelling: false },
+        EntityKind::Item {
+            block: Block::GoldOre,
+        },
+    ];
+    let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
+        id: i as u32,
+        kind: kind.clone(),
+        position: spawn + DVec3::new(i as f64 * 1.1 - 1.6, 0.0, -3.0 + moved),
+        yaw: 2.7,
+        pitch: 0.0,
+        swings: 0,
+        hurts: (i == 1) as u8,
+    };
+    let mut creatures = Creatures::default();
+    creatures.receive(kinds.iter().enumerate().map(|k| entity(k, -0.4)).collect());
+    creatures.receive(kinds.iter().enumerate().map(|k| entity(k, 0.0)).collect());
+    for _ in 0..8 {
+        creatures.update(1.0 / 60.0);
+    }
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), 255);
+    }
+    boxes.outline(ground + IVec3::new(0, 0, -2), camera.chunk_corner());
+    boxes.hand(camera.eyes_matrix(), Some(Block::Grass), 0.0, 255);
+    render(&device, &queue, &mut renderer, &camera, &boxes, "creatures");
+    assert_ne!(before.cubes, renderer.chunks.stats().cubes);
 }

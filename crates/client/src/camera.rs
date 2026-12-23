@@ -50,6 +50,21 @@ impl Camera {
         )
     }
 
+    /// The corner of the chunk the camera is in. The graphics card counts from
+    /// there, to only see small numbers.
+    pub fn chunk_corner(&self) -> DVec3 {
+        let size = world::CHUNK_SIZE as f64;
+        (self.position / size).floor() * size
+    }
+
+    /// From positions relative to our eyes (x = right, y = up, z = backward) to
+    /// positions relative to `chunk_corner`.
+    pub fn eyes_matrix(&self) -> Mat4 {
+        Mat4::from_translation((self.position - self.chunk_corner()).as_vec3())
+            * Mat4::from_rotation_y(-self.yaw)
+            * Mat4::from_rotation_x(self.pitch)
+    }
+
     /// World to screen, for an object placed at `origin` in the world.
     /// The subtraction happens in f64, so the GPU only sees small numbers.
     pub fn matrix_for(&self, origin: DVec3, aspect: f32) -> Mat4 {

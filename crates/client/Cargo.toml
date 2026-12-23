@@ -9,6 +9,8 @@ env_logger = "0.11.13"
 glam.workspace = true
 log = "0.4.35"
 pollster = "1.0.3"
+protocol = { path = "../protocol" }
+server = { path = "../server" }
 wgpu = "31.0.1"
 winit = "0.30"
 world = { path = "../world" }

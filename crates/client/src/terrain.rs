@@ -1,11 +1,10 @@
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use world::{
-    CHUNK_SIZE, COLUMN_CHUNKS, Column, Pool, VIEW_COLUMNS, World, background_threads,
-    columns_around,
+    Block, CHUNK_SIZE, COLUMN_CHUNKS, Column, Pool, VIEW_COLUMNS, World, background_threads,
+    columns_around, split,
 };
-use worldgen::Generator;
 
 use crate::{
     chunks::Chunks,
@@ -16,87 +15,70 @@ use crate::{
 /// Sending meshes to the graphics card takes time: spread them over frames.
 const MAX_UPLOADS_PER_FRAME: usize = 4;
 
-enum Done {
-    Generated(IVec2, Column),
-    Meshed(IVec2, Box<[Mesh; COLUMN_CHUNKS]>),
+struct Meshed {
+    position: IVec2,
+    version: u32,
+    meshes: Box<[Mesh; COLUMN_CHUNKS]>,
 }
 
-/// Loads the world around the camera, in the background.
+/// The part of the world the server gave us, and its meshes, which are built
+/// in the background.
 pub struct Terrain {
     pub world: World,
-    generator: Generator,
-    pool: Pool<Done>,
-    /// Columns being generated.
-    generating: HashSet<IVec2>,
-    /// Columns whose mesh is up to date, or being built.
-    meshed: HashSet<IVec2>,
-    /// Columns to load, relative to the camera. One more than we see, because
-    /// a mesh depends on the neighbours.
+    pool: Pool<Meshed>,
+    /// For columns whose mesh is up to date, or being built: which version.
+    /// Jobs can finish in any order, this tells which result is the last one.
+    versions: HashMap<IVec2, u32>,
+    last_version: u32,
+    /// Columns we see, nearest first.
     offsets: Vec<IVec2>,
 }
 
 impl Terrain {
-    pub fn new(seed: u32) -> Self {
+    pub fn new() -> Self {
         Self {
             world: World::default(),
-            generator: Generator::new(seed),
             pool: Pool::new(background_threads()),
-            generating: HashSet::new(),
-            meshed: HashSet::new(),
-            offsets: columns_around(VIEW_COLUMNS + 1),
+            versions: HashMap::new(),
+            last_version: 0,
+            offsets: columns_around(VIEW_COLUMNS),
+        }
+    }
+
+    pub fn insert(&mut self, position: IVec2, column: Column) {
+        self.world.columns.insert(position, column);
+    }
+
+    pub fn remove(&mut self, chunks: &mut Chunks, position: IVec2) {
+        self.world.columns.remove(&position);
+        self.versions.remove(&position);
+        for y in 0..COLUMN_CHUNKS as i32 {
+            chunks.remove(IVec3::new(position.x, y, position.y));
+        }
+    }
+
+    pub fn set_block(&mut self, position: IVec3, block: Block) {
+        self.world.set_block(position, block);
+        // Forgetting the version makes a new mesh start. A block on a border
+        // also shows or hides faces of the next column.
+        for side in [IVec3::ZERO, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+            self.versions.remove(&split(position + side).0.xz());
         }
     }
 
     pub fn update(&mut self, device: &wgpu::Device, chunks: &mut Chunks, camera: DVec3) {
-        let center = (camera / CHUNK_SIZE as f64).floor().as_ivec3().xz();
-        self.unload(chunks, center);
-        self.collect(device, chunks, center);
-        self.start_jobs(center);
-    }
-
-    /// True once everything within view distance is ready to be drawn.
-    #[cfg(test)]
-    pub fn is_loaded(&self, camera: DVec3) -> bool {
-        let center = (camera / CHUNK_SIZE as f64).floor().as_ivec3().xz();
-        self.pool.is_idle()
-            && columns_around(VIEW_COLUMNS)
-                .iter()
-                .all(|offset| self.meshed.contains(&(center + offset)))
-    }
-
-    fn unload(&mut self, chunks: &mut Chunks, center: IVec2) {
-        let Self { world, meshed, .. } = self;
-        world.columns.retain(|position, _| {
-            let keep = is_near(*position, center);
-            if !keep && meshed.remove(position) {
-                for y in 0..COLUMN_CHUNKS as i32 {
-                    chunks.remove(IVec3::new(position.x, y, position.y));
-                }
-            }
-            keep
-        });
-    }
-
-    fn collect(&mut self, device: &wgpu::Device, chunks: &mut Chunks, center: IVec2) {
         for _ in 0..MAX_UPLOADS_PER_FRAME {
-            match self.pool.finished() {
-                Some(Done::Generated(position, column)) => {
-                    self.generating.remove(&position);
-                    if is_near(position, center) {
-                        self.world.columns.insert(position, column);
-                    }
+            let Some(done) = self.pool.finished() else {
+                break;
+            };
+            if self.versions.get(&done.position) == Some(&done.version) {
+                for (y, mesh) in done.meshes.iter().enumerate() {
+                    let position = IVec3::new(done.position.x, y as i32, done.position.y);
+                    chunks.insert(device, position, mesh);
                 }
-                // Not in the list: it was unloaded in the meantime.
-                Some(Done::Meshed(position, meshes)) if self.meshed.contains(&position) => {
-                    for (y, mesh) in meshes.iter().enumerate() {
-                        let position = IVec3::new(position.x, y as i32, position.y);
-                        chunks.insert(device, position, mesh);
-                    }
-                }
-                Some(Done::Meshed(..)) => {}
-                None => return,
             }
         }
+        self.start_jobs((camera / CHUNK_SIZE as f64).floor().as_ivec3().xz());
     }
 
     fn start_jobs(&mut self, center: IVec2) {
@@ -105,30 +87,38 @@ impl Terrain {
                 return;
             }
             let position = center + offset;
-            if !self.world.columns.contains_key(&position) {
-                if self.generating.insert(position) {
-                    let generator = self.generator;
-                    self.pool
-                        .run(move || Done::Generated(position, generator.column(position)));
-                }
-            } else if !self.meshed.contains(&position)
-                && let Some(world) = self.world.neighbourhood(position)
-            {
-                self.meshed.insert(position);
-                self.pool.run(move || {
-                    let light = SkyLight::new(&world, position);
-                    let meshes = std::array::from_fn(|y| {
-                        chunk_mesh(&world, IVec3::new(position.x, y as i32, position.y), &light)
-                    });
-                    Done::Meshed(position, Box::new(meshes))
-                });
+            if self.versions.contains_key(&position) {
+                continue;
             }
+            let Some(world) = self.world.neighbourhood(position) else {
+                continue;
+            };
+            self.last_version = self.last_version.wrapping_add(1);
+            let version = self.last_version;
+            self.versions.insert(position, version);
+            self.pool.run(move || {
+                let light = SkyLight::new(&world, position);
+                let meshes = std::array::from_fn(|y| {
+                    let position = IVec3::new(position.x, y as i32, position.y);
+                    chunk_mesh(&world, position, &light)
+                });
+                Meshed {
+                    position,
+                    version,
+                    meshes: Box::new(meshes),
+                }
+            });
         }
     }
-}
 
-/// A bit more than what we load, so that walking back and forth over a border
-/// doesn't load the same columns again and again.
-fn is_near(position: IVec2, center: IVec2) -> bool {
-    (position - center).length_squared() <= (VIEW_COLUMNS + 3).pow(2)
+    /// True once everything within view distance is ready to be drawn.
+    #[cfg(test)]
+    pub fn is_ready(&self, camera: DVec3) -> bool {
+        let center = (camera / CHUNK_SIZE as f64).floor().as_ivec3().xz();
+        self.pool.is_idle()
+            && self
+                .offsets
+                .iter()
+                .all(|offset| self.versions.contains_key(&(center + offset)))
+    }
 }

@@ -1,0 +1,149 @@
+//! What the client and the server say to each other.
+
+mod wire;
+
+use glam::{DVec3, IVec2, IVec3};
+use world::{Block, Column};
+
+use wire::wire;
+pub use wire::{Wire, receive, send};
+
+/// Changes when old clients can't talk to new servers anymore.
+pub const VERSION: u32 = 1;
+pub const DEFAULT_PORT: u16 = 4242;
+/// How often the server sends news, and the client its position.
+pub const TICKS_PER_SECOND: u32 = 20;
+/// How far players can touch blocks and hit others, in blocks.
+pub const REACH: f64 = 5.0;
+pub const EYE_HEIGHT: f64 = 1.62;
+pub const INVENTORY_SLOTS: usize = 9;
+pub const MAX_HEALTH: u8 = 20;
+
+/// The longest valid messages, in bytes.
+pub const MAX_CLIENT_MESSAGE: u32 = 1024;
+pub const MAX_SERVER_MESSAGE: u32 = 4 * 1024 * 1024;
+
+wire! {
+    pub enum ToServer {
+        /// Always first.
+        Join { version: u32, name: String },
+        Move { position: DVec3, yaw: f32, pitch: f32 },
+        Break { block: IVec3 },
+        /// Puts a block from an inventory slot there.
+        Place { block: IVec3, slot: u8 },
+        /// Moves the arm. With a target, also hits it.
+        Swing { target: u32 },
+    }
+
+    pub enum ToClient {
+        /// Always first.
+        Welcome { id: u32, position: DVec3 },
+        /// Refused to join, or thrown out.
+        Goodbye { reason: String },
+        Column { position: IVec2, column: Column },
+        Unload { position: IVec2 },
+        Block { position: IVec3, block: Block },
+        /// Everything that moves around the player.
+        Entities { entities: Vec<Entity> },
+        Inventory { slots: Vec<Stack> },
+        Health { health: u8 },
+        /// Puts the player somewhere else: after dying, or an impossible move.
+        Teleport { position: DVec3 },
+        /// Adds speed to the player: they were hit.
+        Push { velocity: DVec3 },
+        Players { names: Vec<String> },
+    }
+
+    pub enum EntityKind {
+        Player { },
+        Zombie { },
+        /// Swells when about to explode.
+        Creeper { swelling: bool },
+        Item { block: Block },
+    }
+}
+
+wire! {
+    pub struct Entity {
+        pub id: u32,
+        pub kind: EntityKind,
+        pub position: DVec3,
+        pub yaw: f32,
+        pub pitch: f32,
+        /// These two go up by one each time it happens.
+        pub swings: u8,
+        pub hurts: u8,
+    }
+
+    pub struct Stack {
+        pub block: Block,
+        pub count: u32,
+    }
+}
+
+/// Nobody: a swing that hits nothing.
+pub const NO_TARGET: u32 = 0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use world::Chunk;
+
+    fn round_trip<T: Wire>(message: &T) -> T {
+        let mut bytes = Vec::new();
+        send(&mut bytes, message).unwrap();
+        receive(&mut bytes.as_slice(), MAX_SERVER_MESSAGE).unwrap()
+    }
+
+    #[test]
+    fn columns_survive_the_trip() {
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Stone)));
+        let place = IVec3::new(3, 4, 5);
+        Arc::make_mut(&mut column[2]).set(place, Block::Fern);
+        let sent = ToClient::Column {
+            position: IVec2::new(-7, 9),
+            column: column.clone(),
+        };
+        let ToClient::Column {
+            position,
+            column: received,
+        } = round_trip(&sent)
+        else {
+            panic!("became another message");
+        };
+        assert_eq!(position, IVec2::new(-7, 9));
+        for (a, b) in column.iter().zip(&received) {
+            assert!(a.to_blocks() == b.to_blocks());
+        }
+    }
+
+    #[test]
+    fn nonsense_is_refused_without_crashing() {
+        let mut random = 1u32;
+        for length in 0..2000 {
+            let bytes: Vec<u8> = (0..length)
+                .map(|_| {
+                    random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (random >> 24) as u8 % 12
+                })
+                .collect();
+            let _ = ToServer::read(&mut bytes.as_slice());
+            let _ = ToClient::read(&mut bytes.as_slice());
+        }
+        let far_too_long = u32::MAX.to_le_bytes();
+        assert!(receive::<ToServer>(&mut far_too_long.as_slice(), 1024).is_err());
+        let mut bytes = Vec::new();
+        let position = DVec3::new(f64::NAN, 0.0, 0.0);
+        send(
+            &mut bytes,
+            &ToServer::Move {
+                position,
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+        )
+        .unwrap();
+        assert!(receive::<ToServer>(&mut bytes.as_slice(), 1024).is_err());
+    }
+}

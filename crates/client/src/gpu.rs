@@ -220,3 +220,20 @@ pub fn bind_texture(
     });
     (layout, bindings)
 }
+
+pub fn create_vertex_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("changes every frame"),
+        size,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+/// Replaces what is in a buffer, and the buffer itself if it is too small.
+pub fn refill(device: &wgpu::Device, queue: &wgpu::Queue, buffer: &mut wgpu::Buffer, bytes: &[u8]) {
+    if bytes.len() as u64 > buffer.size() {
+        *buffer = create_vertex_buffer(device, bytes.len().next_power_of_two() as u64);
+    }
+    queue.write_buffer(buffer, 0, bytes);
+}

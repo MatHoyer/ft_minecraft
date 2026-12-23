@@ -1,0 +1,180 @@
+use std::collections::HashMap;
+
+use glam::{DVec3, Vec3};
+use protocol::{Entity, EntityKind};
+
+/// How fast what we show catches up with what the server says.
+const CATCH_UP: f64 = 14.0;
+const SWING_SECONDS: f32 = 0.3;
+const HURT_SECONDS: f32 = 0.35;
+/// Legs move this much more for each block walked.
+const STEPS_PER_BLOCK: f32 = 3.2;
+
+/// A player, monster or item, as we show it.
+pub struct Creature {
+    pub kind: EntityKind,
+    pub position: DVec3,
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Where the legs are in their movement, and how far they go.
+    pub step: f32,
+    pub step_size: f32,
+    /// From 0 to 1 while hitting, 0 otherwise.
+    pub swing: f32,
+    pub age: f32,
+    hurt: f32,
+    last: Entity,
+}
+
+impl Creature {
+    fn new(entity: Entity) -> Self {
+        Self {
+            kind: entity.kind.clone(),
+            position: entity.position,
+            yaw: entity.yaw,
+            pitch: entity.pitch,
+            step: 0.0,
+            step_size: 0.0,
+            swing: 0.0,
+            age: 0.0,
+            hurt: 0.0,
+            last: entity,
+        }
+    }
+
+    pub fn is_hurt(&self) -> bool {
+        self.hurt > 0.0
+    }
+
+    fn update(&mut self, seconds: f64) {
+        let part = 1.0 - (-CATCH_UP * seconds).exp();
+        let travel = (self.last.position - self.position) * part;
+        self.position += travel;
+        let turn = (self.last.yaw - self.yaw + std::f32::consts::PI)
+            .rem_euclid(std::f32::consts::TAU)
+            - std::f32::consts::PI;
+        self.yaw += turn * part as f32;
+        self.pitch += (self.last.pitch - self.pitch) * part as f32;
+
+        let walked = travel.with_y(0.0).length() as f32;
+        let seconds = seconds as f32;
+        let speed = walked / seconds.max(1e-4);
+        self.step += walked.min(1.0) * STEPS_PER_BLOCK;
+        self.step_size += ((speed * 0.6).min(0.8) - self.step_size) * part as f32;
+        self.age += seconds;
+        self.hurt -= seconds;
+        if self.swing > 0.0 {
+            self.swing += seconds / SWING_SECONDS;
+            if self.swing >= 1.0 {
+                self.swing = 0.0;
+            }
+        }
+    }
+
+    /// Half width and height, for hitting it.
+    fn size(&self) -> (f64, f64) {
+        match self.kind {
+            EntityKind::Player {} | EntityKind::Zombie {} => (0.4, 1.8),
+            EntityKind::Creeper { .. } => (0.4, 1.6),
+            EntityKind::Item { .. } => (0.0, 0.0),
+        }
+    }
+}
+
+/// Everything that moves around us.
+#[derive(Default)]
+pub struct Creatures(pub HashMap<u32, Creature>);
+
+impl Creatures {
+    /// The full list from the server: those not in it are gone.
+    pub fn receive(&mut self, entities: Vec<Entity>) {
+        let mut before = std::mem::take(&mut self.0);
+        for entity in entities {
+            let id = entity.id;
+            let creature = match before.remove(&id) {
+                Some(mut creature) => {
+                    if creature.last.swings != entity.swings {
+                        creature.swing = f32::EPSILON;
+                    }
+                    if creature.last.hurts != entity.hurts {
+                        creature.hurt = HURT_SECONDS;
+                    }
+                    // Too far to have walked: don't slide through the world.
+                    if creature.position.distance(entity.position) > 12.0 {
+                        creature.position = entity.position;
+                    }
+                    creature.kind = entity.kind.clone();
+                    creature.last = entity;
+                    creature
+                }
+                None => Creature::new(entity),
+            };
+            self.0.insert(id, creature);
+        }
+    }
+
+    pub fn update(&mut self, seconds: f64) {
+        for creature in self.0.values_mut() {
+            creature.update(seconds);
+        }
+    }
+
+    /// The first one along a line, and its distance.
+    pub fn pointed(&self, start: DVec3, look: Vec3, reach: f64) -> Option<(u32, f64)> {
+        let per_block = look.as_dvec3().recip();
+        self.0
+            .iter()
+            .filter_map(|(id, creature)| {
+                let (half_width, height) = creature.size();
+                let side = DVec3::new(half_width, 0.0, half_width);
+                let near = (creature.position - side - start) * per_block;
+                let far = (creature.position + side + DVec3::Y * height - start) * per_block;
+                let enter = near.min(far).max_element().max(0.0);
+                let leave = near.max(far).min_element();
+                (height > 0.0 && enter <= leave && enter <= reach).then_some((*id, enter))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn zombie(id: u32, x: f64) -> Entity {
+        Entity {
+            id,
+            kind: EntityKind::Zombie {},
+            position: DVec3::new(x, 0.0, 0.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            swings: 0,
+            hurts: 0,
+        }
+    }
+
+    #[test]
+    fn points_at_the_closest_one_in_front() {
+        let mut creatures = Creatures::default();
+        creatures.receive(vec![zombie(1, 3.0), zombie(2, 2.0), zombie(3, -1.0)]);
+        let eyes = DVec3::new(0.0, 1.6, 0.0);
+        let (id, distance) = creatures.pointed(eyes, Vec3::X, 5.0).unwrap();
+        assert_eq!(id, 2);
+        assert!((distance - 1.6).abs() < 1e-6);
+        assert!(creatures.pointed(eyes, Vec3::X, 1.0).is_none());
+        assert!(creatures.pointed(eyes, Vec3::Y, 5.0).is_none());
+    }
+
+    #[test]
+    fn follows_the_server_and_forgets_those_who_left() {
+        let mut creatures = Creatures::default();
+        creatures.receive(vec![zombie(1, 0.0), zombie(2, 0.0)]);
+        creatures.receive(vec![zombie(1, 1.0)]);
+        for _ in 0..60 {
+            creatures.update(1.0 / 60.0);
+        }
+        assert_eq!(creatures.0.len(), 1);
+        assert!((creatures.0[&1].position.x - 1.0).abs() < 0.01);
+        assert!(creatures.0[&1].step > 1.0, "legs didn't move");
+    }
+}

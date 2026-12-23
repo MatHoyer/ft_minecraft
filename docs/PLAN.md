@@ -14,6 +14,9 @@ clean enough to go further than the subject.
 | Positions | `f64`, drawn relative to the camera | `f32` is only precise to half a cube at 5 million |
 | World size | 5 million cubes per axis | Strictest reading of "5,000,000 cubes on the XZ plane" |
 | Chunk size | 32x32x32 cubes | Few enough to draw one by one, small enough to rebuild one quickly |
+| Loading unit | Columns of 8 chunks, 256 blocks high | One mesh job, one message, one light height |
+| Network | TCP, messages written by us | Order and delivery guaranteed; the subject limits libraries |
+| Saving | Seed + changed blocks + players | Everything else can be generated again |
 | Terrain noise | Written by us | Libraries are forbidden for generation |
 
 ## Crates
@@ -37,8 +40,8 @@ Part 1, the ft_vox base:
 
 Part 2, the game:
 
-5. [ ] Physics, walking, swimming, breaking and placing blocks, saving
-6. [ ] Server and multiplayer (4+ players)
+5. [x] Physics, walking, swimming, breaking and placing blocks, saving
+6. [x] Server and multiplayer (4+ players)
 7. [ ] Biomes, rivers, trees, plants, ore clusters
 8. [ ] Directional light, shadows, SSAO, water, fog, clouds
 9. [ ] Monsters, animations, sound and biome music

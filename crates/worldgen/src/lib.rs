@@ -2,7 +2,7 @@ mod noise;
 
 use std::sync::Arc;
 
-use glam::IVec2;
+use glam::{DVec3, IVec2};
 use noise::{fractal2, noise3, smoothstep};
 use world::{
     Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, Chunk, Column, SEA_LEVEL, WORLD_HEIGHT,
@@ -28,6 +28,16 @@ impl Generator {
         let ridges = 1.0 - fractal2(self.seed ^ 2, x / 260.0, z / 260.0, 5).abs() * 2.0;
         let height = 70.0 + hills * 26.0 + mountains * ridges.max(0.0) * 110.0;
         (height as i32).clamp(1, WORLD_HEIGHT - 32)
+    }
+
+    /// A dry place close to the center of the world, on top of the ground.
+    pub fn spawn(&self) -> DVec3 {
+        let (x, y, z) = (0..10_000)
+            .map(|i| (i % 100 * 8, i / 100 * 8))
+            .map(|(x, z)| (x, self.ground(x, z), z))
+            .find(|(x, y, z)| (SEA_LEVEL + 2..110).contains(y) && !self.is_cave(*x, *y, *z, *y))
+            .unwrap_or((0, WORLD_HEIGHT, 0));
+        DVec3::new(x as f64 + 0.5, y as f64 + 1.1, z as f64 + 0.5)
     }
 
     /// Caves are where two noises are both close to zero. Each of these places

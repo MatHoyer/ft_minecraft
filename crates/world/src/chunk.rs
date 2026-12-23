@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use glam::IVec3;
 
 use crate::{Block, CHUNK_SIZE, CHUNK_VOLUME};
@@ -24,6 +26,14 @@ impl Chunk {
             Self::filled(blocks[0])
         } else {
             Self(Storage::Mixed(blocks))
+        }
+    }
+
+    /// In the same order as `from_blocks`.
+    pub fn to_blocks(&self) -> Cow<'_, [Block]> {
+        match &self.0 {
+            Storage::Filled(block) => vec![*block; CHUNK_VOLUME].into(),
+            Storage::Mixed(blocks) => blocks.as_slice().into(),
         }
     }
 

@@ -24,15 +24,15 @@ const PLANT: u8 = 6;
 /// lower than a full block.
 const WATER_SURFACE: u8 = 8;
 
-struct Face {
-    out: IVec3,
+pub struct Face {
+    pub out: IVec3,
     /// Directions of the texture's right and up.
-    right: IVec3,
-    up: IVec3,
+    pub right: IVec3,
+    pub up: IVec3,
 }
 
 /// The shaders rely on this order.
-const FACES: [Face; 6] = [
+pub const FACES: [Face; 6] = [
     face(IVec3::Y, IVec3::X, IVec3::NEG_Z),
     face(IVec3::NEG_Y, IVec3::X, IVec3::Z),
     face(IVec3::X, IVec3::NEG_Z, IVec3::Y),
