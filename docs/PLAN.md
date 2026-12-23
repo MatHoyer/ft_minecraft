@@ -142,6 +142,7 @@ Part 6, a richer world:
 88. [x] Enchanted books, and librarians who sell them
 89. [x] Leads
 90. [x] Pyramids, igloos and sunken ships
+91. [x] Polar bears and foxes
 
 ## Rules
 

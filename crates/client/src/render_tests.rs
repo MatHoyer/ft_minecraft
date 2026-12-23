@@ -899,7 +899,44 @@ fn landmarks_are_drawn() {
         let mut camera = Camera::new(place);
         let toward = mark.center.as_dvec3() - place;
         camera.turn((toward.x as f32).atan2(-toward.z as f32), tilt);
-        let boxes = Boxes::default();
+        let mut boxes = Boxes::default();
+        if kind == Igloo {
+            let mut creatures = Creatures::default();
+            let animals = [
+                (Species::PolarBear { angry: false }, false, 7.6, 1.8, -0.7),
+                (Species::PolarBear { angry: false }, true, 8.6, 3.0, 0.3),
+                (Species::Fox { white: true }, false, 8.9, 4.2, 0.9),
+                (Species::Fox { white: false }, false, 9.0, 5.4, 1.8),
+            ];
+            let animals = animals.into_iter().enumerate();
+            let animals = animals.map(|(i, (species, young, ahead, aside, turn))| {
+                let place = mark.front.as_dvec3() * ahead + across.as_dvec3() * aside;
+                let place = mark.center.as_dvec3() + DVec3::new(0.5, 0.0, 0.5) + place;
+                let place = (0..6)
+                    .map(|up| place + DVec3::Y * up as f64)
+                    .find(|place| !terrain.world.is_solid(place.floor().as_ivec3()));
+                Entity {
+                    id: i as u32,
+                    kind: EntityKind::Animal {
+                        species,
+                        shorn: false,
+                        young,
+                        loving: false,
+                    },
+                    position: place.unwrap(),
+                    yaw: (mark.front.x as f32).atan2(-mark.front.z as f32) + turn,
+                    pitch: 0.0,
+                    swings: 0,
+                    hurts: 0,
+                    burning: false,
+                    name: String::new(),
+                }
+            });
+            creatures.receive(animals.collect());
+            for creature in creatures.0.values() {
+                boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+            }
+        }
         render(&device, &queue, &mut renderer, &camera, &boxes, name);
     }
 }
