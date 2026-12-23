@@ -38,6 +38,8 @@ struct Client {
     others: Vec<protocol::Entity>,
     health: u8,
     biome: Option<u8>,
+    /// Commands we were not allowed.
+    refusals: u32,
 }
 
 impl Client {
@@ -56,6 +58,7 @@ impl Client {
             others: Vec::new(),
             health: 0,
             biome: None,
+            refusals: 0,
         };
         client.say(ToServer::Join {
             version: protocol::VERSION,
@@ -101,7 +104,6 @@ impl Client {
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
                 ToClient::Time { .. }
                 | ToClient::Hunger { .. }
-                | ToClient::Said { .. }
                 | ToClient::Mode { .. }
                 | ToClient::Message { .. } => {}
                 ToClient::Breath { .. }
@@ -110,6 +112,7 @@ impl Client {
                 | ToClient::Splash { .. }
                 | ToClient::Boss { .. } => {}
                 ToClient::Offers { .. } | ToClient::Experience { .. } => {}
+                ToClient::Said { line } => self.refusals += line.contains("operator") as u32,
                 ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,
             }
@@ -289,4 +292,25 @@ fn things_are_held_thrown_and_taken_by_a_friend() {
     bob.wait("to take it", |c| {
         c.inventory.first().is_some_and(|slot| *slot == (kind, 1))
     });
+}
+
+/// Tunnels make everyone look like they are on this computer.
+#[test]
+fn commands_are_free_alone_but_not_on_an_open_server() {
+    for (address, is_free) in [("127.0.0.1:0", true), ("0.0.0.0:0", false)] {
+        let folder = Folder::new(if is_free { "alone" } else { "open" });
+        let mut server = Server::start(address, &folder.0, 7).unwrap();
+        server.address.set_ip([127, 0, 0, 1].into());
+        let has_diamond = |c: &Client| c.inventory.iter().any(|slot| slot.0 == Block::Diamond);
+        let ask = |name: &str| {
+            let mut client = Client::join(&server, name);
+            let text = "/give diamond 1".into();
+            client.say(ToServer::Say { text });
+            client.wait("for an answer", |c| c.refusals > 0 || has_diamond(c));
+            has_diamond(&client)
+        };
+        assert_eq!(ask("Bob"), is_free, "{address}");
+        std::fs::write(folder.0.join("operators"), "Alice\n").unwrap();
+        assert!(ask("Alice"));
+    }
 }

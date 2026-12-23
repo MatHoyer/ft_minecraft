@@ -73,8 +73,8 @@ const FIRST_ENTITY_ID: u32 = 1 << 31;
 
 struct Stranger {
     outbox: Outbox,
-    /// Plays on the computer that runs the world.
-    is_local: bool,
+    /// The world is inside their own game.
+    is_owner: bool,
     /// What they typed.
     password: String,
 }
@@ -207,11 +207,11 @@ impl Game {
             Event::Connected {
                 client,
                 outbox,
-                is_local,
+                is_owner,
             } => {
                 let stranger = Stranger {
                     outbox,
-                    is_local,
+                    is_owner,
                     password: String::new(),
                 };
                 self.strangers.insert(client, stranger);
@@ -249,7 +249,7 @@ impl Game {
         };
         let Stranger {
             outbox,
-            is_local,
+            is_owner,
             password,
         } = stranger;
         if version != protocol::VERSION {
@@ -276,7 +276,7 @@ impl Game {
         });
         self.tell_all(&format!("{name} joined"));
         let mut player = Player::new(client, name, outbox, saved);
-        player.is_operator = is_local || self.save.is_operator(&player.name);
+        player.is_operator = is_owner || self.save.is_operator(&player.name);
         player.send(ToClient::Welcome {
             id: client,
             position: player.body.position,
@@ -3792,7 +3792,7 @@ mod tests {
         game.handle(Event::Connected {
             client: 1,
             outbox,
-            is_local: false,
+            is_owner: false,
         });
         let hello = ToServer::Join {
             version: protocol::VERSION,
@@ -3840,7 +3840,7 @@ mod tests {
             game.handle(Event::Connected {
                 client,
                 outbox,
-                is_local: true,
+                is_owner: true,
             });
             let password = typed.map(|text| ToServer::Password { text: text.into() });
             let hello = ToServer::Join {
@@ -3885,7 +3885,7 @@ mod tests {
             game.handle(Event::Connected {
                 client,
                 outbox,
-                is_local: false,
+                is_owner: false,
             });
             let version = protocol::VERSION;
             let name = name.to_string();

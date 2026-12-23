@@ -47,8 +47,9 @@ can reach that port sees where everyone is.
 
 ## Commands
 
-For those who play on the computer that runs the world, and those whose names are in the
-`operators` file of its folder, one per line. Anyone who can join can take any name.
+When you play alone, they always work. On a server, they are for those whose names are in the
+`operators` file of the folder of the world, one per line: add yours to host. Anyone who can join
+can take any name.
 
 | Command | Action |
 |---|---|

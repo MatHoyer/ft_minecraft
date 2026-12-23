@@ -20,7 +20,7 @@ impl Game {
                 self.tell_all(&line);
             }
             Some(_) if !player.is_operator => {
-                player.answer("Only those who run this world can do that".into());
+                player.answer("Only for those in the operators file of this world".into());
             }
             Some(command) => {
                 let answer = self.obey(index, command).unwrap_or_else(|| HELP.into());
