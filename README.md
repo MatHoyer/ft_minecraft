@@ -46,7 +46,8 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | Left Shift | Dive, fly down |
 | Left Ctrl, or forward twice | Sprint |
 | F | Fly |
-| F4 | Speeds of the subject: walk 1 block per second, sprint 2x, fly 20x |
+| E | Inventory and crafting |
+| Q | Throw one of what you hold |
 | Tab | Show who is connected |
 | F3 | Show or hide the stats |
 | F11 | Fullscreen on or off |

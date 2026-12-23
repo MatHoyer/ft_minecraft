@@ -5,18 +5,17 @@ use protocol::EYE_HEIGHT;
 use winit::keyboard::KeyCode;
 use world::{Block, Body, Motion, World};
 
-use crate::camera::Camera;
+use crate::camera::{Camera, FOV_DEGREES};
 
 /// Blocks per second.
 const WALK_SPEED: f64 = 4.3;
 const SPRINT_SPEED: f64 = 6.2;
-/// The subject asks for these, but they are too slow to have fun: see F4.
-const SUBJECT_WALK_SPEED: f64 = 1.0;
-const SUBJECT_SPRINT_SPEED: f64 = 2.0;
 const FLY_SPEED: f64 = 20.0;
 const FAST_FLY_SPEED: f64 = 40.0;
 /// How far the head moves while walking, in blocks.
 const BOB: f64 = 0.05;
+/// We see wider while sprinting: it feels faster.
+const SPRINT_FOV: f32 = 8.0;
 
 /// The person playing on this computer.
 pub struct Player {
@@ -25,7 +24,6 @@ pub struct Player {
     pub flying: bool,
     /// Pressed forward twice.
     pub sprinting: bool,
-    pub subject_speeds: bool,
     /// From 0, standing still, to 1.
     bob: f64,
 }
@@ -37,7 +35,6 @@ impl Player {
             camera: Camera::new(position + DVec3::Y * EYE_HEIGHT),
             flying: false,
             sprinting: false,
-            subject_speeds: false,
             bob: 0.0,
         }
     }
@@ -46,13 +43,11 @@ impl Player {
         let held = |key| held_keys.contains(&key);
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
         let sprints = self.sprinting || held(KeyCode::ControlLeft);
-        let speed = match (self.flying, self.subject_speeds, sprints) {
-            (true, _, false) => FLY_SPEED,
-            (true, _, true) => FAST_FLY_SPEED,
-            (_, false, false) => WALK_SPEED,
-            (_, false, true) => SPRINT_SPEED,
-            (_, true, false) => SUBJECT_WALK_SPEED,
-            (_, true, true) => SUBJECT_SPRINT_SPEED,
+        let speed = match (self.flying, sprints) {
+            (true, false) => FLY_SPEED,
+            (true, true) => FAST_FLY_SPEED,
+            (false, false) => WALK_SPEED,
+            (false, true) => SPRINT_SPEED,
         };
         let up = if self.flying {
             axis(KeyCode::Space, KeyCode::ShiftLeft)
@@ -71,6 +66,10 @@ impl Player {
             fly: self.flying,
         };
         self.body.step(world, motion, seconds);
+        let is_fast = sprints && direction != DVec3::ZERO;
+        let fov = FOV_DEGREES + if is_fast { SPRINT_FOV } else { 0.0 };
+        self.camera.fov_degrees +=
+            (fov - self.camera.fov_degrees) * (1.0 - (-10.0 * seconds).exp()) as f32;
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
     }
 

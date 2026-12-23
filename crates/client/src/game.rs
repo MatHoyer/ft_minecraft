@@ -4,7 +4,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
-use protocol::{INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use protocol::{HAND_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, Hit};
 
@@ -13,7 +13,7 @@ use crate::{
     chunks::{Chunks, Stats},
     connection::Connection,
     creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
-    hud,
+    hud::{self, Place},
     models::Boxes,
     particles::Particles,
     player::Player,
@@ -29,7 +29,17 @@ const SECONDS_AFTER_BREAK: f64 = 0.12;
 const SWING_SECONDS: f64 = 0.3;
 /// Pressing forward twice this fast sprints.
 const DOUBLE_PRESS: Duration = Duration::from_millis(300);
+const SECONDS_OF_NAME: f64 = 1.5;
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
+
+/// The inventory screen.
+#[derive(Default)]
+struct Pockets {
+    /// Where the mouse is, in screen pixels.
+    mouse: (f32, f32),
+    /// The slot whose content we are moving.
+    carried: Option<usize>,
+}
 
 /// What happens on this computer. The server decides the rest.
 pub struct Game {
@@ -45,6 +55,9 @@ pub struct Game {
     names: Vec<String>,
     inventory: Vec<Stack>,
     selected: usize,
+    pockets: Option<Pockets>,
+    /// Seconds left to show the name of what we hold.
+    naming: f64,
     health: u8,
     /// Seconds left of the red flash after being hit.
     hurt: f64,
@@ -80,6 +93,8 @@ impl Game {
             names: Vec::new(),
             inventory: Vec::new(),
             selected: 0,
+            pockets: None,
+            naming: 0.0,
             health: MAX_HEALTH,
             hurt: 0.0,
             held_keys: HashSet::new(),
@@ -118,6 +133,7 @@ impl Game {
             .update(device, chunks, self.player.body.position);
 
         self.hurt -= seconds;
+        self.naming -= seconds;
         self.swing -= seconds;
         self.until_action -= seconds;
         self.dig(seconds);
@@ -233,7 +249,8 @@ impl Game {
             _ => seconds,
         };
         self.digging = Some((hit.block, spent));
-        if spent >= self.terrain.world.block(hit.block).hardness() {
+        let block = self.terrain.world.block(hit.block);
+        if spent >= block.seconds_to_break(self.in_hand()) {
             self.connection.send(ToServer::Break { block: hit.block });
             // Negative: a short pause, during which the server answers.
             self.digging = Some((hit.block, -SECONDS_AFTER_BREAK));
@@ -296,10 +313,74 @@ impl Game {
     }
 
     pub fn scroll(&mut self, amount: f32) {
-        let step = if amount > 0.0 { INVENTORY_SLOTS - 1 } else { 1 };
+        let step = if amount > 0.0 { HAND_SLOTS - 1 } else { 1 };
         if amount != 0.0 {
-            self.selected = (self.selected + step) % INVENTORY_SLOTS;
+            self.select((self.selected + step) % HAND_SLOTS);
         }
+    }
+
+    fn select(&mut self, slot: usize) {
+        self.selected = slot;
+        self.digging = None;
+        self.naming = SECONDS_OF_NAME;
+        self.connection.send(ToServer::Hold { slot: slot as u8 });
+    }
+
+    /// Air if our hand is empty.
+    fn in_hand(&self) -> Block {
+        self.inventory
+            .get(self.selected)
+            .filter(|slot| slot.count > 0)
+            .map_or(Block::Air, |slot| slot.block)
+    }
+
+    pub fn has_pockets_open(&self) -> bool {
+        self.pockets.is_some()
+    }
+
+    pub fn toggle_pockets(&mut self) {
+        self.release_everything();
+        self.pockets = match self.pockets {
+            Some(_) => None,
+            None => Some(Pockets::default()),
+        };
+    }
+
+    pub fn move_mouse(&mut self, x: f32, y: f32) {
+        if let Some(pockets) = &mut self.pockets {
+            pockets.mouse = (x, y);
+        }
+    }
+
+    /// In the inventory screen.
+    pub fn click(&mut self, (width, height): (u32, u32)) {
+        let Some(pockets) = &mut self.pockets else {
+            return;
+        };
+        let ui = Ui::new(width, height);
+        let place = hud::place_at(&ui, ui.to_big_pixels(pockets.mouse));
+        match (place, pockets.carried.take()) {
+            (Some(Place::Slot(to)), Some(from)) => {
+                let (from, to) = (from as u8, to as u8);
+                self.connection.send(ToServer::Swap { from, to });
+            }
+            (Some(Place::Slot(slot)), None) => {
+                let is_full = self.inventory.get(slot).is_some_and(|s| s.count > 0);
+                pockets.carried = is_full.then_some(slot);
+            }
+            (Some(Place::Recipe(recipe)), _) => {
+                let recipe = recipe as u8;
+                self.connection.send(ToServer::Craft { recipe });
+            }
+            (None, _) => {}
+        }
+    }
+
+    /// Throws one of what we hold, or of what the mouse carries.
+    fn throw(&mut self) {
+        let carried = self.pockets.as_ref().and_then(|pockets| pockets.carried);
+        let slot = carried.unwrap_or(self.selected) as u8;
+        self.connection.send(ToServer::Drop { slot });
     }
 
     pub fn key(&mut self, key: KeyCode, pressed: bool) {
@@ -310,13 +391,15 @@ impl Game {
             }
             return;
         }
-        self.held_keys.insert(key);
+        if self.pockets.is_none() {
+            self.held_keys.insert(key);
+        }
         if key == KeyCode::KeyW {
             let now = Instant::now();
             let last = self.last_forward.replace(now);
             self.player.sprinting = last.is_some_and(|last| now - last < DOUBLE_PRESS);
         }
-        const DIGITS: [KeyCode; INVENTORY_SLOTS] = [
+        const DIGITS: [KeyCode; HAND_SLOTS] = [
             KeyCode::Digit1,
             KeyCode::Digit2,
             KeyCode::Digit3,
@@ -329,11 +412,11 @@ impl Game {
         ];
         match key {
             KeyCode::KeyF => self.player.flying = !self.player.flying,
-            KeyCode::F4 => self.player.subject_speeds = !self.player.subject_speeds,
+            KeyCode::KeyQ => self.throw(),
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {
                 if let Some(slot) = DIGITS.iter().position(|digit| *digit == key) {
-                    self.selected = slot;
+                    self.select(slot);
                 }
             }
         }
@@ -360,15 +443,12 @@ impl Game {
                 && block == hit.block
                 && spent > 0.0
             {
-                let broken = spent / self.terrain.world.block(block).hardness();
+                let kind = self.terrain.world.block(block);
+                let broken = spent / kind.seconds_to_break(self.in_hand());
                 boxes.cracks(block, corner, broken, self.sky_at(hit.before.as_dvec3()));
             }
         }
-        let held = self
-            .inventory
-            .get(self.selected)
-            .filter(|slot| slot.count > 0)
-            .map(|slot| slot.block);
+        let held = Some(self.in_hand()).filter(|block| *block != Block::Air);
         let swing = 1.0 - (self.swing.max(0.0) / SWING_SECONDS) as f32;
         boxes.hand(
             camera.eyes_matrix() * Mat4::from_translation(self.sway),
@@ -417,7 +497,23 @@ impl Game {
         if self.held_keys.contains(&KeyCode::Tab) {
             hud::players(&mut ui, &self.names);
         }
-        if !playing {
+        let digging = self
+            .digging
+            .map(|(block, _)| self.terrain.world.block(block));
+        match digging.and_then(|block| Some((block, block.needed_pickaxe()?))) {
+            Some((block, pickaxe)) if !block.drops_with(self.in_hand()) => {
+                let text = format!("{} needs: {}", block.name(), pickaxe.name());
+                hud::hint(&mut ui, &text);
+            }
+            _ if self.naming > 0.0 && self.in_hand() != Block::Air => {
+                hud::hint(&mut ui, &self.in_hand().name());
+            }
+            _ => {}
+        }
+        if let Some(pockets) = &self.pockets {
+            let mouse = ui.to_big_pixels(pockets.mouse);
+            hud::pockets(&mut ui, &self.inventory, pockets.carried, mouse);
+        } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");
         }
         ui

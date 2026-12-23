@@ -342,7 +342,9 @@ fn creatures_and_broken_blocks_are_drawn() {
     build(&mut terrain, &device, &mut renderer, spawn);
 
     let kinds = [
-        EntityKind::Player {},
+        EntityKind::Player {
+            held: Block::IronPickaxe,
+        },
         EntityKind::Zombie {},
         EntityKind::Creeper { swelling: false },
         EntityKind::Item {

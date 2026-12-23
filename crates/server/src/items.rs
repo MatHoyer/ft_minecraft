@@ -28,6 +28,16 @@ impl Item {
         }
     }
 
+    /// Leaves someone's hands.
+    pub fn thrown(id: u32, block: Block, from: DVec3, direction: DVec3) -> Self {
+        let mut item = Self::new(id, block, IVec3::ZERO);
+        item.body.position = from;
+        item.body.velocity = direction * 9.0 + DVec3::Y * 2.0;
+        // Longer before it can be taken, or they would take it back.
+        item.age = -1.0;
+        item
+    }
+
     /// Returns false when it is time to disappear.
     pub fn tick(&mut self, world: &World, seconds: f64) -> bool {
         self.age += seconds;

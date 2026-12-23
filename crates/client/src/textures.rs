@@ -1,6 +1,6 @@
 use glam::IVec3;
 use wgpu::util::DeviceExt;
-use world::Block;
+use world::{Block, Tool};
 
 use crate::gpu::{self, Resource};
 
@@ -297,7 +297,16 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         BlueFlower => flower([116, 138, 208], x, y),
         RedMushroom => mushroom([188, 74, 64], x, y),
         BrownMushroom => mushroom([150, 112, 80], x, y),
-        DeadBush => {
+        Planks => {
+            // Four boards, each with an end somewhere.
+            let end = [3, 11, 6, 14][y as usize / 4];
+            let is_gap = y % 4 == 3 || x == end;
+            let wood = shade([176, 142, 98], if is_gap { 0.87 } else { 1.0 });
+            opaque(rough(wood, x, y / 4 * 4, 0.12))
+        }
+        _ if block.is_item() => paint_item(block, x, y),
+        _ => {
+            // DeadBush.
             // Branches going up and outward from the root.
             let (from_center, height) = ((x * 2 - 15).abs(), 15 - y);
             let branch = (from_center - height).abs() < 2
@@ -305,6 +314,57 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 || (from_center - height * 2).abs() < 2 && height < 7;
             [122, 86, 46, if branch { 255 } else { 0 }]
         }
+    }
+}
+
+/// The pixels of an item that aren't empty.
+pub fn item_pixels(block: Block) -> impl Iterator<Item = (i32, i32)> {
+    let size = SIZE as i32;
+    (0..size * size)
+        .map(move |i| (i % size, i / size))
+        .filter(move |(x, y)| paint_item(block, *x, *y)[3] > 0)
+}
+
+/// Sticks and tools go from the bottom left to the top right.
+fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
+    // From 0 to 30 along the handle, and how far from it, up being negative.
+    let (along, aside) = (x + 15 - y, x - (15 - y));
+    let is_handle = aside.abs() < 2 && (3..25).contains(&along);
+    let (is_head, is_handle) = match block.tool() {
+        None => (false, is_handle),
+        Some((Tool::Pickaxe, _)) => {
+            let (from_x, from_y) = (x - 3, 12 - y);
+            let distance = from_x * from_x + from_y * from_y;
+            let is_arc = (85..136).contains(&distance) && from_x > 0 && from_y > 0;
+            (is_arc, is_handle)
+        }
+        Some((Tool::Axe, _)) => {
+            // Wider toward its edge, on one side only.
+            let blade = (-9..1).contains(&aside);
+            (blade && (along - 20).abs() < 3 - aside / 3, is_handle)
+        }
+        Some((Tool::Shovel, _)) => {
+            let distance = (x - 12).pow(2) + (y - 3).pow(2);
+            (distance < 11, is_handle && along < 20)
+        }
+        Some((Tool::Sword, _)) => {
+            let blade = aside.abs() < 3 && (10..29).contains(&along);
+            let guard = (8..11).contains(&along) && aside.abs() < 6;
+            (blade || guard, is_handle && along < 9)
+        }
+    };
+    let head = match block.tool() {
+        Some((_, 1)) => [168, 130, 84],
+        Some((_, 2)) => [146, 146, 150],
+        Some((_, 3)) => [216, 208, 202],
+        _ => [126, 208, 208],
+    };
+    // Lighter on the side of the sun.
+    let light = if aside < 0 { 1.06 } else { 0.88 };
+    match (is_head, is_handle) {
+        (true, _) => opaque(rough(shade(head, light), x, y, 0.12)),
+        (_, true) => opaque(rough(shade([132, 100, 66], light), x, y, 0.12)),
+        _ => [132, 100, 66, 0],
     }
 }
 

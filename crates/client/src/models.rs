@@ -9,7 +9,7 @@ use crate::{
     gpu::{self, PipelineOptions, SURFACE_TARGETS},
     mesh::FACES,
     particles::Particle,
-    textures::{Skin, block_layer},
+    textures::{Skin, block_layer, item_pixels},
 };
 
 #[repr(C)]
@@ -103,7 +103,31 @@ impl Boxes {
         self.add(transform, min, max, layer, look);
     }
 
+    /// A small cube for each pixel, so that tools have a thickness.
+    fn item(&mut self, transform: Mat4, item: Block, size: f32, sky: u8) {
+        let pixel = size / 16.0;
+        let layer = block_layer(item, IVec3::X);
+        let look = Look {
+            front: layer,
+            rest: layer,
+            tint: NO_TINT,
+            sky,
+        };
+        for (x, y) in item_pixels(item) {
+            let (x, y) = (x as f32, y as f32);
+            let corner = Vec3::new(x - 8.0, 7.0 - y, -0.5) * pixel;
+            let start = self.vertices.len();
+            self.part(transform, corner, corner + pixel, look);
+            for vertex in &mut self.vertices[start..] {
+                vertex.uv = [(x + 0.5) / 16.0, (y + 0.5) / 16.0];
+            }
+        }
+    }
+
     fn block(&mut self, transform: Mat4, block: Block, size: f32, sky: u8) {
+        if block.is_item() {
+            return self.item(transform, block, size, sky);
+        }
         let half = Vec3::splat(size / 2.0);
         let look = Look {
             front: 0,
@@ -180,6 +204,12 @@ impl Boxes {
             * Mat4::from_translation(Vec3::new(0.42 - hit * 0.2, -0.36 + hit * 0.12, -0.75))
             * Mat4::from_rotation_x(-hit * 1.1);
         match held {
+            // Tools point forward.
+            Some(block) if block.is_item() => {
+                let turn = Mat4::from_rotation_y(1.2) * Mat4::from_rotation_z(0.1);
+                let grip = Mat4::from_translation(Vec3::new(0.12, 0.14, 0.0));
+                self.item(place * turn * grip, block, 0.55, sky);
+            }
             Some(block) => self.block(place * Mat4::from_rotation_y(0.7), block, 0.28, sky),
             None => {
                 let look = Look {
@@ -257,7 +287,7 @@ impl Boxes {
                     look(Skin::CreeperFace, skin),
                 );
             }
-            EntityKind::Player {} | EntityKind::Zombie {} => {
+            EntityKind::Player { .. } | EntityKind::Zombie {} => {
                 let is_zombie = matches!(creature.kind, EntityKind::Zombie {});
                 let (face, back, arm, shirt) = if is_zombie {
                     (
@@ -286,6 +316,22 @@ impl Boxes {
                 );
                 let right = arms + step * quiet + hit * 1.6;
                 limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
+                if let EntityKind::Player { held } = creature.kind
+                    && held != Block::Air
+                {
+                    let hand = feet
+                        * Mat4::from_translation(Vec3::new(0.35, 1.35, 0.0))
+                        * Mat4::from_rotation_x(right)
+                        * Mat4::from_translation(Vec3::new(0.0, -0.62, -0.05))
+                        * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+                    if held.is_item() {
+                        let grip = Mat4::from_translation(Vec3::new(0.2, 0.2, 0.0));
+                        self.item(hand * grip, held, 0.8, sky);
+                    } else {
+                        let ahead = Mat4::from_translation(Vec3::X * 0.18);
+                        self.block(hand * ahead, held, 0.25, sky);
+                    }
+                }
                 self.part(
                     feet,
                     Vec3::new(-0.25, 0.72, -0.13),

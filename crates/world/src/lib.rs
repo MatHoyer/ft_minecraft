@@ -1,5 +1,6 @@
 mod block;
 mod chunk;
+mod items;
 mod physics;
 mod pool;
 
@@ -9,6 +10,7 @@ use glam::{IVec2, IVec3, Vec3Swizzles};
 
 pub use block::Block;
 pub use chunk::Chunk;
+pub use items::{RECIPES, Recipe, Tool};
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
 
@@ -22,7 +24,7 @@ pub const WORLD_HEIGHT: i32 = CHUNK_SIZE * COLUMN_CHUNKS as i32;
 pub const SEA_LEVEL: i32 = 64;
 /// The world is 5 million blocks wide on each axis, centered on 0.
 pub const WORLD_LIMIT: i32 = 2_500_000;
-/// How many columns away we see. The subject asks for 260 blocks.
+/// How many columns away we see.
 pub const VIEW_COLUMNS: i32 = 9;
 
 pub type Column = [Arc<Chunk>; COLUMN_CHUNKS];

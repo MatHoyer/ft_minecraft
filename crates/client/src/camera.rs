@@ -3,8 +3,7 @@ use glam::{
     camera::rh::{proj::directx::perspective_infinite_reverse, view::look_to_mat4},
 };
 
-/// Required by the ft_vox subject.
-const FOV_DEGREES: f32 = 80.0;
+pub const FOV_DEGREES: f32 = 80.0;
 const NEAR: f32 = 0.05;
 /// Looking exactly straight up would make "forward" parallel to "up".
 const MAX_PITCH: f32 = 89.9 * std::f32::consts::PI / 180.0;
@@ -14,6 +13,8 @@ pub struct Camera {
     pub position: DVec3,
     pub yaw: f32,
     pub pitch: f32,
+    /// How wide we see, from bottom to top.
+    pub fov_degrees: f32,
 }
 
 impl Camera {
@@ -22,6 +23,7 @@ impl Camera {
             position,
             yaw: 0.0,
             pitch: 0.0,
+            fov_degrees: FOV_DEGREES,
         }
     }
 
@@ -68,7 +70,7 @@ impl Camera {
     /// World to screen, for an object placed at `origin` in the world.
     /// The subtraction happens in f64, so the GPU only sees small numbers.
     pub fn matrix_for(&self, origin: DVec3, aspect: f32) -> Mat4 {
-        perspective_infinite_reverse(FOV_DEGREES.to_radians(), aspect, NEAR)
+        perspective_infinite_reverse(self.fov_degrees.to_radians(), aspect, NEAR)
             * look_to_mat4(Vec3::ZERO, self.look(), Vec3::Y)
             * Mat4::from_translation((origin - self.position).as_vec3())
     }

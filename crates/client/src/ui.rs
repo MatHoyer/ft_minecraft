@@ -25,6 +25,7 @@ struct Vertex {
 pub struct Ui {
     pub width: f32,
     pub height: f32,
+    scale: f32,
     vertices: Vec<Vertex>,
 }
 
@@ -34,8 +35,14 @@ impl Ui {
         Self {
             width: screen_width as f32 / scale,
             height: screen_height as f32 / scale,
+            scale,
             vertices: Vec::new(),
         }
+    }
+
+    /// From screen pixels to big ones.
+    pub fn to_big_pixels(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        (x / self.scale, y / self.scale)
     }
 
     pub fn rectangle(&mut self, x: f32, y: f32, width: f32, height: f32, color: [u8; 4]) {
