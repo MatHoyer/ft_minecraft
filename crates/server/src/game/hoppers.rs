@@ -110,7 +110,7 @@ impl Game {
     }
 
     /// A chest and its other half, with how many slots each has.
-    fn containers(&mut self, place: IVec3) -> Vec<(IVec3, usize)> {
+    pub(super) fn containers(&mut self, place: IVec3) -> Vec<(IVec3, usize)> {
         let block = self.world.block(place);
         let (places, slots) = match block.base() {
             Block::Chest => {

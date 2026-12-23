@@ -42,7 +42,8 @@ pub use rails::{Rider, lay_rail, rail_line, rail_under, roll};
 pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
 pub use redstone::{
-    AROUND, dust_arms, is_extended, is_powered, is_pulled, near, pushed, react, settle_dust,
+    AROUND, FULL_POWER, compare, dust_arms, is_extended, is_powered, is_pulled, near, pushed,
+    react, settle_dust,
 };
 pub use shapes::{Part, fuel_around, shown_parts};
 pub use smelting::SECONDS_TO_SMELT;
@@ -68,6 +69,8 @@ pub type Column = [Arc<Chunk>; COLUMN_CHUNKS];
 #[derive(Default)]
 pub struct World {
     pub columns: HashMap<IVec2, Column>,
+    /// How much power each comparator gives. Only the server knows.
+    pub comparators: HashMap<IVec3, u32>,
 }
 
 impl World {
@@ -132,7 +135,10 @@ impl World {
                 Some((position, self.columns.get(&position)?.clone()))
             })
             .collect::<Option<HashMap<_, _>>>()?;
-        let mut world = World { columns };
+        let mut world = World {
+            columns,
+            ..World::default()
+        };
         for corner in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
             let position = center + IVec2::from(corner);
             if let Some(column) = self.columns.get(&position) {

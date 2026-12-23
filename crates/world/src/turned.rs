@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 70] = {
+const TURNED: [[Block; 4]; 76] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -322,6 +322,22 @@ const TURNED: [[Block; 4]; 70] = {
             OnPoweredRailUpWest,
         ],
         [SideHopper, SideHopperEast, SideHopperNorth, SideHopperWest],
+        [Comparator, ComparatorEast, ComparatorNorth, ComparatorWest],
+        [
+            OnComparator,
+            OnComparatorEast,
+            OnComparatorNorth,
+            OnComparatorWest,
+        ],
+        [Subtractor, SubtractorEast, SubtractorNorth, SubtractorWest],
+        [
+            OnSubtractor,
+            OnSubtractorEast,
+            OnSubtractorNorth,
+            OnSubtractorWest,
+        ],
+        [Observer, ObserverEast, ObserverNorth, ObserverWest],
+        [OnObserver, OnObserverEast, OnObserverNorth, OnObserverWest],
     ]
 };
 
@@ -337,12 +353,14 @@ const PLACES: [u16; Block::ALL.len()] = {
 };
 
 /// Those that can also face up and down.
-const UPRIGHT: [[Block; 3]; 3] = {
+const UPRIGHT: [[Block; 3]; 5] = {
     use Block::*;
     [
         [Piston, PistonUp, PistonDown],
         [StickyPiston, StickyPistonUp, StickyPistonDown],
         [PistonHead, PistonHeadUp, PistonHeadDown],
+        [Observer, ObserverUp, ObserverDown],
+        [OnObserver, OnObserverUp, OnObserverDown],
     ]
 };
 
@@ -365,6 +383,8 @@ impl Block {
     pub fn facing(self) -> IVec3 {
         match self {
             Self::PistonUp | Self::StickyPistonUp | Self::PistonHeadUp => IVec3::Y,
+            Self::ObserverUp | Self::OnObserverUp => IVec3::Y,
+            Self::ObserverDown | Self::OnObserverDown => IVec3::NEG_Y,
             Self::PistonDown | Self::StickyPistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
             _ => FACINGS[self.turn().unwrap_or(0)],
         }
@@ -396,6 +416,8 @@ impl Block {
             OnStonePressurePlate => StonePressurePlate,
             LitRedstoneLamp => RedstoneLamp,
             OnRepeater => RedstoneRepeater,
+            OnComparator | Subtractor | OnSubtractor => Comparator,
+            OnObserver | ObserverUp | ObserverDown | OnObserverUp | OnObserverDown => Observer,
             PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,
             StickyPistonUp | StickyPistonDown => StickyPiston,
             StoneSlabTop => StoneSlab,
@@ -477,6 +499,7 @@ impl Block {
             || self.is_hung()
             || self.is_piston()
             || self.is_piston_head()
+            || self.base() == Self::Observer
             || self.is_sign()
             || self.is_bed()
             || matches!(self.base(), Self::Door | Self::EndPortal)

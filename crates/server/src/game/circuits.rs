@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::{IVec2, IVec3};
-use protocol::Noise;
+use protocol::{Noise, Stack};
 use world::{Block, FACINGS};
 
 use super::{Game, SECONDS_OF_FUSE};
@@ -13,6 +13,8 @@ use crate::pockets::EMPTY;
 const SECONDS_PER_STEP: f64 = 0.1;
 /// Before a button or a plate comes back up.
 const SECONDS_PRESSED: f64 = 1.0;
+/// What an observer sees makes it work for 2 steps.
+const SECONDS_SEEN: f64 = SECONDS_PER_STEP * 1.5;
 
 #[derive(Default)]
 pub struct Circuits {
@@ -39,9 +41,27 @@ impl Game {
 
     /// What was pressed when a column was left comes back up.
     pub(super) fn wake_circuits(&mut self, column: IVec2) {
-        for place in self.save.pressed(column) {
+        let is_pressed = |block: Block| {
+            block.is_on() && matches!(block.base(), Block::StoneButton | Block::StonePressurePlate)
+        };
+        for place in self.save.placed(column, is_pressed) {
             self.circuits.pressed.insert(place, SECONDS_PRESSED);
             self.circuits.changed.insert(place);
+        }
+        for place in self
+            .save
+            .placed(column, |b| b == Block::OnObserver.facing_to(b.facing()))
+        {
+            self.circuits.pressed.insert(place, SECONDS_SEEN);
+        }
+        // How strong they were is not saved, and is found again right away.
+        for place in self.save.placed(column, |b| b.base() == Block::Comparator) {
+            self.world.comparators.insert(place, 0);
+            self.circuits.changed.insert(place);
+            if self.world.block(place).is_on() {
+                let level = self.compare(place).max(1);
+                self.world.comparators.insert(place, level);
+            }
         }
     }
 
@@ -53,23 +73,37 @@ impl Game {
         }
         let since = std::mem::take(&mut self.circuits.since_step);
         self.press_plates();
-        self.release(since);
+        let released = self.release(since);
+        // What is in a chest changes without any block that does.
+        for place in self.world.comparators.keys().copied().collect::<Vec<_>>() {
+            let held = self.held_behind(place);
+            if held.is_some()
+                && world::compare(&self.world, place, held) != self.world.comparators[&place]
+            {
+                self.circuits.changed.insert(place);
+            }
+        }
         let changed = std::mem::take(&mut self.circuits.changed);
         if changed.is_empty() {
             return;
         }
+        self.observe(&changed, &released);
         let mut near = world::near(&changed);
-        let dust = world::settle_dust(&self.world, &near);
+        let (dust, comparators) = world::settle_dust(&self.world, &near);
         near.extend(world::near(&dust.iter().map(|(place, _)| *place).collect()));
+        near.extend(comparators);
         for (place, block) in dust {
             self.set_block(place, block);
         }
         // Everything looks at the same moment, then everything changes.
         let mut reactions = Vec::new();
         let mut machines = Vec::new();
+        let mut levels = Vec::new();
         for place in near {
             let block = self.world.block(place);
-            if let Some(after) = world::react(&self.world, place) {
+            if block.base() == Block::Comparator {
+                levels.push((place, self.compare(place)));
+            } else if let Some(after) = world::react(&self.world, place) {
                 reactions.push((place, after));
             } else if block == Block::Tnt
                 || block.is_piston()
@@ -86,6 +120,11 @@ impl Game {
             .collect();
         for (place, after) in reactions {
             self.set_block(place, after);
+        }
+        for (place, level) in levels {
+            if self.world.comparators.insert(place, level) != Some(level) {
+                self.set_block(place, self.world.block(place).switched(level > 0));
+            }
         }
         for (place, block, is_powered) in machines {
             // An earlier one may have moved it.
@@ -108,6 +147,74 @@ impl Game {
         }
     }
 
+    /// Observers that look at something that changed. Those that were still on
+    /// when it did, just released, don't see it.
+    fn observe(&mut self, changed: &HashSet<IVec3>, released: &[IVec3]) {
+        let is_observer = |block: Block| block.base() == Block::Observer;
+        for change in changed {
+            let block = self.world.block(*change);
+            if is_observer(block) && block.is_on() {
+                // Pushed by a piston: nothing would turn it off.
+                let left = self.circuits.pressed.entry(*change);
+                left.or_insert(SECONDS_SEEN);
+            }
+            for side in world::AROUND {
+                let place = change + side;
+                let block = self.world.block(place);
+                let is_busy = block.is_on() || released.contains(&place);
+                if is_observer(block) && block.facing() == -side && !is_busy {
+                    self.circuits.pressed.insert(place, SECONDS_SEEN);
+                    self.set_block(place, block.switched(true));
+                }
+            }
+        }
+    }
+
+    fn compare(&mut self, place: IVec3) -> u32 {
+        let held = self.held_behind(place);
+        world::compare(&self.world, place, held)
+    }
+
+    /// How full what a comparator looks at is, through a block too.
+    fn held_behind(&mut self, place: IVec3) -> Option<u32> {
+        let facing = self.world.block(place).facing();
+        let behind = place - facing;
+        let held = self.fullness(behind);
+        if held.is_none() && self.world.block(behind).is_opaque() {
+            return self.fullness(behind - facing);
+        }
+        held
+    }
+
+    /// From 0, when it is empty, to 15. None if nothing can be in it.
+    fn fullness(&mut self, place: IVec3) -> Option<u32> {
+        let block = self.world.block(place);
+        if block.base() == Block::Cake {
+            let slices = std::iter::successors(Some(block), |cake| {
+                cake.bitten().filter(|left| *left != Block::Air)
+            });
+            return Some(slices.count() as u32 * 2);
+        }
+        let part = |stack: &Stack| stack.count as f64 / stack.block.most_in_slot() as f64;
+        let mut parts: Vec<f64> = Vec::new();
+        if block.is_furnace() {
+            let furnace = self.furnaces.entry(place).or_default();
+            parts.extend(furnace.slots.iter().map(part));
+        } else if block == Block::BrewingStand {
+            let stand = self.stands.entry(place).or_default();
+            parts.extend(stand.slots.iter().map(part));
+        }
+        for (place, slots) in self.containers(place) {
+            parts.extend(self.chests[&place][..slots].iter().map(part));
+        }
+        let total: f64 = parts.iter().sum();
+        let full = total / parts.len() as f64 * (world::FULL_POWER - 1) as f64;
+        match parts.is_empty() {
+            true => None,
+            false => Some(if total > 0.0 { full as u32 + 1 } else { 0 }),
+        }
+    }
+
     fn press_plates(&mut self) {
         let feet = |body: &world::Body| body.position.floor().as_ivec3();
         let players = self.players.iter().map(|p| feet(&p.body));
@@ -127,7 +234,7 @@ impl Game {
         }
     }
 
-    fn release(&mut self, seconds: f64) {
+    fn release(&mut self, seconds: f64) -> Vec<IVec3> {
         let mut released = Vec::new();
         self.circuits.pressed.retain(|place, left| {
             *left -= seconds;
@@ -136,13 +243,17 @@ impl Game {
             }
             *left > 0.0
         });
-        for place in released {
+        for place in &released {
+            let place = *place;
             let block = self.world.block(place);
-            if matches!(block.base(), Block::StoneButton | Block::StonePressurePlate) {
+            if block.base() == Block::Observer {
+                self.set_block(place, block.switched(false));
+            } else if matches!(block.base(), Block::StoneButton | Block::StonePressurePlate) {
                 self.set_block(place, block.switched(false));
                 self.make_noise(Noise::Place {}, place.as_dvec3() + 0.5);
             }
         }
+        released
     }
 
     /// Opens when power comes, closes when it goes.
@@ -244,5 +355,97 @@ impl Game {
                 body.position += push;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::save::Save;
+    use std::sync::Arc;
+    use world::{Chunk, Column};
+
+    fn wait(game: &mut Game, steps: u32) {
+        for _ in 0..steps * 2 {
+            game.tick_circuits(0.05);
+        }
+    }
+
+    #[test]
+    fn comparators_read_chests_and_observers_see_changes() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_comparators_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column.clone());
+        let at = |x, z| IVec3::new(x, 32, z);
+
+        // A chest, a block, a comparator and a line of dust.
+        game.set_block(at(2, 5), Block::Chest);
+        game.fill_chest(at(2, 5));
+        game.set_block(at(3, 5), Block::Stone);
+        game.set_block(at(4, 5), Block::Comparator.facing_to(IVec3::X));
+        for x in 5..22 {
+            game.set_block(at(x, 5), Block::Redstone);
+        }
+        let lit = |game: &Game| {
+            let is_lit = |x: &i32| game.world.block(at(*x, 5)).is_on();
+            (5..22).filter(is_lit).count()
+        };
+        wait(&mut game, 3);
+        assert_eq!(lit(&game), 0);
+        let fill = |game: &mut Game, slots: usize| {
+            let chest = game.chests.get_mut(&at(2, 5)).unwrap();
+            chest[..slots].fill(Stack::new(Block::Stone, 64));
+        };
+        game.chests.get_mut(&at(2, 5)).unwrap()[8] = Stack::new(Block::Stone, 1);
+        wait(&mut game, 3);
+        assert_eq!(lit(&game), 1);
+        fill(&mut game, 14);
+        wait(&mut game, 3);
+        assert_eq!(lit(&game), 8);
+
+        // The same after the world was closed.
+        game.save();
+        drop(game);
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        game.save.apply(IVec2::ZERO, &mut column);
+        game.world.columns.insert(IVec2::ZERO, column);
+        game.wake_circuits(IVec2::ZERO);
+        assert_eq!(game.world.comparators[&at(4, 5)], 8);
+        wait(&mut game, 1);
+        assert_eq!(lit(&game), 8);
+        fill(&mut game, 27);
+        wait(&mut game, 3);
+        assert_eq!(lit(&game), 15);
+        game.set_block(at(3, 5), Block::Cake);
+        wait(&mut game, 3);
+        assert_eq!(lit(&game), 14);
+
+        // It sees a block come, and works for a moment.
+        let observer = Block::Observer.facing_to(IVec3::X);
+        game.set_block(at(10, 20), observer);
+        game.set_block(at(9, 20), Block::RedstoneLamp);
+        wait(&mut game, 4);
+        assert!(!game.world.block(at(9, 20)).is_on());
+        game.set_block(at(11, 20), Block::Stone);
+        wait(&mut game, 2);
+        assert!(game.world.block(at(9, 20)).is_on());
+        wait(&mut game, 4);
+        assert!(!game.world.block(at(9, 20)).is_on());
+        assert_eq!(game.world.block(at(10, 20)), observer);
+        // Two that look at each other never stop.
+        game.set_block(at(11, 20), observer.facing_to(IVec3::NEG_X));
+        game.set_block(at(11, 21), Block::Stone);
+        let mut changes = 0;
+        for _ in 0..20 {
+            let before = game.world.block(at(10, 20));
+            wait(&mut game, 1);
+            changes += (game.world.block(at(10, 20)) != before) as u32;
+        }
+        assert!(changes >= 6, "{changes}");
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

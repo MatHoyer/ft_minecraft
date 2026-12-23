@@ -510,6 +510,9 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if kind.base() == Block::Comparator {
+                    self.set_block(block, kind.other_mode());
+                    self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
                 } else if kind.is_sign() {
                     self.ask_sign(index, block);
                 } else if kind == Block::EnchantingTable {
@@ -1065,7 +1068,11 @@ impl Game {
                 (position, foot.facing_to(-side)),
                 (position - side, head.facing_to(-side)),
             ],
-            Block::RedstoneRepeater => vec![(position, block.facing_to(-side))],
+            Block::RedstoneRepeater | Block::Comparator => {
+                vec![(position, block.facing_to(-side))]
+            }
+            // It looks where the player does.
+            Block::Observer => vec![(position, block.facing_to(-player.closest_side()))],
             Block::Piston | Block::StickyPiston => {
                 vec![(position, block.facing_to(player.closest_side()))]
             }
@@ -1525,6 +1532,11 @@ impl Game {
             log::error!("cannot save a block: {error}");
         }
         self.circuits.changed.insert(position);
+        if block.base() == Block::Comparator {
+            self.world.comparators.entry(position).or_insert(0);
+        } else {
+            self.world.comparators.remove(&position);
+        }
         self.fires.changed(position, block);
         self.stirred.entry(position).or_insert(0.0);
         for side in [IVec3::X, IVec3::Y, IVec3::Z] {
@@ -3141,6 +3153,10 @@ impl Game {
         self.world
             .columns
             .retain(|position, _| centers.iter().any(|center| is_near(*position, *center)));
+        let columns = &self.world.columns;
+        self.world
+            .comparators
+            .retain(|place, _| columns.contains_key(&world::split(*place).0.xz()));
     }
 
     fn remove_gone_players(&mut self) {

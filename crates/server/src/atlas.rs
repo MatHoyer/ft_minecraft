@@ -271,6 +271,7 @@ fn color(block: Block) -> [u8; 3] {
         RedClay => [158, 84, 62],
         OrangeClay => [186, 118, 70],
         PaleClay => [204, 176, 152],
+        QuartzBlock => [236, 230, 222],
         Snow => [240, 244, 246],
         Cactus => [86, 126, 70],
         OakLog | JungleLog | SequoiaLog | AcaciaLog => [112, 86, 58],

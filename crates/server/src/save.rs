@@ -135,13 +135,10 @@ impl Save {
     }
 
     /// The buttons and plates that were pressed when this column was left.
-    pub fn pressed(&self, column: IVec2) -> Vec<IVec3> {
+    pub fn placed(&self, column: IVec2, is_wanted: fn(Block) -> bool) -> Vec<IVec3> {
         let edits = self.edits.get(&column).into_iter().flatten();
         edits
-            .filter(|(_, block)| {
-                block.is_on()
-                    && matches!(block.base(), Block::StoneButton | Block::StonePressurePlate)
-            })
+            .filter(|(_, block)| is_wanted(**block))
             .map(|(position, _)| *position)
             .collect()
     }

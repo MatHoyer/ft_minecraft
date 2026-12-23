@@ -492,13 +492,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => rough(DIRT, x, y, 0.35),
         }
     };
-    let ore = |color: Color| {
+    let in_spot = || {
         let spots = [(3, 3), (10, 2), (6, 8), (12, 9), (3, 12), (9, 13)];
-        let in_spot = spots.iter().any(|(sx, sy)| {
+        spots.iter().any(|(sx, sy)| {
             let distance = (x - sx).pow(2) + (y - sy).pow(2);
             distance < 3 || distance < 6 && random(x, y, 4) > 0.6
-        });
-        if in_spot {
+        })
+    };
+    let ore = |color: Color| {
+        if in_spot() {
             shade(color, 0.9 + 0.2 * random(x, y, 5))
         } else {
             rough(STONE, x, y, 0.25)
@@ -717,6 +719,24 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         DiamondOre => opaque(ore([126, 208, 208])),
         LapisOre => opaque(ore([58, 88, 190])),
         RedstoneOre => opaque(ore([196, 48, 44])),
+        NetherQuartzOre if in_spot() => opaque(shade([226, 214, 204], 0.9 + 0.2 * random(x, y, 5))),
+        NetherQuartzOre => paint_block(Netherrack, side, x, y),
+        QuartzBlock => {
+            let is_edge = x == 0 || y == 0 || x == 15 || y == 15;
+            let light = if is_edge { 0.93 } else { 1.0 };
+            opaque(rough(shade([236, 230, 222], light), x, y, 0.05))
+        }
+        // Two eyes over a mouth.
+        Observer => {
+            let is_eye = matches!(y, 4..=7) && matches!(x, 3..=5 | 10..=12);
+            let is_mouth = matches!(y, 10..=11) && (4..=11).contains(&x);
+            let is_edge = x == 0 || y == 0 || x == 15 || y == 15;
+            opaque(match () {
+                _ if is_eye || is_mouth => [52, 50, 54],
+                _ if is_edge => rough([98, 98, 100], x, y, 0.15),
+                _ => rough([134, 134, 136], x, y, 0.15),
+            })
+        }
         IronBlock | GoldBlock | DiamondBlock => {
             let color = match block {
                 IronBlock => [214, 212, 210],
@@ -782,6 +802,12 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             })
         }
         StoneButton | StonePressurePlate => [0; 4],
+        Comparator => match (x, y) {
+            (3 | 12, 5 | 6) | (7 | 8, 9) => [255, 92, 72, 255],
+            (3 | 12, 7..=9) => [150, 116, 76, 255],
+            (1..=14, 10..=12) => opaque(rough([158, 158, 158], x, y, 0.15)),
+            _ => [0; 4],
+        },
         RedstoneRepeater => match (x, y) {
             (4 | 11, 5 | 6) => [255, 92, 72, 255],
             (4 | 11, 7..=9) => [150, 116, 76, 255],
@@ -1430,6 +1456,7 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             return opaque(rough(shade([64, 200, 110], light), x, y, 0.12));
         }
         Block::Lapis => return lump([52, 84, 196], x, y),
+        Block::Quartz => return lump([230, 220, 212], x, y),
         Block::Paper => {
             let is_sheet = (3..13).contains(&x) && (2..14).contains(&y) && x + y > 6;
             let is_line = y % 3 == 1 && (5..11).contains(&x) && y > 4;

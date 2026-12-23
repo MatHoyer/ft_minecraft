@@ -71,6 +71,7 @@ pub fn fill(seed: u32, draft: &mut Draft) {
         }
     }
     decorate(seed, draft);
+    crate::features::add_quartz(seed, draft);
 }
 
 /// Glowstone hangs from the ceiling, and fires burn here and there. Everything

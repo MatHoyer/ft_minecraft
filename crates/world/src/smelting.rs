@@ -12,6 +12,7 @@ impl Block {
             GoldOre => Some(GoldIngot),
             CoalOre => Some(Coal),
             DiamondOre => Some(Diamond),
+            NetherQuartzOre => Some(Quartz),
             Sand | RedSand => Some(Glass),
             Cobblestone => Some(Stone),
             Netherrack => Some(NetherBrick),
