@@ -48,6 +48,7 @@ impl Block {
             CoalOre => Coal,
             DiamondOre => Diamond,
             LapisOre => Lapis,
+            RedstoneOre => Redstone,
             Bookshelf => Book,
             LitFurnace => Furnace,
             Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame
@@ -77,9 +78,8 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
-            | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | EnchantingTable => {
-                Some(Tool::Pickaxe)
-            }
+            | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
+            | StonePressurePlate | StoneButton | Piston | EnchantingTable => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
@@ -149,7 +149,7 @@ impl Block {
             }
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
             IronOre | LapisOre => Some(StonePickaxe),
-            GoldOre | DiamondOre => Some(IronPickaxe),
+            GoldOre | DiamondOre | RedstoneOre => Some(IronPickaxe),
             Obsidian => Some(DiamondPickaxe),
             _ => None,
         }

@@ -12,6 +12,7 @@ mod pool;
 mod portal;
 mod realm;
 mod recipes;
+mod redstone;
 mod smelting;
 mod turned;
 
@@ -33,6 +34,7 @@ pub use pool::{Pool, background_threads};
 pub use portal::{END_FRAMES, end_portal, is_portal_whole, open_portal, portal_blocks};
 pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
+pub use redstone::{dust_arms, is_extended, is_powered, near, pushed, react, settle_dust};
 pub use smelting::SECONDS_TO_SMELT;
 pub use turned::FACINGS;
 

@@ -120,7 +120,7 @@ struct Ore {
     highest: i32,
 }
 
-const ORES: [Ore; 6] = [
+const ORES: [Ore; 7] = [
     Ore {
         block: Block::CoalOre,
         clusters: 26,
@@ -156,6 +156,12 @@ const ORES: [Ore; 6] = [
         clusters: 5,
         size: (4, 9),
         highest: 34,
+    },
+    Ore {
+        block: Block::RedstoneOre,
+        clusters: 8,
+        size: (4, 9),
+        highest: 20,
     },
 ];
 

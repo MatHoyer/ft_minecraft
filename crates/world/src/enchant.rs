@@ -110,7 +110,10 @@ impl Block {
 
     /// With more of them, coal and gems fall more often.
     pub fn is_multiplied(self) -> bool {
-        matches!(self, Self::CoalOre | Self::DiamondOre | Self::LapisOre)
+        matches!(
+            self,
+            Self::CoalOre | Self::DiamondOre | Self::LapisOre | Self::RedstoneOre
+        )
     }
 
     /// Points for who breaks it.
@@ -119,6 +122,7 @@ impl Block {
             Self::CoalOre => luck % 3,
             Self::DiamondOre => 3 + luck % 5,
             Self::LapisOre => 2 + luck % 4,
+            Self::RedstoneOre => 1 + luck % 5,
             Self::Spawner => 20,
             _ => 0,
         }

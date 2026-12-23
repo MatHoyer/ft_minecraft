@@ -2,7 +2,7 @@
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{Armor, EntityKind, Species};
-use world::Block;
+use world::{Block, FACINGS, World};
 
 use crate::{
     creatures::Creature,
@@ -202,6 +202,106 @@ impl Boxes {
         }
     }
 
+    /// Redstone: what lies on the ground, and pistons.
+    pub fn circuit(
+        &mut self,
+        world: &World,
+        place: IVec3,
+        camera_chunk_corner: DVec3,
+        light: Light,
+    ) {
+        const PIXEL: f32 = 1.0 / 16.0;
+        const OFF: Tint = [70; 3];
+        let block = world.block(place);
+        let is_on = block.is_on();
+        let middle = place.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let ground = Mat4::from_translation((middle - camera_chunk_corner).as_vec3());
+        let turn =
+            |turn: usize| ground * Mat4::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_2);
+        let [stone, cobble, wood] = [Block::Stone, Block::Cobblestone, Block::Planks]
+            .map(|block| block_layer(block, IVec3::X));
+        let red = block_layer(Block::Redstone, IVec3::Y);
+        // Power shines a little.
+        let red_light = Light {
+            lamp: light.lamp.max(if is_on { 170 } else { 0 }),
+            ..light
+        };
+        let red_tint = if is_on { NO_TINT } else { OFF };
+        let mut part = |transform: Mat4, min: [f32; 3], max: [f32; 3], layer| {
+            let is_red = layer == red;
+            let look = Look {
+                front: layer,
+                rest: layer,
+                tint: if is_red { red_tint } else { NO_TINT },
+                light: if is_red { red_light } else { light },
+            };
+            let [min, max] = [min, max].map(|corner| Vec3::from(corner) * PIXEL);
+            self.part(transform, min, max, look);
+        };
+        match block.base() {
+            Block::Redstone => {
+                part(ground, [-2.0, 0.0, -2.0], [2.0, 0.4, 2.0], red);
+                let arms = world::dust_arms(world, place);
+                for (side, _) in arms.iter().enumerate().filter(|(_, goes)| **goes) {
+                    let to_side = turn(side);
+                    part(to_side, [-1.0, 0.0, 2.0], [1.0, 0.3, 8.0], red);
+                    let beside = place + FACINGS[side];
+                    let climbs = world.block(beside).is_opaque()
+                        && world.block(beside + IVec3::Y).base() == Block::Redstone
+                        && !world.block(place + IVec3::Y).is_opaque();
+                    if climbs {
+                        part(to_side, [-1.0, 0.0, 7.7], [1.0, 16.3, 8.0], red);
+                    }
+                }
+            }
+            Block::StonePressurePlate => {
+                let top = if is_on { 0.4 } else { 1.0 };
+                part(ground, [-7.0, 0.0, -7.0], [7.0, top, 7.0], stone);
+            }
+            Block::StoneButton => {
+                let top = if is_on { 1.0 } else { 2.0 };
+                part(ground, [-3.0, 0.0, -2.0], [3.0, top, 2.0], stone);
+            }
+            Block::Lever => {
+                part(ground, [-3.0, 0.0, -4.0], [3.0, 3.0, 4.0], cobble);
+                let angle = if is_on { 0.7 } else { -0.7 };
+                let stick = ground
+                    * Mat4::from_translation(Vec3::Y * 2.0 * PIXEL)
+                    * Mat4::from_rotation_x(angle);
+                part(stick, [-1.0, 0.0, -1.0], [1.0, 9.0, 1.0], wood);
+            }
+            Block::RedstoneRepeater => {
+                let to_front = turn(block.turn().unwrap_or(0));
+                part(to_front, [-8.0, 0.0, -8.0], [8.0, 2.0, 8.0], stone);
+                part(to_front, [-1.0, 2.0, -6.0], [1.0, 2.3, 6.0], red);
+                for z in [-1.0, 5.0] {
+                    part(to_front, [-1.0, 2.0, z - 1.0], [1.0, 5.0, z + 1.0], wood);
+                    part(to_front, [-1.1, 5.0, z - 1.1], [1.1, 7.2, z + 1.1], red);
+                }
+            }
+            _ => {
+                let front = match block.facing() {
+                    IVec3::Y => Mat4::from_rotation_x(-std::f32::consts::FRAC_PI_2),
+                    IVec3::NEG_Y => Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2),
+                    _ => Mat4::from_rotation_y(
+                        block.turn().unwrap_or(0) as f32 * std::f32::consts::FRAC_PI_2,
+                    ),
+                };
+                let center = ground * Mat4::from_translation(Vec3::Y * 0.5) * front;
+                let face = block_layer(Block::Piston, IVec3::Z);
+                if !block.is_piston_head() {
+                    part(center, [-8.0, -8.0, -8.0], [8.0, 8.0, 4.0], cobble);
+                    if world::is_extended(world, place) {
+                        return;
+                    }
+                } else {
+                    part(center, [-2.0, -2.0, -12.0], [2.0, 2.0, 4.0], wood);
+                }
+                part(center, [-8.0, -8.0, 4.0], [8.0, 8.0, 8.0], face);
+            }
+        }
+    }
+
     /// The light that goes from a crystal to the dragon.
     pub fn beam(&mut self, from: DVec3, to: DVec3, camera_chunk_corner: DVec3) {
         const HALF: f32 = 0.09;
@@ -281,7 +381,7 @@ impl Boxes {
         };
         let half = Vec3::splat(particle.size / 2.0);
         // Those of plants look better as thin cards.
-        let half = if particle.block.is_plant() {
+        let half = if particle.block.needs_floor() {
             half.with_z(0.01)
         } else {
             half

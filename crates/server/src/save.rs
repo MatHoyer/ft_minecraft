@@ -25,6 +25,8 @@ pub struct Save {
     folder: PathBuf,
     pub seed: u32,
     edits: HashMap<IVec2, HashMap<IVec3, Block>>,
+    /// Changes that are not in the log yet.
+    late: HashSet<IVec3>,
     /// Changes are added at the end, so a power cut only loses the last ones.
     log: BufWriter<File>,
 }
@@ -83,6 +85,7 @@ impl Save {
             folder: folder.to_owned(),
             seed,
             edits,
+            late: HashSet::new(),
             log,
         })
     }
@@ -94,6 +97,34 @@ impl Save {
         position.write(&mut bytes);
         block.write(&mut bytes);
         self.log.write_all(&bytes)
+    }
+
+    /// For what blinks: only its last state is written, by `write_late`.
+    pub fn record_late(&mut self, position: IVec3, block: Block) {
+        let column = self.edits.entry(split(position).0.xz()).or_default();
+        column.insert(position, block);
+        self.late.insert(position);
+    }
+
+    pub fn write_late(&mut self) -> io::Result<()> {
+        for position in std::mem::take(&mut self.late) {
+            let column = self.edits.get(&split(position).0.xz());
+            if let Some(block) = column.and_then(|edits| edits.get(&position)) {
+                self.record(position, *block)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The buttons and plates that were pressed when this column was left.
+    pub fn pressed(&self, column: IVec2) -> Vec<IVec3> {
+        let edits = self.edits.get(&column).into_iter().flatten();
+        edits
+            .filter(|(_, block)| {
+                matches!(block, Block::OnStoneButton | Block::OnStonePressurePlate)
+            })
+            .map(|(position, _)| *position)
+            .collect()
     }
 
     pub fn flush(&mut self) -> io::Result<()> {

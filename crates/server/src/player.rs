@@ -235,6 +235,15 @@ impl Player {
             .unwrap_or(IVec3::Z)
     }
 
+    /// The same, or up when looking down.
+    pub fn closest_side(&self) -> IVec3 {
+        match self.look().y {
+            ..-0.75 => IVec3::Y,
+            0.75.. => IVec3::NEG_Y,
+            _ => self.side(),
+        }
+    }
+
     pub fn tell(&mut self, text: &str) {
         self.send(ToClient::Message { text: text.into() });
     }
