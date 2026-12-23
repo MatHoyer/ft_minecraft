@@ -217,6 +217,10 @@ impl Game {
     /// From 0, when it is empty, to 15. None if nothing can be in it.
     fn fullness(&mut self, place: IVec3) -> Option<u32> {
         let block = self.world.block(place);
+        // The others don't see what is on them.
+        if block.is_rail() && block.base() != Block::DetectorRail {
+            return None;
+        }
         if block.base() == Block::Cake {
             let slices = std::iter::successors(Some(block), |cake| {
                 cake.bitten().filter(|left| *left != Block::Air)

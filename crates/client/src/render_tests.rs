@@ -1102,7 +1102,7 @@ fn minecarts_are_drawn() {
         entity(2, friend.clone(), ridden + protocol::seat(half, -0.2), 0.0),
         entity(
             3,
-            EntityKind::Minecart {},
+            EntityKind::ChestMinecart {},
             DVec3::new(0.5, 20.5625, -4.5),
             half / 2.0,
         ),
@@ -1117,6 +1117,7 @@ fn minecarts_are_drawn() {
         Block::PoweredRail,
         Block::DetectorRail,
         Block::Minecart,
+        Block::ChestMinecart,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
     render_with(

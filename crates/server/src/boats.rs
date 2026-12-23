@@ -1,6 +1,6 @@
 //! Boats: two people cross the water in them. And minecarts, for one.
 
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use protocol::{BACK_SEAT, Entity, EntityKind, FRONT_SEAT};
 use world::{Block, Body, World};
 
@@ -15,6 +15,8 @@ pub struct Boat {
     pub riders: Vec<u32>,
     /// A minecart: nobody rows it.
     pub is_cart: bool,
+    /// Nobody gets in it.
+    pub has_chest: bool,
     pub pitch: f32,
 }
 
@@ -27,19 +29,29 @@ impl Boat {
             yaw,
             riders: Vec::new(),
             is_cart,
+            has_chest: false,
             pitch: 0.0,
         }
     }
 
     pub fn seats(&self) -> usize {
-        if self.is_cart { 1 } else { 2 }
+        match (self.is_cart, self.has_chest) {
+            (_, true) => 0,
+            (true, _) => 1,
+            _ => 2,
+        }
+    }
+
+    /// Where what it holds is among the chests of the game: no block can be there.
+    pub fn trunk(&self) -> IVec3 {
+        IVec3::new(self.id as i32, i32::MIN, 0)
     }
 
     pub fn item(&self) -> Block {
-        if self.is_cart {
-            Block::Minecart
-        } else {
-            Block::Boat
+        match (self.is_cart, self.has_chest) {
+            (_, true) => Block::ChestMinecart,
+            (true, _) => Block::Minecart,
+            _ => Block::Boat,
         }
     }
 
@@ -73,10 +85,10 @@ impl Boat {
     }
 
     pub fn entity(&self) -> Entity {
-        let kind = if self.is_cart {
-            EntityKind::Minecart {}
-        } else {
-            EntityKind::Boat {}
+        let kind = match (self.is_cart, self.has_chest) {
+            (_, true) => EntityKind::ChestMinecart {},
+            (true, _) => EntityKind::Minecart {},
+            _ => EntityKind::Boat {},
         };
         let mut entity = still(self.id, kind, self.body.position);
         (entity.yaw, entity.pitch) = (self.yaw, self.pitch);

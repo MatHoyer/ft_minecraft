@@ -111,6 +111,7 @@ Part 6, a richer world:
 57. [x] Detector rails
 58. [x] Wither skeletons, and the wither
 59. [x] Beacons
+60. [x] Minecarts with a chest
 
 ## Rules
 

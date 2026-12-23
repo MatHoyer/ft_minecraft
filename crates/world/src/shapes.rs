@@ -160,13 +160,14 @@ impl Block {
             )
     }
 
-    /// Something can stand on it: its top is whole.
+    /// Something can stand on it: its top is whole. Rails go over hoppers too,
+    /// for these to empty minecarts.
     pub fn is_ground(self) -> bool {
         let is_top = matches!(
             self.shape(),
             Some(Shape::Slab { is_top: true } | Shape::Stairs { is_top: true })
         );
-        self.is_opaque() || is_top
+        self.is_opaque() || is_top || self.base() == Self::Hopper
     }
 
     /// At the top of its place rather than at the bottom, for slabs and stairs.

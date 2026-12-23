@@ -277,6 +277,7 @@ wire! {
         Wither { growing: bool },
         /// Of a wither: explodes.
         Skull { },
+        ChestMinecart { },
     }
 }
 

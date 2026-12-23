@@ -4,8 +4,8 @@ use glam::{DVec3, IVec3};
 use protocol::{NO_TARGET, Noise, REACH, ToClient};
 use world::columns_around;
 
-use super::Game;
-use crate::boats::Boat;
+use super::{Game, Item};
+use crate::{boats::Boat, pockets::Window};
 
 /// Someone further than this from their boat was moved out of it.
 const FURTHEST_RIDER: f64 = 2.0;
@@ -37,7 +37,11 @@ impl Game {
         };
         let player = &mut self.players[index];
         let is_close = player.eyes().distance(boat.body.position) < REACH + 1.5;
-        if is_close && player.seat.is_none() && boat.riders.len() < boat.seats() {
+        if is_close && boat.has_chest {
+            let trunk = boat.trunk();
+            player.pockets.window = Window::Chest(trunk, None);
+            self.show_chest(trunk);
+        } else if is_close && player.seat.is_none() && boat.riders.len() < boat.seats() {
             boat.riders.push(player.id);
             player.body.position = boat.body.position;
             player.gliding = false;
@@ -147,6 +151,15 @@ impl Game {
             }
         }
         let boat = self.boats.remove(place);
+        // Whoever looks into it stops.
+        self.empty(boat.trunk(), Vec::new());
+        let place = boat.body.position.floor().as_ivec3();
+        for stack in self.chests.remove(&boat.trunk()).unwrap_or_default() {
+            if stack.count > 0 {
+                let id = self.new_id();
+                self.items.push(Item::new(id, stack, place));
+            }
+        }
         self.drop(boat.item(), 1, boat.body.position);
         self.make_noise(Noise::Break {}, boat.body.position);
         true
@@ -179,7 +192,14 @@ impl Game {
                 boat.body.float(&self.world, DVec3::ZERO, seconds);
             }
         }
-        self.boats.retain(|boat| boat.body.position.y > -20.0);
+        let chests = &mut self.chests;
+        self.boats.retain(|boat| {
+            let is_there = boat.body.position.y > -20.0;
+            if !is_there {
+                chests.remove(&boat.trunk());
+            }
+            is_there
+        });
     }
 }
 

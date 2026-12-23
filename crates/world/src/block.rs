@@ -722,11 +722,12 @@ pub enum Block {
     PlacedSkullNorth,
     PlacedSkullWest,
     Beacon,
+    ChestMinecart,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 718] = {
+    pub const ALL: [Self; 719] = {
         use Block::*;
         [
             Air,
@@ -1447,6 +1448,7 @@ impl Block {
             PlacedSkullNorth,
             PlacedSkullWest,
             Beacon,
+            ChestMinecart,
         ]
     };
 
@@ -1616,7 +1618,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Beacon), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::ChestMinecart),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

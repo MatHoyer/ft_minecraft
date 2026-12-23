@@ -1396,7 +1396,19 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = dye.dyes().map_or([0; 3], |color| COLORS[color].light);
             return heap(color, x, y);
         }
-        Block::Minecart => {
+        Block::ChestMinecart if (2..6).contains(&y) && (3..13).contains(&x) => {
+            let is_lock = (7..9).contains(&x) && y > 3;
+            let light = if x == 3 || x == 12 || y == 2 {
+                0.75
+            } else {
+                1.0
+            };
+            return opaque(match is_lock {
+                true => [196, 196, 200],
+                false => rough(shade([170, 122, 62], light), x, y, 0.12),
+            });
+        }
+        Block::Minecart | Block::ChestMinecart => {
             let away = (x * 2 - 15).abs();
             let is_body = (5..12).contains(&y) && away <= 14 - (y - 5) / 2;
             let is_wheel = (12..14).contains(&y) && (5..10).contains(&away);

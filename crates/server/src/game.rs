@@ -263,6 +263,7 @@ impl Game {
             save,
         };
         game.load_withers();
+        game.load_chest_carts();
         game
     }
 
@@ -894,8 +895,8 @@ impl Game {
                 return;
             }
             self.players[index].take_from_hand();
-        } else if held == Block::Minecart {
-            if !self.put_cart(index, position) {
+        } else if matches!(held, Block::Minecart | Block::ChestMinecart) {
+            if !self.put_cart(index, position, held == Block::ChestMinecart) {
                 return;
             }
             self.players[index].take_from_hand();
@@ -3283,6 +3284,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_signs(&self.signs) {
             log::error!("cannot save the signs: {error}");
+        }
+        if let Err(error) = self.save.save_chest_carts(&self.boats, &self.chests) {
+            log::error!("cannot save what is in the minecarts: {error}");
         }
         if let Err(error) = self.save.save_boats(&self.boats) {
             log::error!("cannot save the boats: {error}");
