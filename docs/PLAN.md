@@ -42,7 +42,7 @@ Part 2, the game:
 
 5. [x] Physics, walking, swimming, breaking and placing blocks, saving
 6. [x] Server and multiplayer (4+ players)
-7. [ ] Biomes, rivers, trees, plants, ore clusters
+7. [x] Biomes, rivers, trees, plants, ore clusters
 8. [ ] Directional light, shadows, SSAO, water, fog, clouds
 9. [ ] Monsters, animations, sound and biome music
 

@@ -206,7 +206,7 @@ fn the_world_is_drawn_from_everywhere() {
     let cave = (0..200_000)
         .map(|i| IVec3::new(i % 100, 20 + i / 10_000, i / 100 % 100))
         .find(|p| {
-            let ground = generator.ground(p.x, p.z);
+            let ground = generator.surface(p.x, p.z).ground;
             (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z, ground))
         })
         .unwrap();
@@ -229,6 +229,54 @@ fn the_world_is_drawn_from_everywhere() {
         let boxes = Boxes::default();
         render(&device, &queue, &mut renderer, &camera, &boxes, name);
         assert!(renderer.chunks.stats().triangles > 1000, "nothing drawn");
+        eprintln!("{name}: {:?}", renderer.chunks.stats());
+    }
+}
+
+/// One image for each biome, from above its trees.
+#[test]
+#[ignore = "needs a graphics card"]
+fn every_biome_is_drawn() {
+    use worldgen::Biome::*;
+    let (device, queue) = open_gpu();
+    let generator = Generator::new(42);
+    let mut renderer = new_renderer(&device, &queue);
+    for biome in [
+        Islands,
+        Plains,
+        Desert,
+        Canyon,
+        Savanna,
+        Jungle,
+        Swamp,
+        SequoiaForest,
+        Mountains,
+    ] {
+        // A place with the same biome all around.
+        let (x, z) = (0..250_000)
+            .map(|i| (i % 500 * 32 - 8000, i / 500 * 32 - 8000))
+            .find(|(x, z)| {
+                [(0, 0), (90, 0), (-90, 0), (0, 90), (0, -90), (0, -180)]
+                    .iter()
+                    .all(|(dx, dz)| generator.surface(x + dx, z + dz).biome == biome)
+            })
+            .unwrap();
+        let ground = generator.surface(x, z).ground.max(world::SEA_LEVEL);
+        let position = IVec3::new(x, ground + 22, z).as_dvec3();
+        let mut camera = Camera::new(position);
+        camera.turn(0.0, -0.25);
+        let mut terrain = Terrain::new();
+        load(&mut terrain, generator, position);
+        build(&mut terrain, &device, &mut renderer, position);
+        let name = format!("biome_{biome:?}");
+        render(
+            &device,
+            &queue,
+            &mut renderer,
+            &camera,
+            &Boxes::default(),
+            &name,
+        );
         eprintln!("{name}: {:?}", renderer.chunks.stats());
     }
 }

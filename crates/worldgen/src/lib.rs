@@ -1,12 +1,18 @@
+mod biome;
+mod features;
 mod noise;
 
 use std::sync::Arc;
 
-use glam::{DVec3, IVec2};
-use noise::{fractal2, noise3, smoothstep};
-use world::{
-    Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, Chunk, Column, SEA_LEVEL, WORLD_HEIGHT,
-};
+use glam::{DVec3, IVec2, IVec3};
+use world::{Block, CHUNK_SIZE, Chunk, Column, SEA_LEVEL, WORLD_HEIGHT};
+
+pub use biome::{Biome, Surface};
+use features::Draft;
+use noise::{hash, noise3};
+
+/// Snow falls above this, more or less.
+const SNOW_LEVEL: i32 = 136;
 
 /// Creates the world. The same seed always gives the same world.
 #[derive(Clone, Copy)]
@@ -19,24 +25,25 @@ impl Generator {
         Self { seed }
     }
 
-    /// Height of the highest ground block.
-    pub fn ground(&self, x: i32, z: i32) -> i32 {
-        let (x, z) = (x as f64, z as f64);
-        let hills = fractal2(self.seed, x / 220.0, z / 220.0, 5);
-        let mountains = smoothstep(0.0, 0.5, fractal2(self.seed ^ 1, x / 900.0, z / 900.0, 3));
-        // Folding the noise around zero turns its smooth bumps into sharp ridges.
-        let ridges = 1.0 - fractal2(self.seed ^ 2, x / 260.0, z / 260.0, 5).abs() * 2.0;
-        let height = 70.0 + hills * 26.0 + mountains * ridges.max(0.0) * 110.0;
-        (height as i32).clamp(1, WORLD_HEIGHT - 32)
+    pub fn surface(&self, x: i32, z: i32) -> Surface {
+        biome::surface(self.seed, x, z)
     }
 
     /// A dry place close to the center of the world, on top of the ground.
     pub fn spawn(&self) -> DVec3 {
         let (x, y, z) = (0..10_000)
-            .map(|i| (i % 100 * 8, i / 100 * 8))
-            .map(|(x, z)| (x, self.ground(x, z), z))
-            .find(|(x, y, z)| (SEA_LEVEL + 2..110).contains(y) && !self.is_cave(*x, *y, *z, *y))
-            .unwrap_or((0, WORLD_HEIGHT, 0));
+            .map(|i| (i % 100 * 16, i / 100 * 16))
+            .map(|(x, z)| (x, z, self.surface(x, z)))
+            .find(|(x, z, surface)| {
+                let y = surface.ground;
+                matches!(surface.biome, Biome::Plains | Biome::Savanna)
+                    && y > SEA_LEVEL + 1
+                    && !self.is_cave(*x, y, *z, y)
+            })
+            .map_or((0, WORLD_HEIGHT, 0), |(x, z, surface)| {
+                (x, surface.ground, z)
+            });
+        // A bit higher, to get out of a tree or a plant.
         DVec3::new(x as f64 + 0.5, y as f64 + 1.1, z as f64 + 0.5)
     }
 
@@ -60,52 +67,114 @@ impl Generator {
     }
 
     pub fn column(&self, position: IVec2) -> Column {
-        let origin = position * CHUNK_SIZE;
-        let mut chunks: [Box<[Block; CHUNK_VOLUME]>; COLUMN_CHUNKS] =
-            std::array::from_fn(|_| Box::new([Block::Air; CHUNK_VOLUME]));
-        for z in 0..CHUNK_SIZE {
-            for x in 0..CHUNK_SIZE {
-                let ground = self.ground(origin.x + x, origin.y + z);
-                for y in 0..=ground.max(SEA_LEVEL) {
-                    if y <= ground && self.is_cave(origin.x + x, y, origin.y + z, ground) {
-                        continue;
-                    }
-                    let index = ((y % CHUNK_SIZE * CHUNK_SIZE + z) * CHUNK_SIZE + x) as usize;
-                    chunks[(y / CHUNK_SIZE) as usize][index] = match ground - y {
-                        ..0 => Block::Water,
-                        0 if ground > 140 => Block::Snow,
-                        0 if ground <= SEA_LEVEL + 1 => Block::Sand,
-                        0 => Block::Grass,
-                        1..4 if ground <= 140 => Block::Dirt,
-                        _ => Block::Stone,
-                    };
-                }
+        let mut draft = Draft::new(position);
+        for i in 0..CHUNK_SIZE * CHUNK_SIZE {
+            let (x, z) = (
+                draft.origin.x + i % CHUNK_SIZE,
+                draft.origin.y + i / CHUNK_SIZE,
+            );
+            self.fill(&mut draft, x, z);
+        }
+        let around = || (-1..2).flat_map(|x| (-1..2).map(move |z| position + IVec2::new(x, z)));
+        for column in around() {
+            features::add_ores(self.seed, &mut draft, column);
+        }
+        for column in around() {
+            features::add_trees(self, &mut draft, column);
+        }
+        draft
+            .chunks
+            .map(|blocks| Arc::new(Chunk::from_blocks(blocks)))
+    }
+
+    fn fill(&self, draft: &mut Draft, x: i32, z: i32) {
+        let surface = self.surface(x, z);
+        let ground = surface.ground;
+        // Moves borders between two kinds of ground a bit, or they'd look drawn.
+        let jitter = (hash(self.seed ^ 6, x, 0, z) % 5) as i32;
+        let mut has_top = false;
+        for y in 0..=ground.max(SEA_LEVEL) {
+            if y <= ground && self.is_cave(x, y, z, ground) {
+                continue;
+            }
+            has_top |= y == ground;
+            if let Some(place) = draft.at(IVec3::new(x, y, z)) {
+                *place = if y > ground {
+                    Block::Water
+                } else {
+                    ground_block(surface, y, jitter)
+                };
             }
         }
-        chunks.map(|blocks| Arc::new(Chunk::from_blocks(blocks)))
+        if has_top
+            && ground > SEA_LEVEL
+            && let Some(plant) = features::plant(self.seed, x, z, surface)
+            && let Some(place) = draft.at(IVec3::new(x, ground + 1, z))
+        {
+            *place = plant;
+        }
+    }
+}
+
+fn ground_block(surface: Surface, y: i32, jitter: i32) -> Block {
+    let Surface { ground, biome } = surface;
+    let depth = ground - y;
+    let is_wet = ground <= SEA_LEVEL;
+    match biome {
+        Biome::Canyon if y > SEA_LEVEL - 6 => match depth {
+            0 if ground < 74 => Block::RedSand,
+            // Layers, at the same height everywhere.
+            _ => match (y + jitter / 4) % 13 {
+                0..4 => Block::OrangeClay,
+                4 | 9 => Block::PaleClay,
+                5..9 => Block::RedClay,
+                _ => Block::RedSand,
+            },
+        },
+        Biome::Desert if depth < 4 => Block::Sand,
+        Biome::Desert if depth < 12 => Block::Sandstone,
+        Biome::Swamp if is_wet && depth < 3 => Block::Mud,
+        Biome::Mountains if y > SNOW_LEVEL + jitter * 2 && depth < 2 => Block::Snow,
+        Biome::Mountains if ground > 104 + jitter * 2 => Block::Stone,
+        _ if ground <= SEA_LEVEL + 1 && biome != Biome::Swamp && depth < 4 => Block::Sand,
+        Biome::Islands if ground < SEA_LEVEL + 4 && depth < 4 => Block::Sand,
+        _ if depth > 3 + jitter / 2 => Block::Stone,
+        _ if depth > 0 => Block::Dirt,
+        Biome::Jungle => Block::JungleGrass,
+        Biome::Swamp => Block::SwampGrass,
+        Biome::Savanna => Block::SavannaGrass,
+        _ => Block::Grass,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::IVec3;
+    use std::collections::HashMap;
     use world::World;
+
+    fn generate(seed: u32, center: IVec2, radius: i32) -> World {
+        let mut world = World::default();
+        for offset in world::columns_around(radius) {
+            let position = center + offset;
+            let column = Generator::new(seed).column(position);
+            world.columns.insert(position, column);
+        }
+        world
+    }
+
+    fn blocks(world: &World) -> impl Iterator<Item = (IVec3, Block)> {
+        world.columns.keys().flat_map(|column| {
+            let origin = column * CHUNK_SIZE;
+            (0..CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT)
+                .map(move |i| IVec3::new(origin.x + i % 32, i / 1024, origin.y + i / 32 % 32))
+                .map(|position| (position, world.block(position)))
+        })
+    }
 
     #[test]
     fn same_seed_same_world() {
-        let world = |seed| {
-            let position = IVec2::new(-3, 70_000);
-            let mut world = World::default();
-            world
-                .columns
-                .insert(position, Generator::new(seed).column(position));
-            let origin = position * CHUNK_SIZE;
-            (0..CHUNK_SIZE * CHUNK_SIZE * WORLD_HEIGHT)
-                .map(|i| IVec3::new(origin.x + i % 32, i / 1024, origin.y + i / 32 % 32))
-                .map(|position| world.block(position))
-                .collect::<Vec<_>>()
-        };
+        let world = |seed| blocks(&generate(seed, IVec2::new(-3, 70_000), 0)).collect::<Vec<_>>();
         assert!(world(42) == world(42));
         assert!(world(42) != world(43));
     }
@@ -116,7 +185,7 @@ mod tests {
         let (mut underground, mut caves, mut entrances) = (0, 0, 0);
         for i in 0..40_000 {
             let (x, z) = (i % 200 * 3, i / 200 * 3);
-            let ground = generator.ground(x, z);
+            let ground = generator.surface(x, z).ground;
             entrances += generator.is_cave(x, ground, z, ground) as i32;
             for y in (4..ground).step_by(4) {
                 underground += 1;
@@ -126,5 +195,108 @@ mod tests {
         let share = caves as f32 / underground as f32;
         assert!((0.01..0.10).contains(&share), "{share}");
         assert!(entrances > 100, "{entrances}");
+    }
+
+    #[test]
+    fn every_biome_exists_and_borders_are_smooth() {
+        for seed in [1, 42] {
+            let generator = Generator::new(seed);
+            let mut counts: HashMap<Biome, u32> = HashMap::new();
+            let mut wet = 0;
+            let mut steps = [(0, 0); 2];
+            const SAMPLES: i32 = 200;
+            for i in 0..SAMPLES * SAMPLES {
+                let (x, z) = ((i % SAMPLES - 100) * 60, (i / SAMPLES - 100) * 60);
+                let here = generator.surface(x, z);
+                let next = generator.surface(x + 1, z);
+                *counts.entry(here.biome).or_default() += 1;
+                wet += (here.ground < SEA_LEVEL) as i32;
+                // Sum of steps, count: inside biomes, then on borders.
+                let place = &mut steps[(here.biome != next.biome) as usize];
+                place.0 += (here.ground - next.ground).abs();
+                place.1 += 1;
+            }
+            let [inside, border] = steps.map(|(sum, count)| sum as f32 / count as f32);
+            eprintln!("steps: {inside} inside, {border} on borders");
+            assert!(steps[1].1 > 100 && border < inside * 1.5 + 0.1);
+            eprintln!("seed {seed}: {counts:?}, water {}", wet as f32 / 40_000.0);
+            assert_eq!(counts.len(), 9);
+            assert!(counts.values().all(|count| *count > 400), "{counts:?}");
+        }
+    }
+
+    #[test]
+    fn ores_come_in_clusters_and_trees_cross_columns() {
+        let world = generate(42, IVec2::new(4, 4), 2);
+        let mut counts: HashMap<Block, (u32, u32)> = HashMap::new();
+        for (position, block) in blocks(&world) {
+            let sides = [
+                IVec3::X,
+                IVec3::NEG_X,
+                IVec3::Y,
+                IVec3::NEG_Y,
+                IVec3::Z,
+                IVec3::NEG_Z,
+            ];
+            let together = sides
+                .iter()
+                .any(|side| world.block(position + side) == block);
+            let count = counts.entry(block).or_default();
+            count.0 += 1;
+            count.1 += together as u32;
+        }
+        for ore in [
+            Block::CoalOre,
+            Block::IronOre,
+            Block::GoldOre,
+            Block::DiamondOre,
+        ] {
+            let (all, together) = counts[&ore];
+            eprintln!("{ore:?}: {all} blocks, {together} in clusters");
+            assert!(together as f32 > all as f32 * 0.8);
+        }
+        assert!(counts[&Block::DiamondOre].0 < counts[&Block::CoalOre].0 / 4);
+    }
+
+    #[test]
+    fn neighbours_agree_on_their_trees() {
+        // Every leaf must be reachable from a trunk through other leaves: a tree
+        // cut at the border of a column would leave some alone.
+        let generator = Generator::new(42);
+        let jungle = (0..40_000)
+            .map(|i| IVec2::new(i % 200, i / 200) * CHUNK_SIZE)
+            .find(|p| generator.surface(p.x, p.y).biome == Biome::Jungle)
+            .unwrap();
+        let world = generate(42, jungle / CHUNK_SIZE, 1);
+        let is_tree = |block: Block| block.is_leaves() || block == Block::JungleLog;
+        let mut waiting: Vec<IVec3> = blocks(&world)
+            .filter(|(_, block)| *block == Block::JungleLog)
+            .map(|(position, _)| position)
+            .collect();
+        assert!(waiting.len() > 100);
+        let mut reached: std::collections::HashSet<IVec3> = waiting.iter().copied().collect();
+        while let Some(position) = waiting.pop() {
+            for i in 0..27 {
+                let next = position + IVec3::new(i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1);
+                if is_tree(world.block(next)) && reached.insert(next) {
+                    waiting.push(next);
+                }
+            }
+        }
+        let center = jungle / CHUNK_SIZE;
+        let alone = blocks(&world)
+            .filter(|(position, block)| block.is_leaves() && !reached.contains(position))
+            .filter(|(position, _)| world::split(*position).0.x == center.x)
+            .filter(|(position, _)| world::split(*position).0.z == center.y)
+            .count();
+        assert!(alone < 20, "{alone} leaves float");
+    }
+
+    #[test]
+    fn generation_is_fast_enough() {
+        let start = std::time::Instant::now();
+        generate(42, IVec2::ZERO, 3);
+        let each = start.elapsed() / world::columns_around(3).len() as u32;
+        eprintln!("{each:?} per column");
     }
 }

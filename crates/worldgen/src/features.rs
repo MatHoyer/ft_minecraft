@@ -1,0 +1,391 @@
+//! What is added to the ground: ores, trees, plants. A tree can cross the border
+//! of a column, so each column also draws the trees of its neighbours, and only
+//! keeps its own blocks.
+
+use glam::{IVec2, IVec3};
+use world::{Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, SEA_LEVEL, WORLD_HEIGHT};
+
+use crate::{
+    Generator,
+    biome::{Biome, Surface},
+    noise::hash,
+};
+
+/// A column being made.
+pub struct Draft {
+    pub origin: IVec2,
+    pub chunks: [Box<[Block; CHUNK_VOLUME]>; COLUMN_CHUNKS],
+}
+
+impl Draft {
+    pub fn new(position: IVec2) -> Self {
+        Self {
+            origin: position * CHUNK_SIZE,
+            chunks: std::array::from_fn(|_| Box::new([Block::Air; CHUNK_VOLUME])),
+        }
+    }
+
+    /// None if it is in another column.
+    pub fn at(&mut self, position: IVec3) -> Option<&mut Block> {
+        let (x, z) = (position.x - self.origin.x, position.z - self.origin.y);
+        let inside = 0..CHUNK_SIZE;
+        if !inside.contains(&x) || !inside.contains(&z) || !(0..WORLD_HEIGHT).contains(&position.y)
+        {
+            return None;
+        }
+        let index = (position.y % CHUNK_SIZE * CHUNK_SIZE + z) * CHUNK_SIZE + x;
+        Some(&mut self.chunks[(position.y / CHUNK_SIZE) as usize][index as usize])
+    }
+
+    fn put_in_air(&mut self, position: IVec3, block: Block) {
+        if let Some(place) = self.at(position)
+            && (*place == Block::Air || place.is_plant())
+        {
+            *place = block;
+        }
+    }
+
+    fn put_trunk(&mut self, position: IVec3, block: Block) {
+        if let Some(place) = self.at(position)
+            && !place.is_opaque()
+        {
+            *place = block;
+        }
+    }
+}
+
+/// Endless random numbers, always the same for a given start.
+struct Random(u32);
+
+impl Random {
+    fn new(seed: u32, x: i32, y: i32, z: i32) -> Self {
+        Self(hash(seed, x, y, z))
+    }
+
+    fn next(&mut self) -> u32 {
+        self.0 = hash(self.0, 1, 2, 3);
+        self.0
+    }
+
+    /// From `low` to `high`, included.
+    fn range(&mut self, low: i32, high: i32) -> i32 {
+        low + (self.next() % (high - low + 1) as u32) as i32
+    }
+
+    /// From 0 to 1.
+    fn part(&mut self) -> f32 {
+        self.next() as f32 / u32::MAX as f32
+    }
+}
+
+struct Ore {
+    block: Block,
+    /// Clusters per column.
+    clusters: i32,
+    size: (i32, i32),
+    highest: i32,
+}
+
+const ORES: [Ore; 4] = [
+    Ore {
+        block: Block::CoalOre,
+        clusters: 26,
+        size: (8, 20),
+        highest: 130,
+    },
+    Ore {
+        block: Block::IronOre,
+        clusters: 18,
+        size: (5, 12),
+        highest: 80,
+    },
+    Ore {
+        block: Block::GoldOre,
+        clusters: 6,
+        size: (4, 9),
+        highest: 40,
+    },
+    Ore {
+        block: Block::DiamondOre,
+        clusters: 4,
+        size: (3, 8),
+        highest: 22,
+    },
+];
+
+/// Each cluster is a little walk through the stone, one block at a time.
+pub fn add_ores(seed: u32, draft: &mut Draft, column: IVec2) {
+    let mut random = Random::new(seed ^ 0x0e, column.x, 0, column.y);
+    let origin = column * CHUNK_SIZE;
+    for ore in &ORES {
+        for _ in 0..ore.clusters {
+            let mut position = IVec3::new(
+                origin.x + random.range(0, CHUNK_SIZE - 1),
+                random.range(3, ore.highest),
+                origin.y + random.range(0, CHUNK_SIZE - 1),
+            );
+            for _ in 0..random.range(ore.size.0, ore.size.1) {
+                if let Some(place) = draft.at(position)
+                    && *place == Block::Stone
+                {
+                    *place = ore.block;
+                }
+                let step = if random.range(0, 1) == 0 { 1 } else { -1 };
+                position[random.range(0, 2) as usize] += step;
+            }
+        }
+    }
+}
+
+/// Small plants, one block each, so no neighbour is needed.
+pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
+    use Block::*;
+    let mut random = Random::new(seed ^ 0xf1, x, 0, z);
+    // Flowers and mushrooms grow in groups.
+    let group = crate::noise::noise2(seed ^ 0xf2, x as f64 / 14.0, z as f64 / 14.0);
+    let (density, common, rare): (f32, &[Block], &[Block]) = match surface.biome {
+        Biome::Islands => (0.12, &[TallGrass], &[RedFlower]),
+        Biome::Plains => (0.22, &[TallGrass], &[RedFlower, YellowFlower, BlueFlower]),
+        Biome::Desert => (0.008, &[DeadBush], &[DeadBush]),
+        Biome::Canyon => (0.006, &[DeadBush], &[DeadBush]),
+        Biome::Savanna => (0.35, &[DryGrass], &[YellowFlower]),
+        Biome::Jungle => (0.4, &[TallGrass, Fern, Fern], &[RedFlower, RedMushroom]),
+        Biome::Swamp => (0.2, &[TallGrass, Fern], &[BrownMushroom, BlueFlower]),
+        Biome::SequoiaForest => (0.25, &[Fern], &[BrownMushroom, RedMushroom]),
+        Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
+    };
+    if random.part() > density {
+        return None;
+    }
+    let choices = if group > 0.35 && random.part() < 0.5 {
+        rare
+    } else {
+        common
+    };
+    Some(choices[random.next() as usize % choices.len()])
+}
+
+/// Draws all trees that start in a column.
+pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
+    const MAX_TREES: i32 = 14;
+    let mut random = Random::new(generator.seed ^ 0x7e, column.x, 0, column.y);
+    let origin = column * CHUNK_SIZE;
+    let mut roots: Vec<IVec2> = Vec::new();
+    for _ in 0..MAX_TREES {
+        let root = origin
+            + IVec2::new(
+                random.range(0, CHUNK_SIZE - 1),
+                random.range(0, CHUNK_SIZE - 1),
+            );
+        let (chance, tree_seed) = (random.part(), random.next());
+        if roots
+            .iter()
+            .any(|other| (other - root).length_squared() < 16)
+        {
+            continue;
+        }
+        let surface = generator.surface(root.x, root.y);
+        let (share, tree): (f32, fn(&mut Draft, IVec3, &mut Random)) = match surface.biome {
+            Biome::Islands => (0.3, palm),
+            Biome::Plains => (0.12, oak),
+            Biome::Desert => (0.35, cactus),
+            Biome::Canyon => (0.05, cactus),
+            Biome::Savanna => (0.15, acacia),
+            Biome::Jungle => (0.95, jungle_tree),
+            Biome::Swamp => (0.35, swamp_oak),
+            Biome::SequoiaForest => (0.7, sequoia),
+            Biome::Mountains if surface.ground < 115 => (0.25, sequoia),
+            Biome::Mountains => continue,
+        };
+        let is_wet = surface.ground <= SEA_LEVEL;
+        if chance > share
+            || is_wet
+            || generator.is_cave(root.x, surface.ground, root.y, surface.ground)
+        {
+            continue;
+        }
+        roots.push(root);
+        let base = IVec3::new(root.x, surface.ground + 1, root.y);
+        tree(draft, base, &mut Random(tree_seed));
+    }
+}
+
+/// A ball of leaves, more or less flat, with holes near its surface.
+fn leaves(draft: &mut Draft, center: IVec3, radius: IVec3, block: Block, density: f32, salt: u32) {
+    for y in -radius.y..=radius.y {
+        for z in -radius.z..=radius.z {
+            for x in -radius.x..=radius.x {
+                let offset = IVec3::new(x, y, z);
+                let distance = (offset.as_vec3() / (radius.as_vec3() + 0.4)).length();
+                let position = center + offset;
+                let luck = hash(salt, position.x, position.y, position.z) as f32 / u32::MAX as f32;
+                if distance < 0.6 || distance <= 1.0 && luck < density {
+                    draft.put_in_air(position, block);
+                }
+            }
+        }
+    }
+}
+
+fn oak(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(4, 8);
+    let wide = random.range(2, 3);
+    let radius = IVec3::new(wide, random.range(2, 3), wide);
+    let density = 0.55 + random.part() * 0.45;
+    let top = base + IVec3::Y * height;
+    leaves(draft, top, radius, Block::OakLeaves, density, random.next());
+    for y in 0..height {
+        draft.put_trunk(base + IVec3::Y * y, Block::OakLog);
+    }
+}
+
+fn swamp_oak(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(4, 6);
+    let wide = random.range(3, 5);
+    let top = base + IVec3::Y * height;
+    let salt = random.next();
+    leaves(
+        draft,
+        top,
+        IVec3::new(wide, 1, wide),
+        Block::OakLeaves,
+        0.75,
+        salt,
+    );
+    // Vines hang from the edge.
+    for _ in 0..random.range(6, 14) {
+        let (x, z) = (random.range(-wide, wide), random.range(-wide, wide));
+        if x * x + z * z <= wide * wide && x * x + z * z > 3 {
+            for y in 1..=random.range(1, 3) {
+                draft.put_in_air(top + IVec3::new(x, -y, z), Block::OakLeaves);
+            }
+        }
+    }
+    for y in 0..height {
+        draft.put_trunk(base + IVec3::Y * y, Block::OakLog);
+    }
+}
+
+fn jungle_tree(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(7, 24);
+    let wide = 2 + height / 7 + random.range(0, 1);
+    let density = 0.6 + random.part() * 0.4;
+    let salt = random.next();
+    let mut crown = |center, wide| {
+        let radius = IVec3::new(wide, 2, wide);
+        leaves(draft, center, radius, Block::JungleLeaves, density, salt);
+    };
+    crown(base + IVec3::Y * height, wide);
+    // Tall ones have branches on the way up.
+    let mut branches = Vec::new();
+    for y in (height / 2..height - 3).step_by(4) {
+        let side = IVec3::new(random.range(-3, 3), 0, random.range(-3, 3));
+        crown(base + IVec3::Y * y + side, 2);
+        branches.push((y - 1, side));
+    }
+    for (y, side) in branches {
+        for step in 0..=3 {
+            draft.put_trunk(base + IVec3::Y * y + side * step / 3, Block::JungleLog);
+        }
+    }
+    for y in 0..height {
+        draft.put_trunk(base + IVec3::Y * y, Block::JungleLog);
+    }
+}
+
+fn sequoia(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(12, 34);
+    let bare = height / random.range(3, 5);
+    let widest = 2.0 + height as f32 / 9.0 + random.part();
+    let density = 0.65 + random.part() * 0.35;
+    let salt = random.next();
+    for y in bare..height + 2 {
+        // A cone, with branches that go out and in again.
+        let up = (y - bare) as f32 / (height + 2 - bare) as f32;
+        let wave = if y % 3 == 0 { 1.0 } else { 0.55 };
+        let radius = (widest * (1.0 - up) * wave).round() as i32;
+        let center = base + IVec3::Y * y;
+        let disk = IVec3::new(radius, 0, radius);
+        leaves(draft, center, disk, Block::SequoiaLeaves, density, salt);
+    }
+    // Tall ones have a trunk of 4 blocks, that goes down on slopes.
+    let trunk = if height > 20 { 2 } else { 1 };
+    for y in -3..height {
+        for i in 0..trunk * trunk {
+            let place = base + IVec3::new(i % trunk, y, i / trunk);
+            draft.put_trunk(place, Block::SequoiaLog);
+        }
+    }
+}
+
+fn acacia(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(5, 8);
+    let bend = random.range(2, height - 2);
+    let lean = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z][random.range(0, 3) as usize];
+    let wide = random.range(3, 5);
+    let mut position = base;
+    for y in 0..height {
+        draft.put_trunk(position, Block::AcaciaLog);
+        if y >= bend {
+            position += lean;
+            draft.put_trunk(position, Block::AcaciaLog);
+        }
+        position += IVec3::Y;
+    }
+    let salt = random.next();
+    leaves(
+        draft,
+        position,
+        IVec3::new(wide, 0, wide),
+        Block::AcaciaLeaves,
+        0.9,
+        salt,
+    );
+    let above = IVec3::new(wide - 2, 0, wide - 2);
+    leaves(
+        draft,
+        position + IVec3::Y,
+        above,
+        Block::AcaciaLeaves,
+        0.9,
+        salt,
+    );
+}
+
+fn palm(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    let height = random.range(5, 9);
+    let lean = IVec3::new(random.range(-1, 1), 0, random.range(-1, 1));
+    let place = |y: i32| base + IVec3::Y * y + lean * (y * 2 / height);
+    for y in 0..height {
+        draft.put_trunk(place(y), Block::JungleLog);
+    }
+    let top = place(height - 1) + IVec3::Y;
+    draft.put_in_air(top, Block::JungleLeaves);
+    let length = random.range(3, 4);
+    for side in [
+        IVec3::new(1, 0, 0),
+        IVec3::new(-1, 0, 0),
+        IVec3::new(0, 0, 1),
+        IVec3::new(0, 0, -1),
+        IVec3::new(1, 0, 1),
+        IVec3::new(-1, 0, 1),
+        IVec3::new(1, 0, -1),
+        IVec3::new(-1, 0, -1),
+    ] {
+        for step in 1..=length {
+            // Leaves fall at their end.
+            let down = if step == length {
+                IVec3::Y
+            } else {
+                IVec3::ZERO
+            };
+            draft.put_in_air(top + side * step - down, Block::JungleLeaves);
+        }
+    }
+}
+
+fn cactus(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    for y in 0..random.range(1, 4) {
+        draft.put_in_air(base + IVec3::Y * y, Block::Cactus);
+    }
+}
