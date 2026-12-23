@@ -25,6 +25,8 @@ const PICKUP_DISTANCE: f64 = 1.8;
 /// Players are not told about things further than this.
 const ENTITY_DISTANCE: f64 = 128.0;
 const SECONDS_BETWEEN_TIMES: f64 = 10.0;
+/// When sleepers wake up.
+const SUNRISE: f64 = 20.0;
 const SECONDS_BETWEEN_SAVES: f64 = 60.0;
 const NOISE_DISTANCE: f64 = 48.0;
 /// Monsters around each player.
@@ -119,6 +121,7 @@ impl Game {
             position: self.spawn,
             health: MAX_HEALTH,
             inventory: Vec::new(),
+            home: None,
         });
         log::info!("{name} joined");
         let mut player = Player::new(client, name, outbox, saved);
@@ -195,9 +198,13 @@ impl Game {
             }
             ToServer::Open { block } if player.can_reach(block) => {
                 let kind = self.world.block(block);
-                if kind == Block::CraftingTable {
+                if kind.base() == Block::Door {
+                    self.toggle_door(block);
+                } else if kind.base() == Block::Bed {
+                    self.lie_down(index, block);
+                } else if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
-                } else if kind == Block::Chest {
+                } else if kind.base() == Block::Chest {
                     player.pockets.window = Window::Chest(block);
                     let empty = || vec![EMPTY; CHEST_SLOTS];
                     self.chests.entry(block).or_insert_with(empty);
@@ -267,8 +274,9 @@ impl Game {
             let block = block.drop();
             self.drop_item(Stack { block, count: 1 }, position);
         }
-        // Plants can't float.
-        if self.world.block(position + IVec3::Y).is_plant() {
+        // Plants and doors can't float.
+        let above = self.world.block(position + IVec3::Y);
+        if above.is_plant() || above.other_half() == Some(IVec3::Y) {
             self.break_block(position + IVec3::Y, held);
         }
     }
@@ -291,21 +299,111 @@ impl Game {
             return;
         };
         let below = self.world.block(position - IVec3::Y);
-        let in_the_way = block.is_solid()
-            && self
-                .players
-                .iter()
-                .any(|p| p.body.touches(p.body.position, position));
-        if player.can_reach(position)
-            && self.world.block(position).is_replaceable()
-            && !in_the_way
-            && (!block.is_plant() || below.is_opaque())
-            && self.set_block(position, block)
-        {
+        let side = player.side();
+        let parts = match block {
+            Block::Door => vec![
+                (position, Block::ClosedDoor.facing_to(side)),
+                (position + IVec3::Y, Block::ClosedDoorTop),
+            ],
+            Block::Bed => vec![
+                (position, Block::BedFoot.facing_to(-side)),
+                (position - side, Block::BedHead.facing_to(-side)),
+            ],
+            _ => vec![(position, block.facing_to(side))],
+        };
+        let has_room = parts.iter().all(|(place, block)| {
+            self.world.chunk(world::split(*place).0).is_some()
+                && self.world.block(*place).is_replaceable()
+                && !(block.is_solid() && self.is_someone_in(*place))
+        });
+        let needs_floor = block.is_plant() || block == Block::Door;
+        if player.can_reach(position) && has_room && (!needs_floor || below.is_opaque()) {
+            for (place, block) in parts {
+                self.set_block(place, block);
+            }
             let player = &mut self.players[index];
             player.pockets.take_one(slot);
             player.send_inventory();
             self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
+        }
+    }
+
+    fn is_someone_in(&self, place: IVec3) -> bool {
+        self.players
+            .iter()
+            .any(|p| p.body.touches(p.body.position, place))
+    }
+
+    fn toggle_door(&mut self, position: IVec3) {
+        let door = self.world.block(position);
+        let halves =
+            [Some(IVec3::ZERO), door.other_half()].map(|half| position + half.unwrap_or_default());
+        // A door can't close on someone.
+        if door.is_open_door() && halves.iter().any(|half| self.is_someone_in(*half)) {
+            return;
+        }
+        for half in halves {
+            let toggled = self.world.block(half).toggled();
+            self.set_block(half, toggled);
+        }
+        self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
+    }
+
+    fn lie_down(&mut self, index: usize, bed: IVec3) {
+        const MONSTERS_NEAR: f64 = 8.0;
+        let is_night = world::is_night(self.time);
+        let is_watched = self
+            .monsters
+            .iter()
+            .any(|m| m.body.position.distance(bed.as_dvec3()) < MONSTERS_NEAR);
+        let player = &mut self.players[index];
+        player.home = Some(bed);
+        if !is_night {
+            player.tell("You will come back here. You can only sleep at night");
+        } else if is_watched {
+            player.tell("You can't sleep, there are monsters nearby");
+        } else {
+            player.asleep = Some(player.body.position);
+            let count = self.players.iter().filter(|p| p.asleep.is_some()).count();
+            let text = format!("{count} of {} asleep", self.players.len());
+            self.players
+                .iter_mut()
+                .for_each(|player| player.tell(&text));
+        }
+    }
+
+    /// Once everyone sleeps, the sun rises.
+    fn sleep(&mut self) {
+        for player in &mut self.players {
+            let position = player.body.position;
+            // Walking away wakes up.
+            player.asleep = player.asleep.filter(|bed| bed.distance(position) < 1.0);
+        }
+        if self.players.is_empty() || self.players.iter().any(|p| p.asleep.is_none()) {
+            return;
+        }
+        if world::is_night(self.time) {
+            self.time = SUNRISE;
+            self.until_time = 0.0;
+        }
+        for player in &mut self.players {
+            player.asleep = None;
+            player.tell("Good morning");
+        }
+    }
+
+    /// Where a player comes back after dying: on their bed if it is still there.
+    fn home(&self, player: &Player) -> DVec3 {
+        let Some(bed) = player.home else {
+            return self.spawn;
+        };
+        let is_loaded = self.world.chunk(world::split(bed).0).is_some();
+        let is_there = !is_loaded || self.world.block(bed).base() == Block::Bed;
+        let is_free = !(1..3).any(|y| self.world.block(bed + IVec3::Y * y).is_solid());
+        if is_there && is_free {
+            bed.as_dvec3() + DVec3::new(0.5, 1.01, 0.5)
+        } else {
+            self.spawn
         }
     }
 
@@ -354,7 +452,7 @@ impl Game {
             } else {
                 Block::Furnace
             };
-            if block != wanted {
+            if block != wanted.facing_to(block.facing()) {
                 changes.push(*position);
             }
         }
@@ -366,7 +464,9 @@ impl Game {
             } else {
                 Block::Furnace
             };
-            if self.world.block(position) != block {
+            let before = self.world.block(position);
+            let block = block.facing_to(before.facing());
+            if before != block {
                 self.set_block(position, block);
             }
         }
@@ -389,15 +489,23 @@ impl Game {
 
     /// Changes the world for everyone, and forever.
     fn set_block(&mut self, position: IVec3, block: Block) -> bool {
+        let before = self.world.block(position);
         if !self.world.set_block(position, block) {
             return false;
+        }
+        // Half a door or half a bed can't stay alone.
+        if let Some(half) = before.other_half().map(|half| position + half)
+            && block.base() != before.base()
+            && self.world.block(half).base() == before.base()
+        {
+            self.set_block(half, Block::Air);
         }
         if !block.is_furnace()
             && let Some(furnace) = self.furnaces.remove(&position)
         {
             self.empty(position, furnace.slots.into());
         }
-        if block != Block::Chest
+        if block.base() != Block::Chest
             && let Some(stacks) = self.chests.remove(&position)
         {
             self.empty(position, stacks);
@@ -435,7 +543,7 @@ impl Game {
     }
 
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
-        let spawn = self.spawn;
+        let spawn = self.home(&self.players[index]);
         self.make_noise(Noise::Hurt {}, self.players[index].body.position);
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
@@ -614,6 +722,7 @@ impl Game {
             self.save.apply(position, &mut column);
             self.world.columns.insert(position, column);
         }
+        self.sleep();
         self.pass_time(seconds);
         for player in &mut self.players {
             player.tick(seconds);
@@ -811,6 +920,7 @@ mod tests {
             position: DVec3::new(1.5, 32.0, 1.5),
             health: MAX_HEALTH,
             inventory: Vec::new(),
+            home: None,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -858,6 +968,7 @@ mod tests {
                     block: Block::Diamond,
                     count: 5,
                 }],
+                home: None,
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -890,6 +1001,92 @@ mod tests {
     }
 
     #[test]
+    fn doors_and_beds_have_two_halves_and_sleeping_ends_the_night() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_bed_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let mut keep = Vec::new();
+        for id in 1..3 {
+            let (outbox, messages) = Outbox::for_tests();
+            keep.push(messages);
+            let stack = |block| Stack { block, count: 5 };
+            let saved = SavedPlayer {
+                position: DVec3::new(10.5, 32.0, 10.5),
+                health: MAX_HEALTH,
+                inventory: vec![stack(Block::Door), stack(Block::Bed), stack(Block::Chest)],
+                home: None,
+            };
+            let player = Player::new(id, format!("Steve{id}"), outbox, saved);
+            game.players.push(player);
+        }
+        // They look toward -z: things face +z.
+        let door = IVec3::new(10, 32, 8);
+        game.act(
+            0,
+            ToServer::Place {
+                block: door,
+                slot: 0,
+            },
+        );
+        assert_eq!(game.world.block(door), Block::ClosedDoor);
+        assert!(game.world.is_solid(door + IVec3::Y));
+        game.act(
+            0,
+            ToServer::Open {
+                block: door + IVec3::Y,
+            },
+        );
+        assert!(!game.world.is_solid(door) && !game.world.is_solid(door + IVec3::Y));
+        game.players[1].body.position = door.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        game.act(0, ToServer::Open { block: door });
+        assert!(!game.world.is_solid(door), "closed on someone");
+        game.players[1].body.position = DVec3::new(10.5, 32.0, 10.5);
+        // Without a floor, it falls, once.
+        game.break_block(door - IVec3::Y, Block::WoodPickaxe);
+        assert_eq!(game.world.block(door), Block::Air);
+        assert_eq!(game.world.block(door + IVec3::Y), Block::Air);
+        let doors = |game: &Game| {
+            let doors = game.items.iter().filter(|i| i.stack.block == Block::Door);
+            doors.count()
+        };
+        assert_eq!(doors(&game), 1);
+
+        let bed = IVec3::new(12, 32, 9);
+        game.act(
+            0,
+            ToServer::Place {
+                block: bed,
+                slot: 1,
+            },
+        );
+        assert_eq!(game.world.block(bed), Block::BedFootNorth);
+        assert_eq!(game.world.block(bed - IVec3::Z), Block::BedHeadNorth);
+        game.time = DAY_SECONDS * 0.75;
+        game.act(0, ToServer::Open { block: bed });
+        game.sleep();
+        assert!(world::is_night(game.time), "the other one is awake");
+        game.act(1, ToServer::Open { block: bed });
+        game.sleep();
+        assert_eq!(game.time, SUNRISE);
+
+        game.hurt_player(0, MAX_HEALTH, DVec3::ZERO);
+        assert_eq!(
+            game.players[0].body.position.floor().as_ivec3(),
+            bed + IVec3::Y
+        );
+        game.save();
+        let saved = game.save.load_player("Steve1").unwrap();
+        assert_eq!(saved.home, Some(bed));
+        game.set_block(bed - IVec3::Z, Block::Air);
+        assert_eq!(game.world.block(bed), Block::Air);
+        assert_eq!(game.home(&game.players[0]), game.spawn);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn a_creeper_explosion_hurts_and_digs_for_everyone() {
         let folder = std::env::temp_dir().join(format!("ft_minecraft_boom_{}", std::process::id()));
         let mut game = Game::new(Save::open(&folder, 1).unwrap());
@@ -901,6 +1098,7 @@ mod tests {
             position: DVec3::new(16.5, 32.0, 16.5),
             health: MAX_HEALTH,
             inventory: Vec::new(),
+            home: None,
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);

@@ -6,6 +6,7 @@ mod physics;
 mod pool;
 mod recipes;
 mod smelting;
+mod turned;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -19,6 +20,7 @@ pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
 pub use recipes::{RECIPES, Recipe};
 pub use smelting::SECONDS_TO_SMELT;
+pub use turned::FACINGS;
 
 /// Chunks are cubes of this many blocks per side.
 pub const CHUNK_SIZE: i32 = 32;

@@ -28,6 +28,8 @@ pub struct SavedPlayer {
     pub position: DVec3,
     pub health: u8,
     pub inventory: Vec<Stack>,
+    /// Their bed.
+    pub home: Option<IVec3>,
 }
 
 impl Save {
@@ -105,6 +107,7 @@ impl Save {
         player.position.write(&mut bytes);
         player.health.write(&mut bytes);
         player.inventory.write(&mut bytes);
+        Vec::from_iter(player.home).write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -164,6 +167,8 @@ impl Save {
             position: Wire::read(&mut input)?,
             health: Wire::read(&mut input)?,
             inventory: Wire::read(&mut input)?,
+            // Not there in old worlds.
+            home: Vec::read(&mut input).and_then(|homes| homes.first().copied()),
         })
     }
 }

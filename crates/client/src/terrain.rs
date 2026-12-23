@@ -8,7 +8,7 @@ use world::{
 
 use crate::{
     chunks::Chunks,
-    lamp_light::{BRIGHTEST, LampLight, lamps_in},
+    lamp_light::{BRIGHTEST, LampLight, find},
     mesh::{Mesh, chunk_mesh},
     sky_light::SkyLight,
 };
@@ -49,6 +49,8 @@ pub struct Terrain {
     lamps: HashMap<IVec2, Vec<IVec3>>,
     /// Their light, for what moves.
     lamp_light: HashMap<IVec2, LampLight>,
+    /// The doors and beds, which are not in the meshes.
+    models: HashMap<IVec2, Vec<IVec3>>,
     /// Columns we see, nearest first.
     offsets: Vec<IVec2>,
 }
@@ -61,18 +63,23 @@ impl Terrain {
             versions: HashMap::new(),
             last_version: 0,
             lamps: HashMap::new(),
+            models: HashMap::new(),
             lamp_light: HashMap::new(),
             offsets: columns_around(VIEW_COLUMNS),
         }
     }
 
     pub fn insert(&mut self, position: IVec2, column: Column) {
-        let lamps = lamps_in(position, &column);
+        let lamps = find(position, &column, |block| block.light() > 0);
         if !lamps.is_empty() {
             self.lamps.insert(position, lamps);
             for (x, z) in AROUND {
                 self.versions.remove(&(position + IVec2::new(x, z)));
             }
+        }
+        let models = find(position, &column, Block::is_model);
+        if !models.is_empty() {
+            self.models.insert(position, models);
         }
         self.world.columns.insert(position, column);
     }
@@ -81,6 +88,7 @@ impl Terrain {
         self.world.columns.remove(&position);
         self.versions.remove(&position);
         self.lamps.remove(&position);
+        self.models.remove(&position);
         self.lamp_light.remove(&position);
         for y in 0..COLUMN_CHUNKS as i32 {
             chunks.remove(IVec3::new(position.x, y, position.y));
@@ -91,6 +99,13 @@ impl Terrain {
         let column = split(position).0.xz();
         let mut changes_light = !self.lamps_around(column).is_empty();
         self.world.set_block(position, block);
+        if self.world.block(position) == block {
+            let models = self.models.entry(column).or_default();
+            models.retain(|model| *model != position);
+            if block.is_model() {
+                models.push(position);
+            }
+        }
         let lamps = self.lamps.entry(column).or_default();
         lamps.retain(|lamp| *lamp != position);
         if block.light() > 0 {
@@ -121,6 +136,11 @@ impl Terrain {
             .flatten()
             .copied()
             .collect()
+    }
+
+    pub fn models(&self) -> impl Iterator<Item = (IVec3, Block)> {
+        let positions = self.models.values().flatten();
+        positions.map(|position| (*position, self.world.block(*position)))
     }
 
     /// The light of torches there, up to 255.

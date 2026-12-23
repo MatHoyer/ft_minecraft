@@ -27,6 +27,9 @@ enum Side {
 }
 const SIDES: [Side; 3] = [Side::Top, Side::Around, Side::Bottom];
 
+/// The blocks after these look like one of them.
+const PAINTED: u8 = Block::Bed as u8 + 1;
+
 /// Images for the bodies of players and monsters.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Skin {
@@ -70,7 +73,7 @@ impl Skin {
 
     /// Its layer in the texture array.
     pub fn layer(self) -> u8 {
-        (Block::ALL.len() * SIDES.len()) as u8 + self as u8
+        PAINTED * SIDES.len() as u8 + self as u8
     }
 }
 
@@ -78,10 +81,12 @@ impl Skin {
 pub fn block_layer(block: Block, out: IVec3) -> u8 {
     let side = match out.y {
         1 => Side::Top,
+        // Only the front of what can be turned is special.
+        0 if block.turn().is_some() && block.facing() != out => Side::Top,
         0 => Side::Around,
         _ => Side::Bottom,
     };
-    block as u8 * SIDES.len() as u8 + side as u8
+    block.base() as u8 * SIDES.len() as u8 + side as u8
 }
 
 /// All block textures, ready to be used by shaders.
@@ -119,6 +124,7 @@ fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
     };
     let blocks = Block::ALL
         .into_iter()
+        .take(PAINTED as usize)
         .flat_map(|block| SIDES.map(|side| paint(&|x, y| paint_block(block, side, x, y))));
     let skins =
         Skin::ALL
@@ -358,13 +364,41 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             // Flames of different heights.
             let is_fire = block == LitFurnace && y > 9 + (random(x / 2, 0, 15) * 3.0) as i32;
             opaque(match side {
-                // shortcut: a mouth on each side, until blocks can be turned.
                 Side::Around if is_mouth && is_fire && y > 12 => [250, 214, 120],
                 Side::Around if is_mouth && is_fire => [236, 150, 60],
                 Side::Around if is_mouth || is_slit => [52, 50, 52],
                 _ => stone,
             })
         }
+        // In hand, then the lower and the upper half.
+        Door => {
+            let wood = rough([168, 130, 84], x / 4, y, 0.14);
+            let (x, y) = match side {
+                Side::Around if !(4..12).contains(&x) => return [168, 130, 84, 0],
+                Side::Around => ((x - 4) * 2, y * 2 % 16),
+                _ => (x, y),
+            };
+            let is_upper = side == Side::Bottom;
+            let is_border = !(2..14).contains(&x) || (if is_upper { y < 2 } else { y > 13 });
+            let is_window =
+                is_upper && (4..12).contains(&x) && (4..10).contains(&y) && x != 7 && x != 8;
+            let is_groove = !is_upper && (x == 4 || x == 11) && y > 2 && y < 12;
+            let is_handle = !is_upper && (11..13).contains(&x) && y < 2;
+            match (is_window, is_handle) {
+                (true, _) => [176, 206, 214, 255],
+                (_, true) => [84, 84, 86, 255],
+                _ => opaque(shade(wood, if is_border || is_groove { 0.78 } else { 1.0 })),
+            }
+        }
+        // In hand, then the blanket and the wood.
+        Bed => match (side, x, y) {
+            (Side::Top, ..) => opaque(rough([172, 70, 66], x, y, 0.1)),
+            (Side::Bottom, ..) => opaque(rough([176, 142, 98], x, y / 4, 0.12)),
+            (_, 1..=4, 6..=7) => [236, 236, 232, 255],
+            (_, 1..=14, 8..=10) => [172, 70, 66, 255],
+            (_, 1..=14, 11) | (_, 1 | 2 | 13 | 14, 12..=13) => [150, 116, 76, 255],
+            _ => [172, 70, 66, 0],
+        },
         Torch => match (x, y) {
             (7 | 8, 5) => [255, 240, 176, 255],
             (7 | 8, 6) => [248, 190, 92, 255],

@@ -18,6 +18,9 @@ pub const RECIPES: &[Recipe] = &[
     recipe(4, Block::Stick, &["P", "P"]),
     recipe(1, Block::CraftingTable, &["PP", "PP"]),
     recipe(1, Block::Chest, &["PPP", "P P", "PPP"]),
+    recipe(3, Block::Door, &["PP", "PP", "PP"]),
+    // shortcut: leaves instead of wool, until there are sheep.
+    recipe(1, Block::Bed, &["lll", "PPP"]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
     recipe(4, Block::Torch, &["o", "/"]),
     recipe(1, Block::WoodPickaxe, &["PPP", " / ", " / "]),
@@ -43,6 +46,7 @@ fn matches(letter: u8, block: Block) -> bool {
     match letter {
         b' ' => block == Air,
         b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
+        b'l' => block.is_leaves(),
         b'P' => block == Planks,
         b'/' => block == Stick,
         b'C' => block == Cobblestone,

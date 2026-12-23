@@ -140,6 +140,55 @@ impl Boxes {
         self.add(transform, -half, half, |out| block_layer(block, out), look);
     }
 
+    /// Half a door or half a bed. `turn` is in quarters.
+    pub fn furniture(
+        &mut self,
+        block: Block,
+        turn: usize,
+        place: IVec3,
+        camera_chunk_corner: DVec3,
+        light: Light,
+    ) {
+        const LEG: f32 = 3.0 / 16.0;
+        let middle = place.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let transform = Mat4::from_translation((middle - camera_chunk_corner).as_vec3())
+            * Mat4::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_2);
+        let mut part = |min: [f32; 3], max: [f32; 3], layer| {
+            let look = Look {
+                front: layer,
+                rest: layer,
+                tint: NO_TINT,
+                light,
+            };
+            self.part(transform, min.into(), max.into(), look);
+        };
+        let (first, second) = (
+            block_layer(block, IVec3::Y),
+            block_layer(block, IVec3::NEG_Y),
+        );
+        if block.base() == Block::Door {
+            let is_top = block.other_half() == Some(IVec3::NEG_Y);
+            let layer = if is_top { second } else { first };
+            if block.is_open_door() {
+                part([-0.5, 0.0, -0.5], [LEG - 0.5, 1.0, 0.5], layer);
+            } else {
+                part([-0.5, 0.0, 0.5 - LEG], [0.5, 1.0, 0.5], layer);
+            }
+            return;
+        }
+        // The pillow is toward +z.
+        let is_head = block.other_half() == Some(-block.facing());
+        let end = if is_head { 0.5 - LEG } else { -0.5 };
+        part([-0.5, 0.0, end], [LEG - 0.5, LEG, end + LEG], second);
+        part([0.5 - LEG, 0.0, end], [0.5, LEG, end + LEG], second);
+        part([-0.5, LEG, -0.5], [0.5, 0.32, 0.5], second);
+        part([-0.49, 0.32, -0.5], [0.49, 0.56, 0.5], first);
+        if is_head {
+            let white = Skin::White.layer();
+            part([-0.4, 0.5, 0.02], [0.4, 0.66, 0.44], white);
+        }
+    }
+
     /// Black lines around the block we point at.
     pub fn outline(&mut self, block: IVec3, camera_chunk_corner: DVec3) {
         const THICKNESS: f32 = 0.012;

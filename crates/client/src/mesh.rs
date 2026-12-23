@@ -98,7 +98,7 @@ pub fn chunk_mesh(
             for x in 0..CHUNK_SIZE {
                 let local = IVec3::new(x, y, z);
                 let block = block_at(local);
-                if block == Block::Air {
+                if block == Block::Air || block.is_model() {
                     continue;
                 }
                 if block.is_plant() {

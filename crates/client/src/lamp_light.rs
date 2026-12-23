@@ -17,23 +17,23 @@ impl Light {
     pub const DAY: Self = Self { sky: 255, lamp: 0 };
 }
 
-/// The torches and lit furnaces of a column.
-pub fn lamps_in(position: IVec2, column: &Column) -> Vec<IVec3> {
-    let mut lamps = Vec::new();
+/// Where the wanted blocks of a column are.
+pub fn find(position: IVec2, column: &Column, wanted: impl Fn(Block) -> bool) -> Vec<IVec3> {
+    let mut found = Vec::new();
     for (y, chunk) in column.iter().enumerate() {
         if chunk.is_only(Block::Air) {
             continue;
         }
         let corner = IVec3::new(position.x, y as i32, position.y) * CHUNK_SIZE;
         for (i, block) in chunk.to_blocks().iter().enumerate() {
-            if block.light() > 0 {
+            if wanted(*block) {
                 let i = i as i32;
                 let (x, z) = (i % CHUNK_SIZE, i / CHUNK_SIZE % CHUNK_SIZE);
-                lamps.push(corner + IVec3::new(x, i / CHUNK_SIZE / CHUNK_SIZE, z));
+                found.push(corner + IVec3::new(x, i / CHUNK_SIZE / CHUNK_SIZE, z));
             }
         }
     }
-    lamps
+    found
 }
 
 /// The light of lamps in a column and one block around it, spread like in
@@ -104,7 +104,7 @@ mod tests {
         }
         let lamp = IVec3::new(29, 100, 5);
         world.set_block(lamp, Block::Torch);
-        let lamps = lamps_in(IVec2::ZERO, &world.columns[&IVec2::ZERO]);
+        let lamps = find(IVec2::ZERO, &world.columns[&IVec2::ZERO], |b| b.light() > 0);
         assert_eq!(lamps, [lamp]);
         let level = |world: &World, away: IVec3| {
             let column = (lamp + away).div_euclid(IVec3::splat(CHUNK_SIZE)).xz();

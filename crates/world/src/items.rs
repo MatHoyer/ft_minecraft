@@ -29,14 +29,14 @@ impl Block {
     /// What comes out when it breaks. Air for nothing.
     pub fn drop(self) -> Self {
         use Block::*;
-        match self {
+        match self.base() {
             Stone => Cobblestone,
             CoalOre => Coal,
             DiamondOre => Diamond,
             LitFurnace => Furnace,
             Glass => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass => Dirt,
-            _ => self,
+            base => base,
         }
     }
 
@@ -54,10 +54,10 @@ impl Block {
 
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
-        match self {
+        match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door => {
                 Some(Tool::Axe)
             }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
@@ -81,7 +81,7 @@ impl Block {
     /// The worst pickaxe that gets something out of it.
     pub fn needed_pickaxe(self) -> Option<Block> {
         use Block::*;
-        match self {
+        match self.base() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace => Some(WoodPickaxe),
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
@@ -111,7 +111,7 @@ impl Block {
     /// "WoodPickaxe" becomes "Wood pickaxe".
     pub fn name(self) -> String {
         let mut name = String::new();
-        for letter in format!("{self:?}").chars() {
+        for letter in format!("{:?}", self.base()).chars() {
             if letter.is_uppercase() && !name.is_empty() {
                 name.push(' ');
                 name.push(letter.to_ascii_lowercase());

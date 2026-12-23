@@ -424,15 +424,34 @@ fn torches_light_a_closed_room() {
         (-2, -4, Block::Torch),
         (3, -9, Block::LitFurnace),
         (1, -9, Block::Furnace),
+        (5, -5, Block::Torch),
         (-1, -9, Block::Glass),
         (-3, -9, Block::CraftingTable),
         (0, -6, Block::Chest),
+        (4, -9, Block::FurnaceEast),
+        (-4, -7, Block::ChestEast),
     ] {
         terrain.set_block(IVec3::new(x, 20, z), block);
     }
     let mut boxes = Boxes::default();
     let light = Light { sky: 25, lamp: 180 };
     boxes.hand(camera.eyes_matrix(), Some(Block::Torch), 0.0, light);
+    let corner = camera.chunk_corner();
+    let mut furniture = |block, turn, x, y, z| {
+        let light = Light { sky: 25, lamp: 180 };
+        boxes.furniture(block, turn, IVec3::new(x, y, z), corner, light);
+    };
+    for (x, door, top, turn) in [
+        (2, Block::ClosedDoor, Block::ClosedDoorTop, 0),
+        (4, Block::OpenDoor, Block::OpenDoorTop, 0),
+    ] {
+        furniture(door, turn, x, 20, -7);
+        furniture(top, turn, x, 21, -7);
+    }
+    furniture(Block::BedFootWest, 3, -2, 20, -6);
+    furniture(Block::BedHeadWest, 3, -3, 20, -6);
+    furniture(Block::BedFootNorth, 2, 1, 20, -4);
+    furniture(Block::BedHeadNorth, 2, 1, 20, -5);
     let lit = brightness(&mut terrain, &boxes, "torches");
     assert!(lit > dark + 50, "{dark} without torches, {lit} with");
     assert!(terrain.lamp_at(IVec3::new(0, 21, -1)) > 100);
