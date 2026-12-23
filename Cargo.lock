@@ -314,6 +314,7 @@ dependencies = [
  "bytemuck",
  "cpal",
  "env_logger",
+ "getrandom",
  "glam",
  "log",
  "pollster",

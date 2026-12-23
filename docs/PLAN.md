@@ -99,6 +99,7 @@ Part 6, a richer world:
 45. [x] Abandoned mines, and cobwebs
 46. [x] A second hand, and shields
 47. [x] Horses
+48. [x] Names that nobody can steal, and a menu that remembers the password
 
 ## Rules
 

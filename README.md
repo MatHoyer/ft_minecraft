@@ -48,8 +48,13 @@ can reach that port sees where everyone is.
 ## Commands
 
 When you play alone, they always work. On a server, they are for those whose names are in the
-`operators` file of the folder of the world, one per line: add yours to host. Anyone who can join
-can take any name.
+`operators` file of the folder of the world, one per line: add yours to host, and join once
+before your friends: a name belongs to whoever first joins with it.
+
+The game proves who you are with the `key` file next to its settings: take it along to another
+computer, and don't share it. Every server you join sees it, and nothing is encrypted on the way.
+If someone lost theirs, delete their name from the `keys` folder of the world. Leave that folder out
+when you give the world to someone.
 
 | Command | Action |
 |---|---|
