@@ -264,7 +264,7 @@ impl Cloud {
     }
 }
 
-fn still(id: u32, kind: EntityKind, position: DVec3) -> Entity {
+pub fn still(id: u32, kind: EntityKind, position: DVec3) -> Entity {
     Entity {
         id,
         kind,

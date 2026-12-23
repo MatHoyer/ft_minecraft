@@ -87,6 +87,7 @@ Part 6, a richer world:
 33. [x] A password for servers
 34. [x] Cities of the End, elytra and firework rockets
 35. [x] Shulkers, and their boxes
+36. [x] Boats, for two
 
 ## Rules
 

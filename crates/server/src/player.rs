@@ -83,6 +83,8 @@ pub struct Player {
     /// Can use commands.
     pub is_operator: bool,
     /// The connection is dead: remove them.
+    /// In a boat: how far from its middle.
+    pub seat: Option<DVec3>,
     pub gone: bool,
 }
 
@@ -123,6 +125,7 @@ impl Player {
             gliding: false,
             until_worn: 1.0,
             is_operator: false,
+            seat: None,
             gone: false,
         }
     }
@@ -250,6 +253,10 @@ impl Player {
             return;
         }
         self.allowance -= distance;
+        if self.seat.is_some() {
+            self.body.position = position;
+            return;
+        }
         let travel = position - self.body.position;
         let flat = travel.with_y(0.0).length();
         let sprints = SPRINT_STEP.contains(&(flat / self.effects.speed().max(0.1)));
@@ -398,6 +405,7 @@ impl Player {
             kind: EntityKind::Player {
                 held: self.in_hand(),
                 gliding: self.gliding,
+                sitting: self.seat.is_some(),
                 hidden: self.effects.level(Effect::Invisibility) > 0,
                 armor: Armor {
                     helmet,
@@ -406,7 +414,7 @@ impl Player {
                     boots,
                 },
             },
-            position: self.body.position,
+            position: self.body.position + self.seat.unwrap_or_default(),
             yaw: self.yaw,
             pitch: self.pitch,
             swings: self.swings,

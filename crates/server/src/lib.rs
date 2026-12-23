@@ -2,6 +2,7 @@
 
 mod animals;
 mod atlas;
+mod boats;
 mod dragon;
 mod falling;
 mod furnaces;

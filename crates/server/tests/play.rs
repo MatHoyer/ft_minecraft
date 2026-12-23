@@ -108,6 +108,7 @@ impl Client {
                 | ToClient::Message { .. } => {}
                 ToClient::Breath { .. }
                 | ToClient::Burn { .. }
+                | ToClient::Ride { .. }
                 | ToClient::Effects { .. }
                 | ToClient::Splash { .. }
                 | ToClient::Boss { .. } => {}

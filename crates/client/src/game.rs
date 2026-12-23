@@ -9,7 +9,7 @@ use protocol::{
     Stack, ToClient, ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::{Block, DAY_SECONDS, Effects, Hit, MORNING, Power, Realm};
+use world::{Block, Body, DAY_SECONDS, Effects, Hit, MORNING, Power, Realm};
 
 use crate::{
     audio::Audio,
@@ -20,7 +20,7 @@ use crate::{
     lamp_light::Light,
     models::Boxes,
     particles::Particles,
-    player::Player,
+    player::{Player, Ride},
     synth::Effect,
     terrain::Terrain,
     ui::Ui,
@@ -189,6 +189,12 @@ impl Game {
 
     pub fn update(&mut self, device: &wgpu::Device, chunks: &mut Chunks, seconds: f64) {
         self.receive(chunks);
+        self.creatures.update(seconds);
+        if let Some(ride) = self.player.ride.as_ref().filter(|ride| !ride.rows)
+            && let Some(boat) = self.creatures.0.get(&ride.boat)
+        {
+            self.player.follow(boat.position, boat.yaw);
+        }
         let before = self.player.body.position;
         let blocks = self
             .player
@@ -201,7 +207,10 @@ impl Game {
         if world::fall_damage(blocks) > 0 {
             self.connection.send(ToServer::Land { blocks });
         }
-        self.creatures.update(seconds);
+        if let Some(ride) = self.player.ride.as_ref().filter(|ride| ride.rows) {
+            self.creatures
+                .move_boat(ride.boat, ride.hull.position, ride.yaw);
+        }
         self.play_steps(self.player.body.position - before);
         self.sway = self.player.bob(self.step, seconds);
         self.particles.update(&self.terrain.world, seconds);
@@ -238,6 +247,9 @@ impl Game {
     }
 
     fn send_move(&self) {
+        if let Some(ride) = self.player.ride.as_ref().filter(|ride| ride.rows) {
+            self.connection.send(ToServer::Steer { yaw: ride.yaw });
+        }
         self.connection.send(ToServer::Move {
             position: self.player.body.position,
             yaw: self.player.camera.yaw,
@@ -360,6 +372,20 @@ impl Game {
                 self.particles.burst(position, potion, light);
             }
             ToClient::Teleport { position } => self.player.teleport(position),
+            ToClient::Ride {
+                boat,
+                rows,
+                position,
+                yaw,
+            } => {
+                let ride = Ride {
+                    boat,
+                    rows,
+                    hull: Body::new(position, 0.69, 0.56),
+                    yaw,
+                };
+                self.player.sit((boat != NO_TARGET).then_some(ride));
+            }
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
             ToClient::Message { text } => self.message = (text, SECONDS_OF_MESSAGE),
@@ -549,6 +575,14 @@ impl Game {
             return self.connection.send(ToServer::Use { target });
         }
         if button == MouseButton::Right
+            && self.in_hand() == Block::Boat
+            && let Some(hit) = self.pointed_source()
+        {
+            self.swing = SWING_SECONDS;
+            self.held_button = None;
+            return self.connection.send(ToServer::UseOn { block: hit.block });
+        }
+        if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
             && self.terrain.world.block(hit.block) == Block::EnchantingTable
         {
@@ -591,7 +625,10 @@ impl Game {
             (MouseButton::Right, _) if self.in_hand().is_swallowed() && !self.can_plant() => {}
             (MouseButton::Right, Some(hit))
                 if self.in_hand().is_hoe()
-                    || matches!(self.in_hand(), Block::BoneMeal | Block::EndCrystal)
+                    || matches!(
+                        self.in_hand(),
+                        Block::BoneMeal | Block::EndCrystal | Block::Boat
+                    )
                     || self.in_hand() == Block::Shears
                         && self.terrain.world.block(hit.block) == Block::Pumpkin
                     || self.in_hand() == Block::FlintAndSteel
@@ -653,9 +690,10 @@ impl Game {
     fn pointed_creature(&self) -> Option<u32> {
         let camera = &self.player.camera;
         let reach = self.pointed_block().map_or(REACH, |hit| hit.distance);
+        let ours = self.player.ride.as_ref().map(|ride| ride.boat);
         let pointed = self
             .creatures
-            .pointed(camera.position, camera.look(), reach);
+            .pointed(camera.position, camera.look(), reach, ours);
         pointed.map(|(id, _)| id)
     }
 
@@ -817,7 +855,12 @@ impl Game {
             KeyCode::Digit9,
         ];
         match key {
-            KeyCode::KeyF if self.player.creative => self.player.flying = !self.player.flying,
+            KeyCode::ShiftLeft if self.player.ride.is_some() && self.pockets.is_none() => {
+                self.connection.send(ToServer::Leave {});
+            }
+            KeyCode::KeyF if self.player.creative && self.player.ride.is_none() => {
+                self.player.flying = !self.player.flying
+            }
             KeyCode::KeyF => self.message = ("Only in creative mode".into(), SECONDS_OF_MESSAGE),
             KeyCode::Space if self.pockets.is_none() => self.player.open_wings(),
             KeyCode::KeyQ => self.throw(),

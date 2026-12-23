@@ -522,8 +522,7 @@ impl Boxes {
         armor: &Armor,
         feet: Mat4,
         head: Mat4,
-        step: f32,
-        right_arm: f32,
+        [left_leg, right_leg, left_arm, right_arm]: [f32; 4],
         light: Light,
     ) {
         let look = |piece: Block| {
@@ -540,7 +539,7 @@ impl Boxes {
         let joint = |x: f32, y: f32, angle: f32| {
             feet * Mat4::from_translation(Vec3::new(x, y, 0.0)) * Mat4::from_rotation_x(angle)
         };
-        let legs = [joint(-0.13, 0.72, step), joint(0.13, 0.72, -step)];
+        let legs = [joint(-0.13, 0.72, left_leg), joint(0.13, 0.72, right_leg)];
         let mut part = |transform, min: [f32; 3], max: [f32; 3], look| {
             self.part(transform, min.into(), max.into(), look);
         };
@@ -551,7 +550,7 @@ impl Boxes {
         }
         if let Some(look) = look(armor.chestplate) {
             part(feet, [-0.28, 0.76, -0.16], [0.28, 1.39, 0.16], look);
-            for arm in [joint(-0.35, 1.35, -step), joint(0.35, 1.35, right_arm)] {
+            for arm in [joint(-0.35, 1.35, left_arm), joint(0.35, 1.35, right_arm)] {
                 part(arm, [-0.13, -0.28, -0.13], [0.13, 0.03, 0.13], look);
             }
         }
@@ -636,6 +635,13 @@ impl Boxes {
         };
         // Legs and arms swing back and forth while walking.
         let step = creature.step.sin() * creature.step_size;
+        let is_sitting = matches!(creature.kind, EntityKind::Player { sitting: true, .. });
+        let mut legs_step = [step, -step];
+        if is_sitting {
+            // On the planks, legs ahead.
+            feet *= Mat4::from_translation(Vec3::Y * -0.36);
+            legs_step = [1.45, 1.3];
+        }
         let head = Mat4::from_rotation_x(pitch);
         let hit = (creature.swing * std::f32::consts::PI).sin();
         let mut limb = |x: f32, y: f32, z: f32, angle: f32, half: f32, length: f32, look| {
@@ -1017,6 +1023,48 @@ impl Boxes {
                 let place = Mat4::from_translation(position + Vec3::Y * 0.12);
                 self.part(place * spin, Vec3::splat(-0.07), Vec3::splat(0.07), look);
             }
+            EntityKind::Boat {} => {
+                let planks = block_layer(Block::Planks, IVec3::Y);
+                let wood = |tint| Look {
+                    front: planks,
+                    rest: planks,
+                    tint,
+                    light,
+                };
+                let (floor, side, end) =
+                    (wood([196, 196, 196]), wood(NO_TINT), wood([226, 226, 226]));
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                // Above the water, or we would see it inside.
+                part([-0.56, 0.02, -0.95], [0.56, 0.2, 0.95], floor);
+                part([-0.68, 0.06, -0.95], [-0.56, 0.52, 0.95], side);
+                part([0.56, 0.06, -0.95], [0.68, 0.52, 0.95], side);
+                part([-0.56, 0.06, 0.95], [0.56, 0.52, 1.07], end);
+                part([-0.56, 0.06, -1.07], [0.56, 0.52, -0.95], end);
+                part([-0.36, 0.1, -1.19], [0.36, 0.56, -1.07], end);
+                for x in [-1.0, 1.0] {
+                    let oar = feet
+                        * Mat4::from_translation(Vec3::new(x * 0.64, 0.55, -0.3))
+                        * Mat4::from_rotation_y(step * x * 0.8)
+                        * Mat4::from_rotation_z(x * -0.45);
+                    let from = |a: f32, b: f32| (a.min(b), a.max(b));
+                    let (near, far) = from(x * -0.35, x * 0.75);
+                    self.part(
+                        oar,
+                        Vec3::new(near, -0.03, -0.03),
+                        Vec3::new(far, 0.03, 0.03),
+                        side,
+                    );
+                    let (near, far) = from(x * 0.75, x * 1.15);
+                    self.part(
+                        oar,
+                        Vec3::new(near, -0.02, -0.1),
+                        Vec3::new(far, 0.02, 0.1),
+                        end,
+                    );
+                }
+            }
             EntityKind::Crystal {} => {
                 let glow = |skin: Skin| Look {
                     light: Light::FULL,
@@ -1330,8 +1378,8 @@ impl Boxes {
                 let quiet = if is_zombie { 0.15 } else { 1.0 };
                 let right = arms + step * quiet + hit * 1.6;
                 if !is_hidden {
-                    limb(-0.13, 0.72, 0.0, step, 0.12, 0.72, legs);
-                    limb(0.13, 0.72, 0.0, -step, 0.12, 0.72, legs);
+                    limb(-0.13, 0.72, 0.0, legs_step[0], 0.12, 0.72, legs);
+                    limb(0.13, 0.72, 0.0, legs_step[1], 0.12, 0.72, legs);
                     limb(
                         -0.35,
                         1.35,
@@ -1382,7 +1430,8 @@ impl Boxes {
                     );
                 }
                 if let EntityKind::Player { armor, .. } = &creature.kind {
-                    self.armor(armor, feet, head, step, right, light);
+                    let angles = [legs_step[0], legs_step[1], -step, right];
+                    self.armor(armor, feet, head, angles, light);
                     if armor.chestplate == Block::Elytra {
                         self.wings(feet, is_gliding, plain([176, 168, 190]));
                     }

@@ -12,7 +12,7 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -87,6 +87,10 @@ wire! {
         Land { blocks: f32 },
         /// Opened their wings, or closed them.
         Glide { gliding: bool },
+        /// Where the boat they row points, before each move.
+        Steer { yaw: f32 },
+        /// Gets out of the boat.
+        Leave { },
         /// To everyone, or a command after a `/`.
         Say { text: String },
         /// Before joining, if the player typed one.
@@ -124,6 +128,8 @@ wire! {
         Burn { burning: bool },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },
+        /// In this boat now, rowing it or not, or out of it if there is `NO_TARGET`.
+        Ride { boat: u32, rows: bool, position: DVec3, yaw: f32 },
         /// Adds speed to the player: they were hit.
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
@@ -186,7 +192,7 @@ wire! {
 
     pub enum EntityKind {
         /// Only what they wear and hold is seen when they are hidden.
-        Player { held: Block, armor: Armor, hidden: bool, gliding: bool },
+        Player { held: Block, armor: Armor, hidden: bool, gliding: bool, sitting: bool },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },
@@ -204,6 +210,7 @@ wire! {
         Dragon { },
         /// Heals the dragon.
         Crystal { },
+        Boat { },
         /// Of the dragon: flies, then becomes a cloud.
         Breath { },
         Cloud { },
@@ -253,6 +260,12 @@ wire! {
         /// How many times it can still be done.
         pub left: u8,
     }
+}
+
+/// How far from the middle of a boat its first or second passenger sits.
+pub fn seat(yaw: f32, is_first: bool) -> DVec3 {
+    let ahead = if is_first { 0.1 } else { -0.65 };
+    DVec3::new(yaw.sin() as f64, 0.0, -yaw.cos() as f64) * ahead
 }
 
 /// Nobody: a swing that hits nothing.
