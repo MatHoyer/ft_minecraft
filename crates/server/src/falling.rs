@@ -18,6 +18,8 @@ pub struct Falling {
     pub block: Block,
     pub body: Body,
     age: f64,
+    /// How high it was at first.
+    pub start: f64,
     /// Seconds before it explodes, for TNT.
     fuse: Option<f64>,
 }
@@ -31,6 +33,7 @@ impl Falling {
             // A bit smaller, to go through holes.
             body: Body::new(middle, 0.48, 0.96),
             age: 0.0,
+            start: middle.y,
             fuse,
         }
     }

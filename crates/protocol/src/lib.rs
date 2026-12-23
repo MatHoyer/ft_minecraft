@@ -3,7 +3,7 @@
 mod stack;
 mod wire;
 
-pub use stack::{Forged, Stack, forge};
+pub use stack::{Forged, Stack, forge, stack_name};
 
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, Column};
@@ -106,6 +106,8 @@ wire! {
         Password { text: String },
         /// Before joining: proves that a name is ours. The first one seen with it wins.
         Key { text: String },
+        /// What to call the thing on the anvil.
+        Rename { text: String },
     }
 
     pub enum ToClient {

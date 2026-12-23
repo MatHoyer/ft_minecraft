@@ -237,6 +237,8 @@ fn add_shaped(
             // Its side is what it looks like in hand.
             let side = match material.base() {
                 Block::Anvil
+                | Block::ChippedAnvil
+                | Block::DamagedAnvil
                 | Block::ChorusPlant
                 | Block::ChorusFlower
                 | Block::BrewingStand

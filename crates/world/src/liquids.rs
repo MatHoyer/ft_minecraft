@@ -93,7 +93,7 @@ impl Block {
         matches!(
             self,
             Self::Sand | Self::RedSand | Self::Gravel | Self::DragonEgg
-        )
+        ) || self.is_anvil()
     }
 
     /// Doesn't stop liquids nor what falls.

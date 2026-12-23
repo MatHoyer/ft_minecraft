@@ -121,7 +121,7 @@ impl Block {
             Self::FenceGate => Some(Shape::Gate { is_open: false }),
             Self::OpenGate => Some(Shape::Gate { is_open: true }),
             Self::Ladder => Some(Shape::Ladder),
-            Self::Anvil => Some(Shape::Anvil),
+            Self::Anvil | Self::ChippedAnvil | Self::DamagedAnvil => Some(Shape::Anvil),
             Self::ChorusPlant => Some(Shape::Stem),
             Self::ChorusFlower => Some(Shape::Flower),
             Self::BrewingStand => Some(Shape::Stand),

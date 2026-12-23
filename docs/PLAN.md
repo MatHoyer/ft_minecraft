@@ -116,6 +116,7 @@ Part 6, a richer world:
 62. [x] Golems of snow
 63. [x] Blocks of emerald, lapis, redstone, coal and hay, quartz stairs
 64. [x] Silverfish, and creepers that lightning charges
+65. [x] Anvils that fall, wear out and give names
 
 ## Rules
 

@@ -1478,7 +1478,8 @@ fn new_screens_are_drawn() {
     };
     slots[second] = Stack::new(Block::IronIngot, 7);
     slots[protocol::RESULT_SLOT] = Stack::new(Block::IronPickaxe, 1);
-    hud::pockets(&mut ui, &slots, hud::Window::Anvil { levels: 5 }, mouse);
+    hud::pockets(&mut ui, &slots, hud::Window::Anvil, mouse);
+    hud::anvil(&mut ui, &slots, 5, "Bob's old digger, the 3rd one");
     render_with(
         &device,
         &queue,
@@ -1701,7 +1702,7 @@ fn shapes_are_drawn() {
         (5, 21, -6, Block::WallTorch.facing_to(IVec3::X)),
         (1, 20, -8, Block::Fence),
         (-1, 20, -4, Block::Anvil),
-        (0, 20, -5, Block::Anvil.facing_to(IVec3::X)),
+        (0, 20, -5, Block::DamagedAnvil.facing_to(IVec3::X)),
         (-2, 20, -3, Block::IronBlock),
         (-3, 20, -4, Block::BrewingStand),
         (3, 20, 0, Block::SideHopper.facing_to(IVec3::NEG_X)),

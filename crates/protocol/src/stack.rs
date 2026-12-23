@@ -10,6 +10,8 @@ pub struct Stack {
     /// How many times it was used.
     pub wear: u16,
     pub levels: Levels,
+    /// Given on an anvil. Empty for most.
+    pub name: String,
 }
 
 impl Stack {
@@ -19,6 +21,7 @@ impl Stack {
             count,
             wear: 0,
             levels: [0; 4],
+            name: String::new(),
         }
     }
 
@@ -57,11 +60,19 @@ impl Stack {
         self.levels != [0; 4] && self.block.effect().is_none() && self.block != Block::ShulkerBox
     }
 
+    /// The one it was given, or the one of its kind.
+    pub fn name(&self) -> String {
+        match self.name.is_empty() {
+            true => self.block.name(),
+            false => self.name.clone(),
+        }
+    }
+
     /// With its powers.
     pub fn title(&self) -> String {
         if let Some(effect) = self.block.effect() {
             let power = self.levels[0];
-            let name = self.block.name();
+            let name = self.name();
             return match (effect.is_instant(), effect.level(power)) {
                 (true, level) => format!("{name}: level {level}"),
                 (_, 1) => format!("{name}: {} seconds", effect.seconds(power)),
@@ -77,8 +88,8 @@ impl Stack {
             .map(|(power, level)| format!("{} {level}", power.name()))
             .collect();
         match powers.is_empty() {
-            true => self.block.name(),
-            false => format!("{}: {}", self.block.name(), powers.join(", ")),
+            true => self.name(),
+            false => format!("{}: {}", self.name(), powers.join(", ")),
         }
     }
 }
@@ -93,12 +104,38 @@ pub struct Forged {
     pub used: u32,
 }
 
-/// Repairs the first with what it is made of, or puts two of the same together.
-pub fn forge(first: &Stack, second: &Stack) -> Option<Forged> {
-    let most = first.block.durability().filter(|_| first.count > 0)?;
-    if second.count == 0 {
+const NAME_LETTERS: usize = 30;
+
+/// What things can be called.
+pub fn stack_name(text: &str) -> String {
+    let letters = text.chars().filter(|letter| (' '..='~').contains(letter));
+    letters.take(NAME_LETTERS).collect()
+}
+
+/// Repairs the first with the second if there is one, and calls it `name`.
+pub fn forge(first: &Stack, second: &Stack, name: &str) -> Option<Forged> {
+    if first.count == 0 {
         return None;
     }
+    let mut forged = match second.count {
+        0 => Forged {
+            made: first.clone(),
+            price: 0,
+            used: 0,
+        },
+        _ => repair(first, second)?,
+    };
+    let name = name.trim();
+    if name != first.name {
+        forged.made.name = name.into();
+        forged.price += 1;
+    }
+    (forged.price > 0).then_some(forged)
+}
+
+/// With what it is made of, or puts two of the same together.
+fn repair(first: &Stack, second: &Stack) -> Option<Forged> {
+    let most = first.block.durability()?;
     if first.block.repaired_with() == Some(second.block) {
         let per_unit = most.div_ceil(4);
         let used = (first.wear.div_ceil(per_unit) as u32).min(second.count);
@@ -136,16 +173,24 @@ pub fn forge(first: &Stack, second: &Stack) -> Option<Forged> {
     })
 }
 
-/// 8 bits for the count, 12 for the wear, and 3 for each level. Worlds from
+/// 7 bits for the count, one for whether a name follows, 12 for the wear, and 3
+/// for each level. Worlds from
 /// before tools could wear out only have the count, and this is the same number.
+const NAMED: u32 = 0x80;
+
 impl Wire for Stack {
     fn write(&self, out: &mut Vec<u8>) {
         self.block.write(out);
-        let mut packed = self.count.min(0xff) | (self.wear.min(0xfff) as u32) << 8;
+        let mut packed = self.count.min(0x7f) | (self.wear.min(0xfff) as u32) << 8;
         for (place, level) in self.levels.iter().enumerate() {
             packed |= ((level & 7) as u32) << (20 + place * 3);
         }
-        packed.write(out);
+        if self.name.is_empty() {
+            packed.write(out);
+        } else {
+            (packed | NAMED).write(out);
+            self.name.write(out);
+        }
     }
 
     fn read(input: &mut &[u8]) -> Option<Self> {
@@ -153,9 +198,13 @@ impl Wire for Stack {
         let packed = u32::read(input)?;
         Some(Self {
             block,
-            count: packed & 0xff,
+            count: packed & 0x7f,
             wear: (packed >> 8 & 0xfff) as u16,
             levels: std::array::from_fn(|place| (packed >> (20 + place * 3) & 7) as u8),
+            name: match packed & NAMED {
+                0 => String::new(),
+                _ => Wire::read(input)?,
+            },
         })
     }
 }
@@ -166,6 +215,7 @@ mod tests {
 
     #[test]
     fn anvils_repair_and_put_powers_together() {
+        let forge = |first: &Stack, second: &Stack| super::forge(first, second, "");
         let tool = |wear, levels| Stack {
             wear,
             levels,
@@ -188,6 +238,20 @@ mod tests {
         assert_eq!((forged.used, forged.price), (1, 2 * (4 + 2) + 2));
         let best = tool(0, [5, 3, 0, 1]);
         assert_eq!(forge(&best, &best), None, "nothing gets better");
+
+        // Anything can be named, and repaired at the same time.
+        let nothing = Stack::new(Block::Air, 0);
+        let dirt = Stack::new(Block::Dirt, 64);
+        assert_eq!(super::forge(&nothing, &nothing, "Bob"), None);
+        let named = super::forge(&dirt, &nothing, " Bob's  ").unwrap();
+        assert_eq!((named.price, named.used, named.made.count), (1, 0, 64));
+        assert_eq!(named.made.name(), "Bob's");
+        assert_eq!(super::forge(&named.made, &nothing, "Bob's"), None);
+        let plain = super::forge(&named.made, &nothing, "").unwrap();
+        assert_eq!((plain.made, plain.price), (dirt, 1));
+        let both = super::forge(&tool(100, [0; 4]), &iron(5), "Digger").unwrap();
+        assert_eq!((both.price, both.made.wear), (3, 0));
+        assert_eq!(stack_name("a\n\u{e9}b"), "ab");
     }
 
     #[test]
@@ -197,6 +261,7 @@ mod tests {
             count: 1,
             wear: 1560,
             levels: [5, 3, 2, 0],
+            name: "Biter".into(),
         };
         let mut bytes = Vec::new();
         sword.write(&mut bytes);
@@ -204,6 +269,7 @@ mod tests {
         assert_eq!(sword.level(Power::Looting), 2);
         assert_eq!(sword.level(Power::Fortune), 0);
         assert!(sword.title().contains("Sharpness 5"));
+        assert!(sword.title().starts_with("Biter: "));
         let old = [&[Block::Dirt as u8][..], &64_u32.to_le_bytes()].concat();
         assert_eq!(
             Stack::read(&mut old.as_slice()),
