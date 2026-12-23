@@ -94,6 +94,7 @@ Part 6, a richer world:
 40. [x] Wolves, wild or tame
 41. [x] Rails, powered or not, and minecarts
 42. [x] Golden apples, milk, eggs and cakes
+43. [x] Dungeons
 
 ## Rules
 

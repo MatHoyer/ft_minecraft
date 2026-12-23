@@ -623,11 +623,12 @@ pub enum Block {
     EatenCake4,
     EatenCake5,
     EatenCake6,
+    MossyCobblestone,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 619] = {
+    pub const ALL: [Self; 620] = {
         use Block::*;
         [
             Air,
@@ -1249,6 +1250,7 @@ impl Block {
             EatenCake4,
             EatenCake5,
             EatenCake6,
+            MossyCobblestone,
         ]
     };
 
@@ -1377,7 +1379,8 @@ impl Block {
             CraftingTable | Chest => 2.5,
             Door => 3.0,
             Tnt => 0.0,
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone
+            | MossyCobblestone => 2.0,
             Stone | StoneBrick => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
             Sandstone => 0.8,
@@ -1417,7 +1420,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::EatenCake6),
+            Some(&Block::MossyCobblestone),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

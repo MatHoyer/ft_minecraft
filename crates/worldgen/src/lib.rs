@@ -1,5 +1,6 @@
 mod biome;
 mod city;
+mod dungeon;
 mod end;
 mod features;
 mod nether;
@@ -12,6 +13,7 @@ use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
 pub use city::City;
+pub use dungeon::Dungeon;
 pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
@@ -118,6 +120,9 @@ impl Generator {
         for column in around() {
             features::add_trees(self, &mut draft, column);
         }
+        if let Some(dungeon) = self.dungeon(position) {
+            dungeon.draw(self.seed, &mut draft);
+        }
         Stronghold::near(self.seed, position).draw(&mut draft);
         if let Some(village) = Village::near(self, position) {
             village.draw(self, &mut draft);
@@ -149,7 +154,13 @@ impl Generator {
         (home == column).then_some(place)
     }
 
-    /// The monster spawners around a column.
+    /// The dungeon in a column. Too slow to be asked for all the time.
+    pub fn dungeon(&self, column: IVec2) -> Option<Dungeon> {
+        let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
+        is_here.then(|| Dungeon::find(self, column)).flatten()
+    }
+
+    /// The monster spawners of the fortress around a column.
     pub fn spawners(&self, column: IVec2) -> Vec<IVec3> {
         match Realm::at(column.x * CHUNK_SIZE) {
             Realm::Nether => Fortress::near(self.seed, column).spawners().into(),

@@ -24,7 +24,7 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
     VIEW_COLUMNS, World, background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Biome, City, Generator, Stronghold};
+use worldgen::{ARRIVAL, Biome, City, Dungeon, Generator, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
@@ -138,6 +138,8 @@ pub struct Game {
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
     spawners: HashMap<IVec3, f64>,
+    /// Of the columns that someone came close to.
+    dungeons: HashMap<IVec2, Option<Dungeon>>,
     next_id: u32,
     /// For what changes alone.
     random: u32,
@@ -213,6 +215,7 @@ impl Game {
             crystals,
             clouds: Vec::new(),
             spawners: HashMap::new(),
+            dungeons: HashMap::new(),
             next_id: id_of_boat + boats.len() as u32,
             boats,
             bobbers: Vec::new(),
@@ -937,7 +940,9 @@ impl Game {
         if !self.save.is_touched(position) {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
-                stacks[slot] = treasure(position, self.luck());
+                let dungeon = self.dungeon(world::split(position).0.xz());
+                let is_in_dungeon = dungeon.is_some_and(|d| d.chests().contains(&position));
+                stacks[slot] = treasure(position, is_in_dungeon, self.luck());
             }
             let column = world::split(position).0.xz();
             let city =
@@ -2693,16 +2698,41 @@ impl Game {
         }
     }
 
+    /// Finds it only once.
+    fn dungeon(&mut self, column: IVec2) -> Option<Dungeon> {
+        let generator = &self.generator;
+        let find = || generator.dungeon(column);
+        *self.dungeons.entry(column).or_insert_with(find)
+    }
+
     /// Cages that make monsters while someone is near.
     fn tick_spawners(&mut self, seconds: f64) {
         const NEAR: f64 = 16.0;
         const MOST: usize = 4;
         const PAUSE: f64 = 12.0;
-        let columns = self.players.iter().map(|p| column_of(p.body.position));
-        let near: HashSet<IVec3> = columns
-            .flat_map(|column| self.generator.spawners(column))
+        let columns: Vec<IVec2> = self
+            .players
+            .iter()
+            .map(|p| column_of(p.body.position))
             .collect();
-        for position in near {
+        let mut near: HashMap<IVec3, MonsterKind> = columns
+            .iter()
+            .flat_map(|column| self.generator.spawners(*column))
+            .map(|place| (place, MonsterKind::Blaze))
+            .collect();
+        for column in columns {
+            for side in columns_around(1) {
+                if let Some(dungeon) = self.dungeon(column + side) {
+                    let kind = match dungeon.luck % 4 {
+                        0 | 1 => MonsterKind::Zombie,
+                        2 => MonsterKind::Skeleton,
+                        _ => MonsterKind::Spider,
+                    };
+                    near.insert(dungeon.spawner(), kind);
+                }
+            }
+        }
+        for (position, kind) in near {
             let middle = position.as_dvec3() + 0.5;
             let is_close = |place: DVec3| place.distance(middle) < NEAR;
             let is_awake = self.world.block(position) == Block::Spawner
@@ -2716,7 +2746,6 @@ impl Game {
                 continue;
             }
             *until = PAUSE;
-            let kind = MonsterKind::Blaze;
             let around = self
                 .monsters
                 .iter()
@@ -2725,7 +2754,11 @@ impl Game {
             for _ in around..MOST.min(around + 2) {
                 let (id, luck) = (self.new_id(), self.luck());
                 let offset = DVec3::new((luck % 7) as f64 - 3.0, 0.0, (luck / 7 % 7) as f64 - 3.0);
-                if let Some(place) = self.floor_near(middle + offset) {
+                // Torches stop the others.
+                let place = self
+                    .floor_near(middle + offset)
+                    .filter(|place| kind == MonsterKind::Blaze || self.is_dark(*place));
+                if let Some(place) = place {
                     self.monsters.push(Monster::new(id, kind, place));
                 }
             }
@@ -3046,7 +3079,7 @@ impl Game {
 }
 
 /// What can be in the chests of a fortress, a stronghold or a house. `luck` is any number.
-fn treasure(chest: IVec3, luck: u32) -> Stack {
+fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
     use Block::*;
     let fortress = [
         (GoldIngot, 5),
@@ -3103,9 +3136,26 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
         (DiamondHelmet, 1),
         (DiamondBoots, 1),
     ];
+    let dungeon = [
+        (Bread, 2),
+        (Wheat, 4),
+        (Bucket, 1),
+        (Redstone, 4),
+        (Coal, 4),
+        (Bone, 8),
+        (Gunpowder, 8),
+        (String, 8),
+        (IronIngot, 4),
+        (GoldIngot, 3),
+        (MelonSeeds, 3),
+        (PumpkinSeeds, 3),
+        (Rail, 8),
+        (GoldenApple, 1),
+    ];
     let all = match Realm::at(chest.x) {
         Realm::Nether => &fortress[..],
         Realm::End => &city,
+        _ if is_in_dungeon => &dungeon,
         // Under the sea level.
         _ if chest.y < 60 => &stronghold,
         _ => &house,
@@ -4462,6 +4512,58 @@ mod tests {
         }
         let eggs = game.items.iter().filter(|i| i.stack.block == Block::Egg);
         assert!((1..=2).contains(&eggs.count()));
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn dungeons_wake_up_in_the_dark_and_have_chests() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_dungeon_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let column = (0..900)
+            .map(|i| IVec2::new(i % 30 - 15, i / 30 - 15))
+            .find(|column| game.dungeon(*column).is_some())
+            .unwrap();
+        let dungeon = game.dungeon(column).unwrap();
+        for side in columns_around(1) {
+            let blocks = game.generator.column(column + side);
+            game.world.columns.insert(column + side, blocks);
+        }
+        let (outbox, _messages) = Outbox::for_tests();
+        let spawner = dungeon.spawner();
+        let saved = SavedPlayer {
+            position: (spawner + IVec3::X * 2).as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+            health: MAX_HEALTH,
+            inventory: Vec::new(),
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+            creative: false,
+            effects: Effects::default(),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let torch = spawner + IVec3::Z * 2;
+        game.set_block(torch, Block::Torch);
+        game.tick_spawners(2.0);
+        assert!(game.monsters.is_empty(), "there is light");
+        game.set_block(torch, Block::Air);
+        for _ in 0..5 {
+            game.tick_spawners(13.0);
+        }
+        assert!((2..=4).contains(&game.monsters.len()));
+        let kind = game.monsters[0].kind;
+        assert!(game.monsters.iter().all(|monster| monster.kind == kind));
+
+        let chest = dungeon.chests()[0];
+        game.fill_chest(chest);
+        let things = game.chests[&chest].iter().filter(|stack| stack.count > 0);
+        assert!(things.count() >= 2);
+        game.set_block(spawner, Block::Air);
+        game.monsters.clear();
+        game.tick_spawners(13.0);
+        assert!(game.monsters.is_empty(), "it was broken");
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

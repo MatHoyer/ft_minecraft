@@ -631,6 +631,38 @@ fn the_nether_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_dungeon_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let dungeon = world::columns_around(12)
+        .into_iter()
+        .find_map(|column| generator.dungeon(column))
+        .expect("a dungeon near the start");
+    let mut terrain = Terrain::new();
+    let corner = DVec3::new(
+        0.5 - dungeon.half.x as f64,
+        2.8,
+        0.5 + dungeon.half.y as f64,
+    );
+    let place = dungeon.center.as_dvec3() + corner;
+    load(&mut terrain, generator, place);
+    for side in [IVec3::new(-2, 1, -1), IVec3::new(1, 1, 2)] {
+        terrain.set_block(dungeon.center + side, Block::Torch);
+    }
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(std::f32::consts::FRAC_PI_4, -0.35);
+    let mut boxes = Boxes::default();
+    for chest in dungeon.chests() {
+        let corner = camera.chunk_corner();
+        boxes.furniture(Block::Chest, 0, chest, corner, Light { sky: 0, lamp: 160 });
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "dungeon");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn the_way_to_the_end_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

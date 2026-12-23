@@ -90,12 +90,14 @@ impl Block {
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
         match self.material() {
-            Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
-            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
-            | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
-            | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable
-            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
-            | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail => Some(Tool::Pickaxe),
+            Stone | Cobblestone | MossyCobblestone | Furnace | LitFurnace | Sandstone | RedClay
+            | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian
+            | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
+            | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
+            | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur
+            | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail => {
+                Some(Tool::Pickaxe)
+            }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -159,7 +161,7 @@ impl Block {
     pub fn needed_pickaxe(self) -> Option<Block> {
         use Block::*;
         match self.material() {
-            Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
+            Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand => Some(WoodPickaxe),
             IronBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock => Some(IronPickaxe),
