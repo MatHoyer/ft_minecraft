@@ -3,7 +3,10 @@
 use crate::{Block, Tool};
 
 /// Levels of the powers of a thing, in the order of `Block::powers`.
-pub type Levels = [u8; 4];
+pub type Levels = [u8; POWERS];
+
+/// The most that one thing can have.
+pub const POWERS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Power {
@@ -18,6 +21,19 @@ pub enum Power {
     FeatherFalling,
     Respiration,
     Unbreaking,
+    /// Pushes further, by hand or with arrows.
+    Knockback,
+    Punch,
+    /// Set fire, by hand or with arrows.
+    FireAspect,
+    Flame,
+    /// Hurts who hits.
+    Thorns,
+    /// Experience repairs it.
+    Mending,
+    /// For fishing: faster, and better.
+    Lure,
+    SeaLuck,
 }
 
 impl Power {
@@ -34,6 +50,14 @@ impl Power {
             Self::FeatherFalling => "Feather Falling",
             Self::Respiration => "Respiration",
             Self::Unbreaking => "Unbreaking",
+            Self::Knockback => "Knockback",
+            Self::Punch => "Punch",
+            Self::FireAspect => "Fire Aspect",
+            Self::Flame => "Flame",
+            Self::Thorns => "Thorns",
+            Self::Mending => "Mending",
+            Self::Lure => "Lure",
+            Self::SeaLuck => "Luck of the Sea",
         }
     }
 
@@ -42,7 +66,9 @@ impl Power {
             Self::Sharpness | Self::Efficiency | Self::Strength => 5,
             Self::Protection | Self::FeatherFalling => 4,
             Self::Looting | Self::Fortune | Self::Respiration | Self::Unbreaking => 3,
-            Self::SilkTouch | Self::Infinity => 1,
+            Self::Thorns | Self::Lure | Self::SeaLuck => 3,
+            Self::Knockback | Self::Punch | Self::FireAspect => 2,
+            Self::SilkTouch | Self::Infinity | Self::Flame | Self::Mending => 1,
         }
     }
 }
@@ -82,21 +108,38 @@ impl Block {
         tool.or(self.armor().map(|(material, _)| ARMOR[material]))
     }
 
-    /// What it can get: the main one first.
-    pub fn powers(self) -> [Option<Power>; 4] {
+    /// What it can get: the main one first. The place of each is saved with worlds.
+    pub fn powers(self) -> [Option<Power>; POWERS] {
         use Power::*;
-        let others = [Some(Unbreaking), None, None];
-        let [first, third, fourth] = match (self.tool(), self.armor()) {
-            (Some((Tool::Sword, _)), _) => [Some(Sharpness), Some(Looting), None],
-            (Some((Tool::Hoe, _)), _) => return [None; 4],
-            (Some(_), _) => [Some(Efficiency), Some(Fortune), Some(SilkTouch)],
-            (_, Some((_, 0))) => [Some(Protection), Some(Respiration), None],
-            (_, Some((_, 3))) => [Some(Protection), Some(FeatherFalling), None],
-            (_, Some(_)) => [Some(Protection), None, None],
-            _ if self == Self::Bow => [Some(Strength), Some(Infinity), None],
-            _ => return [None; 4],
+        const NONE: [Option<Power>; POWERS] = [None; POWERS];
+        let [first, third, fourth, fifth, sixth] = match (self.tool(), self.armor()) {
+            (Some((Tool::Sword, _)), _) => [
+                Some(Sharpness),
+                Some(Looting),
+                None,
+                Some(Knockback),
+                Some(FireAspect),
+            ],
+            (Some((Tool::Hoe, _)), _) => return NONE,
+            (Some(_), _) => [Some(Efficiency), Some(Fortune), Some(SilkTouch), None, None],
+            (_, Some((_, 0))) => [Some(Protection), Some(Respiration), None, None, None],
+            (_, Some((_, 1))) => [Some(Protection), None, None, Some(Thorns), None],
+            (_, Some((_, 3))) => [Some(Protection), Some(FeatherFalling), None, None, None],
+            (_, Some(_)) => [Some(Protection), None, None, None, None],
+            _ if self == Self::Bow => [
+                Some(Strength),
+                Some(Infinity),
+                None,
+                Some(Punch),
+                Some(Flame),
+            ],
+            _ if self == Self::FishingRod => [Some(Lure), Some(SeaLuck), None, None, None],
+            _ => return NONE,
         };
-        [first, others[0], third, fourth]
+        let others = [Some(Unbreaking), Some(Mending)];
+        [
+            first, others[0], third, fourth, fifth, sixth, others[1], None,
+        ]
     }
 
     pub fn can_be_enchanted(self) -> bool {
@@ -105,16 +148,22 @@ impl Block {
 
     /// The powers a table gives. `strength` goes from 1 to 30, `luck` is any number.
     pub fn enchanted(self, strength: u32, luck: u32) -> Levels {
-        let mut levels = [0; 4];
+        let mut levels = [0; POWERS];
         for (place, power) in self.powers().into_iter().enumerate() {
             let Some(power) = power else {
                 continue;
             };
             let level = (strength * power.most() as u32).div_ceil(30) as u8;
-            let luck = luck >> (place * 7);
+            let luck = luck.rotate_right(place as u32 * 7);
             if place == 0 {
                 levels[0] = level;
-            } else if luck % 64 < strength + 10 {
+            } else if luck % 64
+                < if power == Power::Mending {
+                    strength / 4
+                } else {
+                    strength + 10
+                }
+            {
                 levels[place] = level.saturating_sub((luck >> 6 & 1) as u8).max(1);
             }
         }

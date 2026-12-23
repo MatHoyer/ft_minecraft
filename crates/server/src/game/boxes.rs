@@ -94,7 +94,7 @@ mod tests {
         let pockets = &mut game.players[0].pockets;
         let sword = Stack {
             wear: 7,
-            levels: [3, 0, 0, 0],
+            levels: [3, 0, 0, 0, 0, 0, 0, 0],
             ..Stack::new(Block::IronSword, 1)
         };
         for stack in [Stack::boxed(0), sword.clone(), Stack::boxed(0)] {

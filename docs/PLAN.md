@@ -131,6 +131,7 @@ Part 6, a richer world:
 77. [x] Clay, bricks, and terracotta, concrete and glass of 16 colors
 78. [x] Item frames and armor stands
 79. [x] Compasses and clocks
+80. [x] Knockback, fire, thorns, mending, and powers for fishing rods
 
 ## Rules
 

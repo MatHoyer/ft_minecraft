@@ -256,6 +256,24 @@ impl Pockets {
         pieces.iter().map(|piece| piece.level(power)).sum()
     }
 
+    /// Repairs what is held or worn with experience. Returns what is left of it.
+    pub fn mend(&mut self, selected: u8, mut points: u32) -> u32 {
+        const USES_PER_POINT: u32 = 2;
+        let worn = ARMOR_START..ARMOR_START + 4;
+        for slot in [selected as usize].into_iter().chain(worn) {
+            let Some(stack) = self.slots.get_mut(slot) else {
+                continue;
+            };
+            if stack.level(Power::Mending) == 0 {
+                continue;
+            }
+            let used = points.min((stack.wear as u32).div_ceil(USES_PER_POINT));
+            stack.wear = stack.wear.saturating_sub((used * USES_PER_POINT) as u16);
+            points -= used;
+        }
+        points
+    }
+
     /// For what is alone in its slot: an empty bucket after a full one.
     pub fn turn_into(&mut self, slot: u8, block: Block) {
         if self.block(slot).is_some() {
@@ -658,14 +676,14 @@ mod tests {
     fn tools_wear_out_and_keep_their_wear() {
         let mut pockets = with(&[(Block::WoodPickaxe, 1), (Block::Dirt, 5)]);
         assert!(!pockets.wear_down(0, 1, 0) && !pockets.wear_down(1, 1, 0));
-        pockets.slots[0].levels = [2, 1, 0, 0];
+        pockets.slots[0].levels = [2, 1, 0, 0, 0, 0, 0, 0];
         assert!(!pockets.wear_down(0, 1, 1), "it resists half of the time");
         pockets.click(0, &LEFT);
         pockets.click(7, &LEFT);
         assert_eq!(pockets.stack(7).wear, 1);
         assert_eq!(pockets.stack(7).level(Power::Efficiency), 2);
         let taken = pockets.take_one(7);
-        assert_eq!((taken.wear, taken.levels), (1, [2, 1, 0, 0]));
+        assert_eq!((taken.wear, taken.levels), (1, [2, 1, 0, 0, 0, 0, 0, 0]));
         assert_eq!(pockets.give(taken).count, 0);
         let broken = (0..100).filter(|_| pockets.wear_down(0, 1, 0)).count();
         assert_eq!(broken, 1);

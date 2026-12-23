@@ -104,7 +104,7 @@ impl Wire for bool {
 /// when all of them did: worlds from that time can be read.
 const TWO_BYTES: u8 = u8::MAX;
 
-fn write_number(number: u16, out: &mut Vec<u8>) {
+pub(crate) fn write_number(number: u16, out: &mut Vec<u8>) {
     match u8::try_from(number) {
         Ok(small) if small != TWO_BYTES => out.push(small),
         _ => {
@@ -114,7 +114,7 @@ fn write_number(number: u16, out: &mut Vec<u8>) {
     }
 }
 
-fn read_number(input: &mut &[u8]) -> Option<u16> {
+pub(crate) fn read_number(input: &mut &[u8]) -> Option<u16> {
     match u8::read(input)? {
         TWO_BYTES => u16::read(input),
         small => Some(small.into()),

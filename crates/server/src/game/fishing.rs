@@ -2,7 +2,7 @@
 
 use glam::DVec3;
 use protocol::{Entity, EntityKind, Noise, Stack};
-use world::{Block, Body};
+use world::{Block, Body, Power};
 
 use super::Game;
 use crate::dragon::still;
@@ -30,10 +30,13 @@ impl Bobber {
     }
 }
 
-/// What comes out of the water. `luck` is any number.
-fn catch(luck: u32) -> Stack {
+/// What comes out of the water. `luck` is any number, `level` the one of
+/// `Power::SeaLuck`.
+fn catch(luck: u32, level: u8) -> Stack {
     let which = luck / 100;
-    match luck % 100 {
+    // Two more treasures of 100 with each level.
+    let shift = 2 * level.min(3) as u32;
+    match luck % 100 + shift {
         0..85 => Stack::new(Block::RawFish, 1),
         85..95 => {
             const LOST: [Block; 8] = [
@@ -62,8 +65,13 @@ fn catch(luck: u32) -> Stack {
 }
 
 impl Game {
-    fn seconds_to_bite(&mut self) -> f64 {
-        5.0 + (self.luck() % 200) as f64 / 10.0
+    /// For the rod of this player.
+    fn seconds_to_bite(&mut self, owner: u32) -> f64 {
+        const SECONDS_PER_LEVEL: f64 = 5.0;
+        let rod = self.players.iter().find(|player| player.id == owner);
+        let level = rod.map_or(0, |player| player.held().level(Power::Lure));
+        let seconds = 5.0 + (self.luck() % 200) as f64 / 10.0;
+        (seconds - level as f64 * SECONDS_PER_LEVEL).max(1.0)
     }
 
     /// Throws the line, or pulls it back.
@@ -75,7 +83,8 @@ impl Game {
             if !bobber.is_bitten() {
                 return;
             }
-            let caught = catch(self.luck());
+            let level = self.players[index].held().level(Power::SeaLuck);
+            let caught = catch(self.luck(), level);
             let player = &mut self.players[index];
             let left = player.pockets.give(caught);
             player.send_inventory();
@@ -90,7 +99,7 @@ impl Game {
         let mut body = Body::new(player.eyes(), 0.12, 0.25);
         body.velocity = player.look() * 15.0 + DVec3::Y * 3.0;
         let eyes = player.eyes();
-        let (id, until_bite) = (self.new_id(), self.seconds_to_bite());
+        let (id, until_bite) = (self.new_id(), self.seconds_to_bite(owner));
         self.bobbers.push(Bobber {
             id,
             owner,
@@ -129,7 +138,7 @@ impl Game {
                     bobber.body.velocity.y = -1.6;
                 }
                 if bobber.until_bite < -SECONDS_OF_BITE {
-                    bobber.until_bite = self.seconds_to_bite();
+                    bobber.until_bite = self.seconds_to_bite(bobber.owner);
                 }
             }
             self.bobbers.push(bobber);
@@ -217,11 +226,17 @@ mod tests {
 
     #[test]
     fn mostly_fish_come_out_of_the_water() {
-        let all: Vec<_> = (0..70_000).map(catch).collect();
+        let all: Vec<_> = (0..70_000).map(|luck| catch(luck, 0)).collect();
         let count = |block| all.iter().filter(|stack| stack.block == block).count();
         assert_eq!(count(Block::RawFish), 59_500);
         assert!(count(Block::Bone) > 500 && count(Block::Book) > 500);
         let is_better = |stack: &Stack| stack.is_enchanted();
         assert!(all.iter().any(is_better));
+        let tags = |level| {
+            (0..70_000)
+                .filter(|luck| catch(*luck, level).block == Block::NameTag)
+                .count()
+        };
+        assert!(tags(3) > tags(0) * 2);
     }
 }
