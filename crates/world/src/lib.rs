@@ -1,3 +1,4 @@
+mod armor;
 mod block;
 mod chunk;
 mod day;
@@ -14,6 +15,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use glam::{IVec2, IVec3, Vec3Swizzles};
 
+pub use armor::{fall_damage, soften};
 pub use block::Block;
 pub use chunk::Chunk;
 pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};

@@ -21,14 +21,15 @@ pub const INVENTORY_SLOTS: usize = 36;
 pub const HAND_SLOTS: usize = 9;
 /// After the inventory come the 9 cells of the crafting grid, what it makes,
 /// what the mouse carries, then the input, fuel and output of a furnace,
-/// and what is in a chest.
+/// what is in a chest, and the armor, from head to feet.
 pub const GRID_START: usize = INVENTORY_SLOTS;
 pub const RESULT_SLOT: usize = GRID_START + 9;
 pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
 pub const FURNACE_START: usize = CARRIED_SLOT + 1;
 pub const CHEST_START: usize = FURNACE_START + 3;
 pub const CHEST_SLOTS: usize = 27;
-pub const SHOWN_SLOTS: usize = CHEST_START + CHEST_SLOTS;
+pub const ARMOR_START: usize = CHEST_START + CHEST_SLOTS;
+pub const SHOWN_SLOTS: usize = ARMOR_START + 4;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
@@ -66,6 +67,10 @@ wire! {
         Use { target: u32 },
         /// Takes a bite of what is in a slot.
         Eat { slot: u8 },
+        /// Puts on the armor in a slot.
+        Wear { slot: u8 },
+        /// Touched the ground after falling this many blocks.
+        Land { blocks: f32 },
     }
 
     pub enum ToClient {
@@ -134,7 +139,7 @@ wire! {
     }
 
     pub enum EntityKind {
-        Player { held: Block },
+        Player { held: Block, armor: Armor },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },
@@ -157,6 +162,14 @@ wire! {
         /// These two go up by one each time it happens.
         pub swings: u8,
         pub hurts: u8,
+    }
+
+    /// Air for what isn't there.
+    pub struct Armor {
+        pub helmet: Block,
+        pub chestplate: Block,
+        pub leggings: Block,
+        pub boots: Block,
     }
 
     pub struct Stack {

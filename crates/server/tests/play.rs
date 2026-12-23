@@ -255,7 +255,7 @@ fn things_are_held_thrown_and_taken_by_a_friend() {
     bob.wait("to see what she holds", |c| {
         c.others
             .iter()
-            .any(|other| matches!(other.kind, EntityKind::Player { held } if held == kind))
+            .any(|other| matches!(other.kind, EntityKind::Player { held, .. } if held == kind))
     });
     alice.wait("to have moved it", |c| c.inventory[4] == (kind, 1));
     // Up: it falls back on both, who stand at the same place.

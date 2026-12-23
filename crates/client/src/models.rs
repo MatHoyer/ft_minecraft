@@ -1,7 +1,7 @@
 //! Everything made of boxes that move: players, monsters, items, our own hand.
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
-use protocol::{EntityKind, Species};
+use protocol::{Armor, EntityKind, Species};
 use world::Block;
 
 use crate::{
@@ -10,7 +10,7 @@ use crate::{
     lamp_light::Light,
     mesh::FACES,
     particles::Particle,
-    textures::{Skin, block_layer, item_pixels},
+    textures::{ARMOR_COLORS, Skin, block_layer, item_pixels},
 };
 
 #[repr(C)]
@@ -311,6 +311,58 @@ impl Boxes {
         for x in [-3.0, 1.0] {
             let (min, max) = (Vec3::new(x, 1.0, -0.5), Vec3::new(x + 2.0, 2.0, 0.5));
             self.part(transform, min, max, look);
+        }
+    }
+
+    /// Over the body of a player, a bit bigger than it.
+    fn armor(
+        &mut self,
+        armor: &Armor,
+        feet: Mat4,
+        head: Mat4,
+        step: f32,
+        right_arm: f32,
+        light: Light,
+    ) {
+        let look = |piece: Block| {
+            let (material, _) = piece.armor()?;
+            Some(Look {
+                front: Skin::Armor.layer(),
+                rest: Skin::Armor.layer(),
+                // Tints are amounts of light, not colors of a screen.
+                tint: ARMOR_COLORS[material]
+                    .map(|part| ((part as f32 / 255.0).powf(2.2) * 255.0) as u8),
+                light,
+            })
+        };
+        let joint = |x: f32, y: f32, angle: f32| {
+            feet * Mat4::from_translation(Vec3::new(x, y, 0.0)) * Mat4::from_rotation_x(angle)
+        };
+        let legs = [joint(-0.13, 0.72, step), joint(0.13, 0.72, -step)];
+        let mut part = |transform, min: [f32; 3], max: [f32; 3], look| {
+            self.part(transform, min.into(), max.into(), look);
+        };
+        if let Some(look) = look(armor.helmet) {
+            let neck = feet * Mat4::from_translation(Vec3::Y * 1.37) * head;
+            part(neck, [-0.25, 0.27, -0.25], [0.25, 0.48, 0.25], look);
+            part(neck, [-0.25, 0.04, -0.1], [0.25, 0.27, 0.25], look);
+        }
+        if let Some(look) = look(armor.chestplate) {
+            part(feet, [-0.28, 0.76, -0.16], [0.28, 1.39, 0.16], look);
+            for arm in [joint(-0.35, 1.35, -step), joint(0.35, 1.35, right_arm)] {
+                part(arm, [-0.13, -0.28, -0.13], [0.13, 0.03, 0.13], look);
+            }
+        }
+        if let Some(look) = look(armor.leggings) {
+            part(feet, [-0.265, 0.68, -0.145], [0.265, 0.84, 0.145], look);
+            for leg in legs {
+                part(leg, [-0.135, -0.48, -0.135], [0.135, 0.0, 0.135], look);
+            }
+        }
+        if let Some(look) = look(armor.boots) {
+            for leg in legs {
+                part(leg, [-0.15, -0.725, -0.17], [0.15, -0.46, 0.15], look);
+            }
         }
     }
 
@@ -665,7 +717,7 @@ impl Boxes {
                 );
                 let right = arms + step * quiet + hit * 1.6;
                 limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
-                if let EntityKind::Player { held } = creature.kind
+                if let EntityKind::Player { held, .. } = creature.kind
                     && held != Block::Air
                 {
                     let hand = feet
@@ -693,6 +745,9 @@ impl Boxes {
                     Vec3::new(0.22, 0.44, 0.22),
                     look(face, back),
                 );
+                if let EntityKind::Player { armor, .. } = &creature.kind {
+                    self.armor(armor, feet, head, step, right, light);
+                }
             }
         }
     }

@@ -145,8 +145,12 @@ impl Game {
     pub fn update(&mut self, device: &wgpu::Device, chunks: &mut Chunks, seconds: f64) {
         self.receive(chunks);
         let before = self.player.body.position;
-        self.player
-            .update(&self.terrain.world, &self.held_keys, seconds);
+        let blocks = self
+            .player
+            .update(&self.terrain.world, &self.held_keys, seconds) as f32;
+        if world::fall_damage(blocks) > 0 {
+            self.connection.send(ToServer::Land { blocks });
+        }
         self.creatures.update(seconds);
         self.play_steps(self.player.body.position - before);
         self.sway = self.player.bob(self.step, seconds);
@@ -384,6 +388,11 @@ impl Game {
             // Once per press.
             self.held_button = None;
             return self.shoot(1.0);
+        }
+        if button == MouseButton::Right && self.in_hand().armor().is_some() {
+            self.held_button = None;
+            let slot = self.selected as u8;
+            return self.connection.send(ToServer::Wear { slot });
         }
         if button == MouseButton::Right
             && let Some(target) = creature
@@ -665,6 +674,7 @@ impl Game {
         hud::inventory(&mut ui, &self.inventory, self.selected);
         hud::health(&mut ui, self.health);
         hud::hunger(&mut ui, self.food);
+        hud::armor(&mut ui, &self.inventory);
         if self.show_stats {
             let position = self.player.body.position.floor();
             let lines = [

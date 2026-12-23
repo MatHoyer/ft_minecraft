@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
-use protocol::{Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
+use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
 use world::{Block, Body, FACINGS};
 
 use worldgen::Biome;
@@ -207,10 +207,17 @@ impl Player {
     }
 
     pub fn entity(&self) -> Entity {
+        let [helmet, chestplate, leggings, boots] = self.pockets.armor();
         Entity {
             id: self.id,
             kind: EntityKind::Player {
                 held: self.in_hand(),
+                armor: Armor {
+                    helmet,
+                    chestplate,
+                    leggings,
+                    boots,
+                },
             },
             position: self.body.position,
             yaw: self.yaw,

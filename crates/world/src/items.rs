@@ -21,6 +21,7 @@ impl Block {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
             || (Self::Shears as u8..=Self::Carrot as u8).contains(&(self as u8))
             || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
+            || self.armor().is_some()
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
@@ -29,7 +30,7 @@ impl Block {
         match self {
             Self::Shears | Self::Bow => 1,
             Self::EnderPearl => 16,
-            _ if self.tool().is_some() => 1,
+            _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
         }
     }

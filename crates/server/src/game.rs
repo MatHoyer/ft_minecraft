@@ -274,6 +274,18 @@ impl Game {
                     self.make_noise(Noise::Eat {}, position);
                 }
             }
+            ToServer::Wear { slot } => {
+                player.pockets.wear(slot);
+                player.send_inventory();
+                let position = player.eyes();
+                self.make_noise(Noise::Place {}, position);
+            }
+            ToServer::Land { blocks } => {
+                let damage = world::fall_damage(blocks);
+                if damage > 0 {
+                    self.wound(index, damage);
+                }
+            }
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
                 let position = player.eyes();
@@ -814,18 +826,10 @@ impl Game {
     }
 
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
-        let spawn = self.home(&self.players[index]);
-        self.make_noise(Noise::Hurt {}, self.players[index].body.position);
-        let player = &mut self.players[index];
-        player.hurts = player.hurts.wrapping_add(1);
-        player.hunger.tire(0.1);
-        player.health = player.health.saturating_sub(damage);
-        if player.health == 0 {
-            log::info!("{} died", player.name);
-            player.health = MAX_HEALTH;
-            player.hunger = Hunger::new(MOST, RESERVE);
-            player.teleport(spawn);
-        } else {
+        let player = &self.players[index];
+        let points = player.pockets.armor().map(Block::protection).iter().sum();
+        if self.wound(index, world::soften(damage, points)) {
+            let player = &mut self.players[index];
             let away = (player.body.position - from)
                 .with_y(0.0)
                 .normalize_or_zero();
@@ -833,9 +837,27 @@ impl Game {
                 velocity: away * 7.0 + DVec3::Y * 4.0,
             });
         }
+    }
+
+    /// Whatever they wear. Returns whether they are still alive.
+    fn wound(&mut self, index: usize, damage: u8) -> bool {
+        let spawn = self.home(&self.players[index]);
+        self.make_noise(Noise::Hurt {}, self.players[index].body.position);
+        let player = &mut self.players[index];
+        player.hurts = player.hurts.wrapping_add(1);
+        player.hunger.tire(0.1);
+        player.health = player.health.saturating_sub(damage);
+        let is_alive = player.health > 0;
+        if !is_alive {
+            log::info!("{} died", player.name);
+            player.health = MAX_HEALTH;
+            player.hunger = Hunger::new(MOST, RESERVE);
+            player.teleport(spawn);
+        }
         player.send(ToClient::Health {
             health: player.health,
         });
+        is_alive
     }
 
     fn make_noise(&mut self, noise: Noise, position: DVec3) {
