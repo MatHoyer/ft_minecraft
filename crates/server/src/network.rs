@@ -18,9 +18,19 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_WAITING_MESSAGES: usize = 2048;
 
 pub enum Event {
-    Connected { client: u32, outbox: Outbox },
-    Message { client: u32, message: ToServer },
-    Disconnected { client: u32 },
+    Connected {
+        client: u32,
+        outbox: Outbox,
+        /// Plays on the computer that runs the world.
+        is_local: bool,
+    },
+    Message {
+        client: u32,
+        message: ToServer,
+    },
+    Disconnected {
+        client: u32,
+    },
 }
 
 /// Messages waiting to be sent to one client. Dropping it closes the connection.
@@ -88,6 +98,7 @@ fn welcome(
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+    let is_local = stream.peer_addr()?.ip().is_loopback();
     let output = stream.try_clone()?;
     let (messages, queue) = mpsc::sync_channel(MAX_WAITING_MESSAGES);
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -96,7 +107,11 @@ fn welcome(
         waiting: waiting.clone(),
     };
     connections.fetch_add(1, Ordering::Relaxed);
-    let _ = events.send(Event::Connected { client, outbox });
+    let _ = events.send(Event::Connected {
+        client,
+        outbox,
+        is_local,
+    });
     thread::spawn(move || {
         if let Err(error) = write_messages(&output, &queue, &waiting) {
             log::debug!("client {client}: {error}");

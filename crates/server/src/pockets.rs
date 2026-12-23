@@ -63,6 +63,16 @@ impl Pockets {
         closed.slots
     }
 
+    /// Everything in the inventory and the armor, which are left empty.
+    pub fn empty(&mut self) -> Vec<Stack> {
+        let mut stacks = self.slots[..INVENTORY_SLOTS].to_vec();
+        stacks.extend_from_slice(&self.slots[ARMOR_START..ARMOR_START + 4]);
+        self.slots[..INVENTORY_SLOTS].fill(EMPTY);
+        self.slots[ARMOR_START..ARMOR_START + 4].fill(EMPTY);
+        stacks.retain(|stack| stack.count > 0);
+        stacks
+    }
+
     pub fn furnace(&self) -> [Stack; 3] {
         std::array::from_fn(|i| self.slots[FURNACE_START + i].clone())
     }

@@ -1,3 +1,4 @@
+mod chat;
 mod circuits;
 mod trees;
 
@@ -75,7 +76,8 @@ pub struct Game {
     offsets: Vec<IVec2>,
     spawn: DVec3,
     /// Connected, but didn't say their name yet.
-    strangers: HashMap<u32, Outbox>,
+    /// And whether they are on this computer.
+    strangers: HashMap<u32, (Outbox, bool)>,
     players: Vec<Player>,
     items: Vec<Item>,
     monsters: Vec<Monster>,
@@ -167,8 +169,12 @@ impl Game {
 
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::Connected { client, outbox } => {
-                self.strangers.insert(client, outbox);
+            Event::Connected {
+                client,
+                outbox,
+                is_local,
+            } => {
+                self.strangers.insert(client, (outbox, is_local));
             }
             Event::Message {
                 client,
@@ -190,7 +196,7 @@ impl Game {
     }
 
     fn join(&mut self, client: u32, version: u32, name: &str) {
-        let Some(outbox) = self.strangers.remove(&client) else {
+        let Some((outbox, is_local)) = self.strangers.remove(&client) else {
             return;
         };
         if version != protocol::VERSION {
@@ -206,15 +212,20 @@ impl Game {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         });
-        log::info!("{name} joined");
+        self.tell_all(&format!("{name} joined"));
         let mut player = Player::new(client, name, outbox, saved);
+        player.is_operator = is_local || self.save.is_operator(&player.name);
         player.send(ToClient::Welcome {
             id: client,
             position: player.body.position,
         });
         player.send(ToClient::Health {
             health: player.health,
+        });
+        player.send(ToClient::Mode {
+            creative: player.creative,
         });
         player.send(ToClient::Time { seconds: self.time });
         player.send_inventory();
@@ -258,7 +269,14 @@ impl Game {
                 if player.can_reach(block) && kind.is_breakable() && !is_hard && block.y > 0 {
                     let held = player.held().clone();
                     player.hunger.tire(0.005);
+                    let (items, orbs) = (self.items.len(), self.orbs.len());
+                    let is_creative = player.creative;
                     self.break_block(block, &held);
+                    if is_creative && kind.base() != Block::Chest && !kind.is_furnace() {
+                        // They have as many as they want.
+                        self.items.truncate(items);
+                        self.orbs.truncate(orbs);
+                    }
                     if kind.seconds_to_break(Block::Air) > 0.0 {
                         let is_sword = matches!(held.block.tool(), Some((Tool::Sword, _)));
                         self.use_tool(index, 1 + is_sword as u16);
@@ -389,6 +407,7 @@ impl Game {
                     self.wound(index, damage);
                 }
             }
+            ToServer::Say { text } => self.say(index, &text),
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
                 let position = player.eyes();
@@ -771,6 +790,7 @@ impl Game {
             }
             let player = &mut self.players[index];
             match held.left_over() {
+                _ if player.creative => {}
                 Some(block) if block == held => {
                     player.pockets.wear_down(slot, 1, 0);
                 }
@@ -1526,6 +1546,9 @@ impl Game {
 
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
         let player = &self.players[index];
+        if player.creative {
+            return;
+        }
         let points = player.pockets.armor().map(Block::protection).iter().sum();
         let damage_left = world::soften(damage, points);
         let magic = player.pockets.armor_level(Power::Protection);
@@ -1552,7 +1575,10 @@ impl Game {
 
     /// Whatever they wear. Returns whether they are still alive.
     fn wound(&mut self, index: usize, damage: u8) -> bool {
-        let spawn = self.home(&self.players[index]);
+        // Only the void hurts them.
+        if self.players[index].creative && damage < u8::MAX {
+            return true;
+        }
         self.make_noise(Noise::Hurt {}, self.players[index].body.position);
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
@@ -1560,16 +1586,47 @@ impl Game {
         player.health = player.health.saturating_sub(damage);
         let is_alive = player.health > 0;
         if !is_alive {
-            log::info!("{} died", player.name);
-            player.health = MAX_HEALTH;
-            player.hunger = Hunger::new(MOST, RESERVE);
-            player.fire = 0.0;
-            player.teleport(spawn);
+            self.die(index);
         }
+        let player = &mut self.players[index];
         player.send(ToClient::Health {
             health: player.health,
         });
         is_alive
+    }
+
+    /// They start again from their bed, and what they had stays there.
+    fn die(&mut self, index: usize) {
+        let home = self.home(&self.players[index]);
+        self.close_pockets(index);
+        let player = &mut self.players[index];
+        let place = player.body.position;
+        let things = player.pockets.empty();
+        let (level, _) = std::mem::take(&mut player.experience);
+        player.health = MAX_HEALTH;
+        player.hunger = Hunger::new(MOST, RESERVE);
+        player.fire = 0.0;
+        player.asleep = None;
+        player.teleport(home);
+        player.send_inventory();
+        player.send_experience();
+        let name = player.name.clone();
+        for stack in things {
+            if self.items.len() >= MAX_ITEMS {
+                self.items.remove(0);
+            }
+            let id = self.new_id();
+            self.items
+                .push(Item::new(id, stack, place.floor().as_ivec3()));
+        }
+        self.add_experience(level.saturating_mul(7).min(100), place);
+        self.tell_all(&format!("{name} died"));
+        let place = Realm::local(place.floor());
+        let line = format!(
+            "Your things are at x {} y {} z {}, for 5 minutes",
+            place.x, place.y, place.z
+        );
+        self.players[index].answer(line);
     }
 
     fn make_noise(&mut self, noise: Noise, position: DVec3) {
@@ -1584,7 +1641,12 @@ impl Game {
     }
 
     fn move_monsters(&mut self, seconds: f64) {
-        let targets: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
+        // Too far to be seen: nobody hunts those who can't be hurt.
+        let place = |player: &Player| match player.creative {
+            true => DVec3::splat(1e9),
+            false => player.body.position,
+        };
+        let targets: Vec<DVec3> = self.players.iter().map(place).collect();
         let is_night = world::is_night(self.time);
         self.mind_stares();
         let mut deeds = Vec::new();
@@ -2452,7 +2514,7 @@ impl Game {
         }
         let gone: Vec<Player> = self.players.extract_if(.., |player| player.gone).collect();
         for player in &gone {
-            log::info!("{} left", player.name);
+            self.tell_all(&format!("{} left", player.name));
             self.save_player(player);
         }
         if !gone.is_empty() {
@@ -2595,6 +2657,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2641,6 +2704,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2690,6 +2754,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2752,6 +2817,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2829,6 +2895,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2893,6 +2960,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2964,6 +3032,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3085,6 +3154,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Alex".into(), outbox, saved));
@@ -3173,6 +3243,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3240,6 +3311,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3286,6 +3358,7 @@ mod tests {
                 home: None,
                 food: (MOST, RESERVE),
                 experience: (0, 0),
+                creative: false,
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -3318,6 +3391,80 @@ mod tests {
     }
 
     #[test]
+    fn commands_need_the_right_and_dying_costs_everything() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_chat_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        std::fs::write(folder.join("operators"), "someone\nbob\n").unwrap();
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let mut queues = Vec::new();
+        for (client, name) in [(1, "Alice"), (2, "Bob")] {
+            let (outbox, queue) = Outbox::for_tests();
+            queues.push(queue);
+            game.handle(Event::Connected {
+                client,
+                outbox,
+                is_local: false,
+            });
+            let version = protocol::VERSION;
+            let name = name.to_string();
+            let message = ToServer::Join { version, name };
+            game.handle(Event::Message { client, message });
+        }
+        let say = |game: &mut Game, index, text: &str| -> Vec<Vec<String>> {
+            game.act(index, ToServer::Say { text: text.into() });
+            let said = |message| match message {
+                ToClient::Said { line } => Some(line),
+                _ => None,
+            };
+            let lines = |queue: &std::sync::mpsc::Receiver<_>| {
+                queue.try_iter().filter_map(said).collect::<Vec<_>>()
+            };
+            queues.iter().map(lines).collect()
+        };
+        assert_eq!(say(&mut game, 0, "\n")[0], ["Bob joined"]);
+        let heard = say(&mut game, 0, " hi\u{7} there ");
+        assert_eq!(heard, [["<Alice> hi there"], ["<Alice> hi there"]]);
+        let heard = say(&mut game, 0, "/give diamond 3");
+        assert!(heard[1].is_empty() && game.players[0].pockets.block(0).is_none());
+        say(&mut game, 1, "/give diamond 3");
+        say(&mut game, 1, "/give iron helmet");
+        assert_eq!(game.players[1].pockets.stack(0).count, 3);
+        say(&mut game, 1, "/time night");
+        assert!(world::is_night(game.time));
+        say(&mut game, 1, "/time day");
+        assert!(!world::is_night(game.time));
+
+        let place = DVec3::new(10.5, 33.0, 10.5);
+        game.players[1].body.position = place;
+        game.players[1].experience = (4, 1);
+        say(&mut game, 0, "/tp bob");
+        assert_ne!(game.players[0].body.position, place, "not allowed");
+        say(&mut game, 1, "/mode creative");
+        assert!(game.wound(1, MAX_HEALTH) && game.players[1].saved().creative);
+        game.players[1].take_from_hand();
+        assert_eq!(
+            game.players[1].pockets.stack(0).count,
+            3,
+            "they never run out"
+        );
+        say(&mut game, 1, "/mode survival");
+        assert!(!game.wound(1, MAX_HEALTH));
+        let bob = &game.players[1];
+        assert_eq!((bob.health, bob.experience), (MAX_HEALTH, (0, 0)));
+        assert!(bob.pockets.saved().iter().all(|stack| stack.count == 0));
+        let fallen = |block| {
+            let same = game.items.iter().filter(|item| item.stack.block == block);
+            same.map(|item| item.stack.count).sum::<u32>()
+        };
+        assert_eq!((fallen(Block::Diamond), fallen(Block::IronHelmet)), (3, 1));
+        assert!(game.items[0].body.position.distance(place) < 2.0);
+        assert_eq!(game.orbs.iter().map(|orb| orb.points).sum::<u32>(), 28);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn shaped_blocks_follow_the_click_and_hang_on_walls() {
         let folder =
             std::env::temp_dir().join(format!("ft_minecraft_shapes_{}", std::process::id()));
@@ -3340,6 +3487,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         let player = Player::new(1, "Steve".to_string(), outbox, saved);
         game.players.push(player);
@@ -3414,6 +3562,7 @@ mod tests {
                 home: None,
                 food: (MOST, RESERVE),
                 experience: (0, 0),
+                creative: false,
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -3528,6 +3677,7 @@ mod tests {
             home: None,
             food: (6, 0.0),
             experience: (0, 0),
+            creative: false,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3573,6 +3723,7 @@ mod tests {
             home: None,
             food: (MOST, RESERVE),
             experience: (0, 0),
+            creative: false,
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);

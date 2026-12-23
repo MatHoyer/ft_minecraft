@@ -99,7 +99,11 @@ impl Client {
                 ToClient::Health { health } => self.health = health,
                 ToClient::Teleport { position } => self.position = position,
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
-                ToClient::Time { .. } | ToClient::Hunger { .. } | ToClient::Message { .. } => {}
+                ToClient::Time { .. }
+                | ToClient::Hunger { .. }
+                | ToClient::Said { .. }
+                | ToClient::Mode { .. }
+                | ToClient::Message { .. } => {}
                 ToClient::Breath { .. } | ToClient::Burn { .. } | ToClient::Boss { .. } => {}
                 ToClient::Offers { .. } | ToClient::Experience { .. } => {}
                 ToClient::Biome { number } => self.biome = Some(number),

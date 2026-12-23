@@ -75,6 +75,9 @@ pub struct Player {
     pub shown_boss: u8,
     /// The last one they were told about.
     pub biome: Option<Biome>,
+    pub creative: bool,
+    /// Can use commands.
+    pub is_operator: bool,
     /// The connection is dead: remove them.
     pub gone: bool,
 }
@@ -111,6 +114,8 @@ impl Player {
             until_monster: SECONDS_OF_PEACE,
             shown_boss: 0,
             biome: None,
+            creative: saved.creative,
+            is_operator: false,
             gone: false,
         }
     }
@@ -121,6 +126,9 @@ impl Player {
 
     pub fn tick(&mut self, seconds: f64) {
         self.allowance = (self.allowance + MAX_SPEED * seconds).min(MAX_SPEED);
+        if self.creative {
+            return;
+        }
         let is_hurt = self.health < MAX_HEALTH;
         let health = match self.hunger.tick(is_hurt, seconds as f32) {
             Effect::Nothing => self.health,
@@ -142,6 +150,9 @@ impl Player {
     /// Fire, lava and water. Returns how much they hurt.
     pub fn endure(&mut self, world: &World, seconds: f64) -> u8 {
         self.body.soak(world);
+        if self.creative {
+            return 0;
+        }
         let feet = world.block(self.body.position.floor().as_ivec3());
         let is_under = world.block(self.eyes().floor().as_ivec3()).is_water();
         self.fire -= seconds;
@@ -244,6 +255,11 @@ impl Player {
         }
     }
 
+    /// In the chat.
+    pub fn answer(&mut self, line: String) {
+        self.send(ToClient::Said { line });
+    }
+
     pub fn tell(&mut self, text: &str) {
         self.send(ToClient::Message { text: text.into() });
     }
@@ -281,7 +297,7 @@ impl Player {
 
     /// Whether what is in hand broke after being used.
     pub fn use_tool(&mut self, uses: u16, luck: u32) -> bool {
-        if self.in_hand().durability().is_none() {
+        if self.creative || self.in_hand().durability().is_none() {
             return false;
         }
         let is_broken = self.pockets.wear_down(self.selected, uses, luck);
@@ -307,7 +323,9 @@ impl Player {
 
     /// Uses one of what is in hand.
     pub fn take_from_hand(&mut self) {
-        self.pockets.take_one(self.selected);
+        if !self.creative {
+            self.pockets.take_one(self.selected);
+        }
         self.send_inventory();
     }
 
@@ -324,6 +342,7 @@ impl Player {
             inventory: self.pockets.saved(),
             home: self.home,
             experience: self.experience,
+            creative: self.creative,
             food: (self.hunger.food, self.hunger.reserve),
         }
     }

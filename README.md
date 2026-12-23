@@ -35,6 +35,20 @@ Add another port to get a map of the explored land in a browser, with the player
 `server 4242 save 1234 8080`, then open `http://localhost:8080`. It has no password: anyone who
 can reach that port sees where everyone is.
 
+## Commands
+
+For those who play on the computer that runs the world, and those whose names are in the
+`operators` file of its folder, one per line. There are no passwords: anyone can take any name.
+
+| Command | Action |
+|---|---|
+| `/mode creative`, `/mode survival` | Fly, break at once, never run out of blocks nor get hurt. Or not |
+| `/time day`, `/time night` | Change the time |
+| `/give oak log 20` | Get something |
+| `/tp Bob` | Go where Bob is |
+
+When you die, what you had stays there for 5 minutes.
+
 ## Controls
 
 | Input | Action |
@@ -49,7 +63,8 @@ can reach that port sees where everyone is.
 | Space | Jump, swim up, fly up |
 | Left Shift | Dive, fly down |
 | Left Ctrl, or forward twice | Sprint |
-| F | Fly |
+| F | Fly, in creative mode |
+| T, or / for a command | Talk to everyone |
 | E | Inventory, with a crafting grid of 2 x 2 |
 | Right button on a crafting table | Crafting grid of 3 x 3 |
 | Right button on a door or a fence gate | Open or close it |
