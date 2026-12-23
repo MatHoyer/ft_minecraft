@@ -1773,6 +1773,19 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => [0; 4],
             };
         }
+        _ if let Some((metal, _)) = block.horse_armor() => {
+            let color = [[204, 206, 212], [240, 206, 98], [132, 210, 208]][metal];
+            let is_head = (10..15).contains(&x) && (2..6).contains(&y) || (x, y) == (11, 1);
+            let is_neck = (9..12).contains(&x) && (5..9).contains(&y);
+            let is_body = (2..12).contains(&x) && (8..13).contains(&y);
+            let is_gap = (5..8).contains(&x) && y > 9;
+            let is_eye = (x, y) == (12, 3);
+            return match (is_head || is_neck || is_body) && !is_gap && !is_eye {
+                true if y == 12 || x == 14 => opaque(rough(shade(color, 0.76), x, y, 0.06)),
+                true => opaque(rough(color, x, y, 0.08)),
+                false => [0; 4],
+            };
+        }
         Block::Saddle => {
             let bend = (x - 7).pow(2) / 14;
             let is_seat = (3..13).contains(&x) && (4 - bend / 2 + 2..8).contains(&y);

@@ -1520,7 +1520,12 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
-                species: Species::Horse { coat, saddled },
+                species:
+                    Species::Horse {
+                        coat,
+                        saddled,
+                        armor,
+                    },
                 ..
             } => {
                 // The mane is darker, but for the last one.
@@ -1569,6 +1574,17 @@ impl Boxes {
                 }
                 for x in [-0.07, 0.03] {
                     bit(top, [x, 0.02, -0.57], [x + 0.04, 0.06, -0.55], dark);
+                }
+                if let Some((metal, _)) = armor.horse_armor() {
+                    let color = [[204, 206, 212], [240, 206, 98], [132, 210, 208]][metal];
+                    let (plate, edge) = (plain(color), plain(color.map(|c| c / 4 * 3)));
+                    bit(feet, [-0.31, 0.98, -0.7], [0.31, 1.42, -0.24], plate);
+                    bit(feet, [-0.31, 0.98, 0.28], [0.31, 1.42, 0.7], plate);
+                    bit(feet, [-0.32, 0.92, -0.71], [0.32, 0.98, -0.24], edge);
+                    bit(feet, [-0.32, 0.92, 0.28], [0.32, 0.98, 0.71], edge);
+                    bit(neck, [-0.125, 0.1, -0.215], [0.125, 0.6, 0.0], plate);
+                    bit(top, [-0.11, 0.05, -0.5], [0.11, 0.155, -0.24], plate);
+                    bit(top, [-0.15, 0.17, -0.25], [0.15, 0.255, 0.0], plate);
                 }
                 if *saddled {
                     let (leather, iron) = (plain([122, 74, 44]), plain([168, 170, 176]));

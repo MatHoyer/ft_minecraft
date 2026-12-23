@@ -62,6 +62,9 @@ impl Block {
                     | Self::Lead
                     | Self::PhantomMembrane
                     | Self::Honeycomb
+                    | Self::IronHorseArmor
+                    | Self::GoldHorseArmor
+                    | Self::DiamondHorseArmor
                     | Self::HoneyBottle
                     | Self::SweetBerries
                     | Self::SlowFallingPotion
@@ -94,6 +97,7 @@ impl Block {
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,
             Self::Egg | Self::Snowball => 16,
             _ if self.is_bottled() || self.disc().is_some() => 1,
+            _ if self.horse_armor().is_some() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
         }

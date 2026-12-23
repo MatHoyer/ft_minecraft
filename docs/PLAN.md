@@ -147,6 +147,7 @@ Part 6, a richer world:
 93. [x] Phantoms, and potions of slow falling
 94. [x] Sweet berries for people and foxes, and thorns that hurt
 95. [x] Bees, hives and honey
+96. [x] Jungle temples, and armor for horses
 
 ## Rules
 

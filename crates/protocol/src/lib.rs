@@ -230,7 +230,7 @@ wire! {
         /// their health.
         Wolf { tame: bool, sitting: bool, angry: bool, collar: u8, health: u8 },
         /// `coat` is a number up to 4.
-        Horse { coat: u8, saddled: bool },
+        Horse { coat: u8, saddled: bool, armor: Block },
         /// `coat` is a number up to 5, `collar` is like the one of wolves.
         Cat { coat: u8, tame: bool, sitting: bool, collar: u8 },
         SnowGolem { },

@@ -1,5 +1,5 @@
 //! What is left of those who came before: pyramids in deserts, igloos in the
-//! snow, and ships at the bottom of the sea. There are chests in all of them.
+//! snow, temples in jungles, and ships at the bottom of the sea. There are chests in all of them.
 
 use glam::{IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, FACINGS, SEA_LEVEL, WORLD_HEIGHT};
@@ -15,6 +15,7 @@ pub enum LandmarkKind {
     Pyramid,
     Igloo,
     Wreck,
+    Temple,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -36,6 +37,10 @@ const DOME: i32 = 4;
 const CELLAR: i32 = 9;
 /// Half of the length of a ship.
 const SHIP: i32 = 8;
+/// From the middle of a temple to its front, and from its floor to the one
+/// under it.
+const TEMPLE: i32 = 6;
+const VAULT: i32 = 6;
 
 impl Landmark {
     /// The one in this column, if there is one. All of it is inside.
@@ -58,6 +63,7 @@ impl Landmark {
             _ if ground < SEA_LEVEL - 7 => (LandmarkKind::Wreck, SHIP),
             Biome::Desert if ground > SEA_LEVEL + 1 => (LandmarkKind::Pyramid, PYRAMID),
             Biome::SnowyForest if ground > SEA_LEVEL + 1 => (LandmarkKind::Igloo, DOME),
+            Biome::Jungle if ground > SEA_LEVEL + 1 => (LandmarkKind::Temple, TEMPLE),
             _ => return None,
         };
         let corners = [(-1, -1), (-1, 1), (1, -1), (1, 1)];
@@ -90,6 +96,10 @@ impl Landmark {
             }
             LandmarkKind::Igloo => vec![center - up * (CELLAR - 1) + front * 2 + across],
             LandmarkKind::Wreck => [5, -5].map(|along| center + front * along + up).into(),
+            // The second one is behind a wall.
+            LandmarkKind::Temple => [(2, -4), (-2, -3)]
+                .map(|(along, side)| center + front * along + across * side - up * (VAULT - 1))
+                .into(),
         }
     }
 
@@ -98,6 +108,7 @@ impl Landmark {
             LandmarkKind::Pyramid => self.draw_pyramid(draft),
             LandmarkKind::Igloo => self.draw_igloo(draft),
             LandmarkKind::Wreck => self.draw_wreck(seed, draft),
+            LandmarkKind::Temple => self.draw_temple(seed, draft),
         }
         for chest in self.chests() {
             // Toward the middle, or the walls would hide their front.
@@ -237,6 +248,64 @@ impl Landmark {
         put(gate(-2, 2, floor + 3), Block::Cobweb);
     }
 
+    fn draw_temple(&self, seed: u32, draft: &mut Draft) {
+        let (center, front, across, up) = (self.center, self.front, self.across(), IVec3::Y);
+        let at = |along: i32, side: i32, y: i32| center + front * along + across * side + up * y;
+        // No tree goes through it.
+        let around = front * (TEMPLE + 1) + across * TEMPLE;
+        let top = (center + around).with_y(WORLD_HEIGHT - 1);
+        draft.fill(center - around + up, top, Block::Air);
+        let mut build = |from: IVec3, to: IVec3| {
+            for place in between(from, to) {
+                let luck = hash(seed ^ 0xe5, place.x, place.y, place.z);
+                let block = match luck % 5 {
+                    0..3 => Block::MossyCobblestone,
+                    _ => Block::Cobblestone,
+                };
+                draft.fill(place, place, block);
+            }
+        };
+        build(at(-TEMPLE, -5, -VAULT - 1), at(TEMPLE, 5, 5));
+        build(at(-4, -3, 6), at(4, 3, 9));
+        // Steps on its roof, and around the door.
+        for (along, side) in [(-6, -5), (-6, 5), (6, -5), (6, 5)] {
+            build(at(along, side, 6), at(along, side, 6));
+        }
+        for side in [-2, 2] {
+            build(at(TEMPLE + 1, side, 0), at(TEMPLE + 1, side, 2));
+        }
+        for place in between(at(-TEMPLE, -5, -VAULT - 2), at(TEMPLE, 5, -VAULT - 2)) {
+            draft.fill_down(place, Block::Cobblestone);
+        }
+        let mut dig = |from: IVec3, to: IVec3| draft.fill(from, to, Block::Air);
+        dig(at(-5, -4, 1), at(5, 4, 4));
+        dig(at(-3, -2, 5), at(3, 2, 8));
+        dig(at(TEMPLE, -1, 1), at(TEMPLE + 1, 1, 3));
+        for along in [-2, 2] {
+            // Windows of the upper room.
+            dig(at(along, -3, 7), at(along, 3, 7));
+        }
+        // A corridor, then another one, and the room at its end.
+        let floor = 1 - VAULT;
+        dig(at(-4, 3, floor), at(4, 3, floor + 1));
+        dig(at(4, -4, floor), at(4, 3, floor + 1));
+        dig(at(2, -4, floor), at(4, -2, floor + 1));
+        dig(at(-2, -3, floor), at(-1, -2, floor + 1));
+        dig(at(-4, 3, floor), at(-4, 3, 0));
+        for y in floor..=0 {
+            let rung = at(-4, 3, y);
+            draft.fill(rung, rung, Block::Ladder.facing_to(front));
+        }
+        // Plates that shoot arrows, where they turn.
+        for (plate, trap, facing) in [
+            (at(4, 3, floor), at(5, 3, floor), -front),
+            (at(4, -4, floor), at(4, -5, floor), across),
+        ] {
+            draft.fill(plate, plate, Block::StonePressurePlate);
+            draft.fill(trap, trap, Block::Dispenser.facing_to(facing));
+        }
+    }
+
     fn draw_wreck(&self, seed: u32, draft: &mut Draft) {
         let (center, front, across, up) = (self.center, self.front, self.across(), IVec3::Y);
         let at = |along: i32, side: i32, y: i32| center + front * along + across * side + up * y;
@@ -277,6 +346,14 @@ impl Landmark {
     }
 }
 
+/// All the places of a box.
+fn between(from: IVec3, to: IVec3) -> impl Iterator<Item = IVec3> {
+    let (low, high) = (from.min(to), from.max(to));
+    (low.y..=high.y).flat_map(move |y| {
+        (low.z..=high.z).flat_map(move |z| (low.x..=high.x).map(move |x| IVec3::new(x, y, z)))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -292,6 +369,7 @@ mod tests {
             LandmarkKind::Pyramid,
             LandmarkKind::Igloo,
             LandmarkKind::Wreck,
+            LandmarkKind::Temple,
         ] {
             let same: Vec<_> = all.iter().filter(|(_, mark)| mark.kind == kind).collect();
             println!("{} {kind:?} in 40000 columns", same.len());
@@ -314,7 +392,27 @@ mod tests {
                     }
                 }
                 assert!(world.is_solid(mark.center));
-                if kind == LandmarkKind::Pyramid {
+                if kind == LandmarkKind::Temple {
+                    let across = mark.across();
+                    let plate = mark.center + mark.front * 4 + across * 3 - IVec3::Y * (VAULT - 1);
+                    for (plate, trap) in [
+                        (plate, plate + mark.front),
+                        (plate - across * 7, plate - across * 8),
+                    ] {
+                        assert_eq!(world.block(trap).base(), Block::Dispenser);
+                        assert_eq!(world.block(trap + world.block(trap).facing()), {
+                            Block::StonePressurePlate
+                        });
+                        assert!(!world::is_powered(&world, trap));
+                        world.set_block(plate, Block::OnStonePressurePlate);
+                        assert!(world::is_powered(&world, trap));
+                    }
+                    let ladder = mark.center - mark.front * 4 + across * 3;
+                    for y in 0..VAULT {
+                        assert!(world.is_held(ladder - IVec3::Y * y));
+                        assert_eq!(world.block(ladder - IVec3::Y * y).base(), Block::Ladder);
+                    }
+                } else if kind == LandmarkKind::Pyramid {
                     let plate = mark.center - IVec3::Y * (PIT - 1);
                     assert_eq!(world.block(plate), Block::StonePressurePlate);
                     world.set_block(plate, Block::OnStonePressurePlate);

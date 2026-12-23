@@ -1164,7 +1164,11 @@ impl Game {
             return;
         }
         let mut stacks = vec![EMPTY; CHEST_SLOTS];
-        if !self.save.is_touched(position) {
+        let is_new = !self.save.is_touched(position);
+        if is_new && self.world.block(position).base() == Block::Dispenser {
+            // The traps of temples.
+            stacks[0] = Stack::new(Block::Arrow, 3 + self.luck() % 6);
+        } else if is_new {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
                 let column = world::split(position).0.xz();
@@ -2053,6 +2057,9 @@ impl Game {
         let luck = self.luck();
         for (block, count) in animal.loot(luck) {
             self.drop(block, count, animal.body.position);
+        }
+        if animal.barding != Block::Air {
+            self.drop(animal.barding, 1, animal.body.position);
         }
         if animal.lead.is_some() {
             self.drop(Block::Lead, 1, animal.body.position);
@@ -3816,6 +3823,8 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, landmark: Option<LandmarkKind>, l
         (Rail, 8),
         (Saddle, 1),
         (NameTag, 1),
+        (IronHorseArmor, 1),
+        (GoldHorseArmor, 1),
         (GoldenApple, 1),
         // Any of them.
         (DiscMeadow, 1),
@@ -3835,6 +3844,8 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, landmark: Option<LandmarkKind>, l
         (Emerald, 3),
         (Diamond, 3),
         (Saddle, 1),
+        (GoldHorseArmor, 1),
+        (DiamondHorseArmor, 1),
         (EnchantedBook, 1),
         (GoldenApple, 1),
     ];
@@ -3848,6 +3859,22 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, landmark: Option<LandmarkKind>, l
         (StoneAxe, 1),
         (Emerald, 1),
         (GoldenApple, 1),
+    ];
+    let temple = [
+        (Bone, 6),
+        (Bone, 6),
+        (RottenFlesh, 7),
+        (RottenFlesh, 7),
+        (IronIngot, 5),
+        (GoldIngot, 7),
+        (GoldIngot, 7),
+        (Emerald, 3),
+        (Diamond, 3),
+        (Saddle, 1),
+        (IronHorseArmor, 1),
+        (GoldHorseArmor, 1),
+        (DiamondHorseArmor, 1),
+        (EnchantedBook, 1),
     ];
     let wreck = [
         (Wheat, 12),
@@ -3875,6 +3902,7 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, landmark: Option<LandmarkKind>, l
             LandmarkKind::Pyramid => &pyramid[..],
             LandmarkKind::Igloo => &igloo,
             LandmarkKind::Wreck => &wreck,
+            LandmarkKind::Temple => &temple,
         },
         _ if is_in_dungeon => &dungeon,
         // Under the sea level.

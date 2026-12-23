@@ -301,6 +301,8 @@ pub struct Animal {
     /// before the next one when negative.
     pub rider: Option<u32>,
     pub is_saddled: bool,
+    /// Of horses: their armor, or air.
+    pub barding: Block,
     pub temper: u8,
     pub doubt: f64,
     /// From a name tag, or empty.
@@ -350,6 +352,7 @@ impl Animal {
             is_sitting: false,
             rider: None,
             is_saddled: false,
+            barding: Block::Air,
             temper: 0,
             doubt: 0.0,
             name: String::new(),
@@ -419,6 +422,10 @@ impl Animal {
     }
 
     pub fn hurt(&mut self, damage: u8, from: DVec3) {
+        let damage = match self.barding.horse_armor() {
+            Some((_, points)) if damage > 0 => world::soften(damage, points),
+            _ => damage,
+        };
         self.health = self.health.saturating_sub(damage);
         self.hurts = self.hurts.wrapping_add(1);
         if self.kind == AnimalKind::Golem {
@@ -830,6 +837,7 @@ impl Animal {
                     AnimalKind::Horse => Species::Horse {
                         coat: self.color % COATS,
                         saddled: self.is_saddled,
+                        armor: self.barding,
                     },
                     AnimalKind::Cat => Species::Cat {
                         coat: self.coat,
@@ -877,7 +885,9 @@ impl Animal {
         }
         if self.kind == AnimalKind::Horse {
             self.owner.write(out);
-            self.is_saddled.write(out);
+            // Together: older worlds only have the first bit.
+            let worn = self.barding.horse_armor().map_or(0, |(place, _)| place + 1);
+            (self.is_saddled as u8 | (worn as u8) << 1).write(out);
             self.temper.write(out);
         }
         if !self.name.is_empty() {
@@ -910,7 +920,11 @@ impl Animal {
         }
         if kind == AnimalKind::Horse {
             animal.owner = Wire::read(input)?;
-            animal.is_saddled = Wire::read(input)?;
+            let worn = u8::read(input)?;
+            animal.is_saddled = worn & 1 == 1;
+            let armor = (worn as usize >> 1).checked_sub(1);
+            let armor = armor.and_then(|place| world::HORSE_ARMORS.get(place));
+            animal.barding = armor.copied().unwrap_or(Block::Air);
             animal.temper = Wire::read(input)?;
         }
         if number & NAMED != 0 {
