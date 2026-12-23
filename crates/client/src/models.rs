@@ -1081,6 +1081,90 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
+                species:
+                    Species::Cat {
+                        coat,
+                        tame,
+                        sitting,
+                        collar,
+                    },
+                ..
+            } => {
+                // The paws, the mouth and the end of the tail are of another color.
+                let (color, ends, eyes) = [
+                    ([150, 122, 92], [226, 214, 196], [126, 160, 74]),
+                    ([52, 48, 56], [52, 48, 56], [206, 178, 74]),
+                    ([252, 250, 246], [240, 232, 224], [104, 152, 190]),
+                    ([222, 152, 86], [250, 240, 226], [140, 158, 70]),
+                    ([140, 144, 154], [228, 228, 230], [196, 160, 70]),
+                    ([240, 224, 200], [98, 76, 66], [104, 152, 190]),
+                ][*coat as usize % 6];
+                let painted = |color: Tint| Look {
+                    tint: if creature.is_hurt() { HURT_TINT } else { color },
+                    ..look(Skin::WolfHide, Skin::WolfHide)
+                };
+                let (hide, ends) = (painted(color), painted(ends));
+                for (x, z) in [(-0.07, -0.18), (0.07, -0.18), (-0.07, 0.2), (0.07, 0.2)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    match (sitting, z > 0.0) {
+                        (true, true) => limb(x * 1.3, 0.05, 0.2, 1.5, 0.045, 0.24, ends),
+                        _ => limb(x, 0.26, z, angle, 0.045, 0.26, ends),
+                    }
+                }
+                let lean = if *sitting { 0.75 } else { 0.0 };
+                let hips = Vec3::new(0.0, if *sitting { 0.12 } else { 0.32 }, 0.24);
+                let body = feet * Mat4::from_translation(hips) * Mat4::from_rotation_x(lean);
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(body, [-0.12, -0.09, -0.5], [0.12, 0.12, 0.03], hide);
+                // Up when it stands, around it when it sits.
+                let raised = if *sitting { 0.7 } else { 2.3 };
+                let sway = (creature.age * 1.7).sin() * 0.15;
+                let tail = body
+                    * Mat4::from_translation(Vec3::new(0.0, 0.06, 0.0))
+                    * Mat4::from_rotation_z(sway)
+                    * Mat4::from_rotation_x(-raised);
+                bit(tail, [-0.03, -0.26, -0.03], [0.03, 0.0, 0.03], hide);
+                bit(tail, [-0.03, -0.4, -0.03], [0.03, -0.26, 0.03], ends);
+                let (height, front) = if *sitting {
+                    (0.5, -0.14)
+                } else {
+                    (0.42, -0.27)
+                };
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, height, front)) * head;
+                bit(neck, [-0.13, -0.08, -0.22], [0.13, 0.13, 0.02], hide);
+                bit(neck, [-0.07, -0.08, -0.27], [0.07, 0.0, -0.22], ends);
+                let nose = plain([196, 128, 124]);
+                bit(neck, [-0.02, -0.025, -0.28], [0.02, 0.005, -0.27], nose);
+                for x in [-0.1, 0.04] {
+                    bit(
+                        neck,
+                        [x, 0.02, -0.225],
+                        [x + 0.06, 0.07, -0.21],
+                        plain(eyes),
+                    );
+                    let pupil = plain([30, 28, 32]);
+                    bit(
+                        neck,
+                        [x + 0.02, 0.02, -0.23],
+                        [x + 0.04, 0.07, -0.21],
+                        pupil,
+                    );
+                    bit(neck, [x, 0.13, -0.1], [x + 0.06, 0.2, -0.05], hide);
+                }
+                if let Some(color) = COLORS.get(*collar as usize).filter(|_| *tame) {
+                    let layer = block_layer(color.wool, IVec3::Y);
+                    let band = Look {
+                        front: layer,
+                        rest: layer,
+                        tint,
+                        light,
+                    };
+                    bit(body, [-0.13, -0.1, -0.47], [0.13, 0.13, -0.42], band);
+                }
+            }
+            EntityKind::Animal {
                 species: Species::Horse { coat, saddled },
                 ..
             } => {

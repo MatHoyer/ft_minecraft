@@ -116,6 +116,7 @@ When you die, what you had stays there for 5 minutes.
 | Right button with an ender pearl | Throw it, and land where it does |
 | Right button on an animal, with its food | Two fed animals have a young one |
 | Right button on a wolf | With bones, until it is yours: it follows you, and fights what hurts you or what you hit. Then it sits or gets up, eats meat to heal and to have young, and a dye colors its collar. Wolves live in forests of sequoias |
+| Right button on a cat | With raw fish in hand, or it runs away, until it is yours. Then the same as a wolf, but it never fights: creepers run from it. Cats live in villages |
 | Right button on a cow, with a bucket | Take milk. Drinking it ends all effects, good and bad |
 | Right button with an egg | Throw it: one in 8 has a chick |
 | Right button on a cake | Eat a slice, out of 7 |

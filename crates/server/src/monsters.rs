@@ -189,6 +189,8 @@ pub struct Monster {
     until_hit: f64,
     /// Seconds spent swelling.
     fuse: f64,
+    /// Of creepers: where the cat they run from is.
+    scare: Option<DVec3>,
     age: f64,
     /// Seconds spent in the sun, or in water for those who hate it.
     burnt: f64,
@@ -221,6 +223,7 @@ impl Monster {
             hurts: 0,
             until_hit: 0.0,
             fuse: 0.0,
+            scare: None,
             age: 0.0,
             burnt: 0.0,
             is_angry: false,
@@ -247,6 +250,20 @@ impl Monster {
         self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
         self.is_angry = true;
         self.is_startled = self.kind == MonsterKind::Enderman;
+    }
+
+    /// Creepers fear them.
+    pub fn mind_cats(&mut self, cats: &[DVec3]) {
+        const FEAR: f64 = 6.0;
+        if self.kind != MonsterKind::Creeper {
+            return;
+        }
+        let place = self.body.position;
+        let is_near = |cat: &&DVec3| cat.distance(place) < FEAR;
+        self.scare = cats.iter().find(is_near).copied();
+        if self.scare.is_some() {
+            self.fuse = 0.0;
+        }
     }
 
     pub fn heal(&mut self, health: u8) {
@@ -318,6 +335,7 @@ impl Monster {
         let traits = self.kind.traits();
         let is_calm = match self.kind {
             MonsterKind::Spider => is_sunny && !self.is_angry,
+            MonsterKind::Creeper => self.scare.is_some(),
             MonsterKind::Enderman | MonsterKind::Piglin => !self.is_angry,
             _ => false,
         };
@@ -355,6 +373,8 @@ impl Monster {
         let swells = self.kind == MonsterKind::Creeper && self.fuse > 0.0;
         let walk = if swells {
             DVec3::ZERO
+        } else if let Some(cat) = self.scare {
+            (position - cat).with_y(0.0).normalize_or(DVec3::X) * traits.speed
         } else if sees {
             let toward = target - position;
             let flat = toward.with_y(0.0);
@@ -454,7 +474,7 @@ impl Monster {
                     damage: self.effects.strike(traits.damage),
                 }
             }
-            MonsterKind::Creeper if distance < CREEPER_REACH || swells => {
+            MonsterKind::Creeper if sees && distance < CREEPER_REACH || swells => {
                 let starts = self.fuse == 0.0;
                 self.fuse += seconds;
                 if distance > CREEPER_REACH * 2.0 {
