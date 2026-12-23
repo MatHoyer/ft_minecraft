@@ -48,6 +48,7 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | F | Fly |
 | E | Inventory, with a crafting grid of 2 x 2 |
 | Right button on a crafting table | Crafting grid of 3 x 3 |
+| Right button on a furnace | Smelting: ore above, coal or wood below |
 | In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |
 | Q | Throw one of what you hold |
 | Tab | Show who is connected |

@@ -1,21 +1,35 @@
-//! What a player carries, and the crafting grid. Clicks do what they do in
+//! What a player carries, the crafting grid, and the furnace they look into. Clicks do what they do in
 //! Minecraft.
 
+use glam::IVec3;
 use protocol::{
-    CARRIED_SLOT, Click, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    CARRIED_SLOT, Click, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT,
+    SHOWN_SLOTS, Stack,
 };
 use world::{Block, Recipe};
+
+use crate::furnaces::{FUEL, INPUT, OUTPUT};
 
 pub const EMPTY: Stack = Stack {
     block: Block::Air,
     count: 0,
 };
 
+/// The screen that is open.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Window {
+    /// With a grid of 2 x 2.
+    Inventory,
+    /// With the whole grid.
+    Table,
+    Furnace(IVec3),
+}
+
 pub struct Pockets {
-    /// The inventory, the grid, its result, and what the mouse carries.
+    /// The inventory, the grid, its result, what the mouse carries, and a copy
+    /// of what is in the open furnace.
     slots: Vec<Stack>,
-    /// At a crafting table: the whole grid can be used, not just 2 x 2.
-    has_table: bool,
+    pub window: Window,
 }
 
 impl Pockets {
@@ -24,7 +38,7 @@ impl Pockets {
         inventory.resize(SHOWN_SLOTS, EMPTY);
         Self {
             slots: inventory,
-            has_table: false,
+            window: Window::Inventory,
         }
     }
 
@@ -42,13 +56,18 @@ impl Pockets {
         closed.slots
     }
 
-    pub fn open_table(&mut self) {
-        self.has_table = true;
+    pub fn furnace(&self) -> [Stack; 3] {
+        std::array::from_fn(|i| self.slots[FURNACE_START + i].clone())
+    }
+
+    pub fn show_furnace(&mut self, slots: &[Stack; 3]) {
+        self.slots[FURNACE_START..].clone_from_slice(slots);
     }
 
     /// Returns what didn't fit in the inventory.
     pub fn close(&mut self) -> Vec<Stack> {
-        self.has_table = false;
+        self.window = Window::Inventory;
+        self.show_furnace(&[EMPTY; 3]);
         let mut refused = Vec::new();
         for slot in (GRID_START..RESULT_SLOT).chain([CARRIED_SLOT]) {
             let stack = std::mem::replace(&mut self.slots[slot], EMPTY);
@@ -97,7 +116,8 @@ impl Pockets {
         let mut thrown = EMPTY;
         match slot {
             RESULT_SLOT => self.take_result(click),
-            _ if slot < RESULT_SLOT && self.can_use(slot) => match click {
+            _ if slot == FURNACE_START + OUTPUT && self.can_use(slot) => self.take_output(click),
+            _ if slot < SHOWN_SLOTS && self.can_use(slot) => match click {
                 Click::Left {} => self.left_click(slot),
                 Click::Right {} => self.right_click(slot),
                 Click::Shift {} => self.shift_click(slot),
@@ -114,33 +134,74 @@ impl Pockets {
     }
 
     fn can_use(&self, slot: usize) -> bool {
-        match slot.checked_sub(GRID_START) {
-            Some(cell) => self.has_table || cell % 3 < 2 && cell / 3 < 2,
-            None => true,
+        match slot {
+            0..GRID_START => true,
+            GRID_START..RESULT_SLOT => {
+                let cell = slot - GRID_START;
+                match self.window {
+                    Window::Table => true,
+                    Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
+                    Window::Furnace(_) => false,
+                }
+            }
+            FURNACE_START.. => {
+                // Only what burns can be put with the fuel.
+                let carried = &self.slots[CARRIED_SLOT];
+                let fits = slot != FURNACE_START + FUEL
+                    || carried.count == 0
+                    || carried.block.seconds_of_fire().is_some();
+                matches!(self.window, Window::Furnace(_)) && fits
+            }
+            _ => false,
         }
     }
 
     fn left_click(&mut self, slot: usize) {
-        let (slots, carried) = self.slots.split_at_mut(CARRIED_SLOT);
-        let (slot, carried) = (&mut slots[slot], &mut carried[0]);
-        if carried.count == 0 || !pour(carried, slot, u32::MAX) {
-            std::mem::swap(slot, carried);
+        let mut carried = std::mem::replace(&mut self.slots[CARRIED_SLOT], EMPTY);
+        let slot = &mut self.slots[slot];
+        if carried.count == 0 || !pour(&mut carried, slot, u32::MAX) {
+            std::mem::swap(slot, &mut carried);
         }
+        self.slots[CARRIED_SLOT] = carried;
     }
 
     fn right_click(&mut self, slot: usize) {
-        let (slots, carried) = self.slots.split_at_mut(CARRIED_SLOT);
-        let (slot, carried) = (&mut slots[slot], &mut carried[0]);
+        let mut carried = std::mem::replace(&mut self.slots[CARRIED_SLOT], EMPTY);
+        let slot = &mut self.slots[slot];
         if carried.count == 0 {
-            *carried = take(slot, slot.count.div_ceil(2));
-        } else if !pour(carried, slot, 1) {
-            std::mem::swap(slot, carried);
+            carried = take(slot, slot.count.div_ceil(2));
+        } else if !pour(&mut carried, slot, 1) {
+            std::mem::swap(slot, &mut carried);
         }
+        self.slots[CARRIED_SLOT] = carried;
     }
 
-    /// Between the hand and the rest of the inventory, or out of the grid.
+    /// Nothing can be put there.
+    fn take_output(&mut self, click: &Click) {
+        let slot = FURNACE_START + OUTPUT;
+        if matches!(click, Click::Shift {}) {
+            return self.shift_click(slot);
+        }
+        let mut output = std::mem::replace(&mut self.slots[slot], EMPTY);
+        pour(&mut output, &mut self.slots[CARRIED_SLOT], u32::MAX);
+        self.slots[slot] = output;
+    }
+
+    /// Between the hand and the rest of the inventory, or in and out of the
+    /// open screen.
     fn shift_click(&mut self, slot: usize) {
+        let block = self.slots[slot].block;
+        let in_furnace = |i| FURNACE_START + i..FURNACE_START + i + 1;
         let range = match slot {
+            0..INVENTORY_SLOTS if matches!(self.window, Window::Furnace(_)) => {
+                if block.smelts_to().is_some() {
+                    in_furnace(INPUT)
+                } else if block.seconds_of_fire().is_some() {
+                    in_furnace(FUEL)
+                } else {
+                    return;
+                }
+            }
             0..HAND_SLOTS => HAND_SLOTS..INVENTORY_SLOTS,
             HAND_SLOTS..INVENTORY_SLOTS => 0..HAND_SLOTS,
             _ => 0..INVENTORY_SLOTS,
@@ -207,7 +268,7 @@ fn pour(from: &mut Stack, to: &mut Stack, most: u32) -> bool {
     moved.count > 0
 }
 
-fn take(slot: &mut Stack, most: u32) -> Stack {
+pub fn take(slot: &mut Stack, most: u32) -> Stack {
     let count = slot.count.min(most);
     if count == 0 {
         return EMPTY;
@@ -288,7 +349,7 @@ mod tests {
         assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Stick, 4));
         pockets.click(GRID + 8, &RIGHT);
         assert_eq!(at(&pockets, GRID_START + 8).1, 0, "not without a table");
-        pockets.open_table();
+        pockets.window = Window::Table;
         pockets.click(GRID + 4, &RIGHT);
         pockets.click(GRID + 7, &RIGHT);
         pockets.click(1, &LEFT);
@@ -304,16 +365,44 @@ mod tests {
         assert_eq!(at(&pockets, RESULT_SLOT).1, 0);
     }
 
+    #[test]
+    fn a_furnace_takes_only_what_fits() {
+        let mut pockets = with(&[(Block::Sand, 5), (Block::Coal, 3), (Block::Dirt, 1)]);
+        let furnace = FURNACE_START as u8;
+        pockets.click(0, &SHIFT);
+        assert_eq!(at(&pockets, HAND_SLOTS), (Block::Sand, 5), "no furnace");
+        pockets.window = Window::Furnace(IVec3::ZERO);
+        for slot in [HAND_SLOTS as u8, 1, 2] {
+            pockets.click(slot, &SHIFT);
+        }
+        assert_eq!(at(&pockets, FURNACE_START + INPUT), (Block::Sand, 5));
+        assert_eq!(at(&pockets, FURNACE_START + FUEL), (Block::Coal, 3));
+        pockets.click(2, &LEFT);
+        pockets.click(furnace + 1, &LEFT);
+        pockets.click(furnace + 2, &LEFT);
+        assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Dirt, 1));
+        pockets.click(2, &LEFT);
+        pockets.slots[FURNACE_START + OUTPUT] = Stack {
+            block: Block::Glass,
+            count: 2,
+        };
+        pockets.click(furnace + 2, &LEFT);
+        assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Glass, 2));
+    }
+
     /// Whatever is clicked, things are neither lost nor copied.
     #[test]
     fn random_clicks_keep_the_count() {
         let mut pockets = with(&[(Block::Sand, 64), (Block::Dirt, 40), (Block::IronAxe, 1)]);
-        pockets.open_table();
+        pockets.window = Window::Table;
         let mut random = 1u32;
         let mut thrown = 0;
         for _ in 0..20_000 {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let slot = (random >> 8) as u8;
+            if random >> 26 == 1 {
+                pockets.window = [Window::Table, Window::Furnace(IVec3::ZERO)][slot as usize % 2];
+            }
             let click = [LEFT, RIGHT, SHIFT][(random >> 20) as usize % 3].clone();
             // Rarely outside, or everything would be thrown at once.
             if (slot as usize) < SHOWN_SLOTS || random >> 25 == 0 {

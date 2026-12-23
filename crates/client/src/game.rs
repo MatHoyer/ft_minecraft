@@ -14,6 +14,7 @@ use crate::{
     connection::Connection,
     creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
     hud,
+    lamp_light::Light,
     models::Boxes,
     particles::Particles,
     player::Player,
@@ -33,12 +34,10 @@ const SECONDS_OF_NAME: f64 = 1.5;
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
 
 /// The inventory screen.
-#[derive(Default)]
 struct Pockets {
     /// Where the mouse is, in screen pixels.
     mouse: (f32, f32),
-    /// Opened from a crafting table.
-    has_table: bool,
+    window: hud::Window,
     is_shift_held: bool,
 }
 
@@ -202,12 +201,19 @@ impl Game {
                 let before = self.terrain.world.block(position);
                 if before.is_breakable() && !block.is_breakable() {
                     self.particles
-                        .burst(position, before, self.sky_at(position.as_dvec3()));
+                        .burst(position, before, self.light_at(position.as_dvec3()));
                 }
                 self.terrain.set_block(position, block);
             }
             ToClient::Entities { entities } => self.creatures.receive(entities),
             ToClient::Inventory { slots } => self.inventory = slots,
+            ToClient::Furnace { fire, done } => {
+                if let Some(pockets) = &mut self.pockets
+                    && matches!(pockets.window, hud::Window::Furnace { .. })
+                {
+                    pockets.window = hud::Window::Furnace { fire, done };
+                }
+            }
             ToClient::Health { health } => {
                 if health < self.health {
                     self.hurt = 0.3;
@@ -258,8 +264,24 @@ impl Game {
         }
     }
 
+    /// The screen that opens with a right click on a block.
+    fn window_of(&self, block: IVec3) -> Option<hud::Window> {
+        match self.terrain.world.block(block) {
+            Block::CraftingTable => Some(hud::Window::Table),
+            kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),
+            _ => None,
+        }
+    }
+
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
+        if button == MouseButton::Right
+            && let Some(hit) = self.pointed_block()
+            && let Some(window) = self.window_of(hit.block)
+        {
+            self.connection.send(ToServer::Open { block: hit.block });
+            return self.open_pockets(window);
+        }
         match (button, self.pointed_block()) {
             (MouseButton::Left, hit) => {
                 self.swing = SWING_SECONDS;
@@ -270,17 +292,10 @@ impl Game {
                     let out = (hit.before - hit.block).as_dvec3();
                     let face = hit.block.as_dvec3() + 0.5 + out * 0.55;
                     let block = self.terrain.world.block(hit.block);
-                    let sky = self.sky_at(hit.before.as_dvec3());
-                    self.particles.chip(face, out, block, sky);
+                    let light = self.light_at(hit.before.as_dvec3());
+                    self.particles.chip(face, out, block, light);
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
-            }
-            (MouseButton::Right, Some(hit))
-                if self.terrain.world.block(hit.block) == Block::CraftingTable =>
-            {
-                let block = hit.block;
-                self.connection.send(ToServer::OpenTable { block });
-                self.open_pockets(true);
             }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
@@ -346,11 +361,12 @@ impl Game {
         self.pockets.is_some()
     }
 
-    pub fn open_pockets(&mut self, has_table: bool) {
+    pub fn open_pockets(&mut self, window: hud::Window) {
         self.release_everything();
         self.pockets = Some(Pockets {
-            has_table,
-            ..Default::default()
+            mouse: (0.0, 0.0),
+            window,
+            is_shift_held: false,
         });
     }
 
@@ -378,7 +394,7 @@ impl Game {
         };
         let ui = Ui::new(width, height);
         let mouse = ui.to_big_pixels(pockets.mouse);
-        if let Some(slot) = hud::slot_at(&ui, pockets.has_table, mouse) {
+        if let Some(slot) = hud::slot_at(&ui, pockets.window, mouse) {
             self.connection.send(ToServer::Click { slot, click });
         }
     }
@@ -454,7 +470,7 @@ impl Game {
             {
                 let kind = self.terrain.world.block(block);
                 let broken = spent / kind.seconds_to_break(self.in_hand());
-                boxes.cracks(block, corner, broken, self.sky_at(hit.before.as_dvec3()));
+                boxes.cracks(block, corner, broken, self.light_at(hit.before.as_dvec3()));
             }
         }
         let held = Some(self.in_hand()).filter(|block| *block != Block::Air);
@@ -463,25 +479,28 @@ impl Game {
             camera.eyes_matrix() * Mat4::from_translation(self.sway),
             held,
             swing,
-            self.sky_at(camera.position),
+            self.light_at(camera.position),
         );
         for particle in &self.particles.all {
             boxes.particle(particle, corner);
         }
         boxes.start_shadows();
         for creature in self.creatures.0.values() {
-            boxes.creature(creature, corner, self.sky_at(creature.position));
+            boxes.creature(creature, corner, self.light_at(creature.position));
         }
         boxes
     }
 
-    /// Light for things that move: dark with a roof above, bright otherwise.
-    fn sky_at(&self, position: DVec3) -> u8 {
+    /// For things that move: dark with a roof above, bright otherwise.
+    fn light_at(&self, position: DVec3) -> Light {
         let block = position.floor().as_ivec3();
         let is_covered = (1..40)
             .map(|y| block + IVec3::Y * y)
             .any(|above| self.terrain.world.block(above).is_opaque());
-        if is_covered { 90 } else { 255 }
+        Light {
+            sky: if is_covered { 90 } else { 255 },
+            lamp: self.terrain.lamp_at(block),
+        }
     }
 
     pub fn ui(&self, (width, height): (u32, u32), stats: Stats, playing: bool) -> Ui {
@@ -521,7 +540,7 @@ impl Game {
         }
         if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
-            hud::pockets(&mut ui, &self.inventory, pockets.has_table, mouse);
+            hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
         } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");
         }

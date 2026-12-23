@@ -3,6 +3,8 @@
 use glam::{DVec3, IVec3};
 use world::{Block, World};
 
+use crate::lamp_light::Light;
+
 const GRAVITY: f64 = 16.0;
 /// An explosion breaks many blocks: don't draw thousands of bits.
 const MOST: usize = 500;
@@ -12,7 +14,7 @@ pub struct Particle {
     velocity: DVec3,
     pub block: Block,
     pub size: f32,
-    pub sky: u8,
+    pub light: Light,
     seconds_left: f64,
 }
 
@@ -36,29 +38,29 @@ impl Particles {
     }
 
     /// The whole block flies apart.
-    pub fn burst(&mut self, position: IVec3, block: Block, sky: u8) {
+    pub fn burst(&mut self, position: IVec3, block: Block, light: Light) {
         for _ in 0..24 {
             let place = self.random_point();
             let out = (place - 0.5) * 4.0 + DVec3::Y * 1.5;
-            self.add(position.as_dvec3() + place, out, block, sky);
+            self.add(position.as_dvec3() + place, out, block, light);
         }
     }
 
     /// A few bits leave the face that is being hit.
-    pub fn chip(&mut self, from: DVec3, out: DVec3, block: Block, sky: u8) {
+    pub fn chip(&mut self, from: DVec3, out: DVec3, block: Block, light: Light) {
         for _ in 0..4 {
             let spread = self.random_point() - 0.5;
-            self.add(from + spread * 0.3, out * 1.5 + spread * 2.0, block, sky);
+            self.add(from + spread * 0.3, out * 1.5 + spread * 2.0, block, light);
         }
     }
 
-    fn add(&mut self, position: DVec3, velocity: DVec3, block: Block, sky: u8) {
+    fn add(&mut self, position: DVec3, velocity: DVec3, block: Block, light: Light) {
         let particle = Particle {
             position,
             velocity,
             block,
             size: 0.05 + 0.07 * self.random() as f32,
-            sky,
+            light,
             seconds_left: 0.4 + 0.5 * self.random(),
         };
         if self.all.len() < MOST {
@@ -89,7 +91,7 @@ mod tests {
     fn bits_disappear_and_never_pile_up() {
         let mut particles = Particles::default();
         for _ in 0..100 {
-            particles.burst(IVec3::new(0, 300, 0), Block::Stone, 255);
+            particles.burst(IVec3::new(0, 300, 0), Block::Stone, Light::DAY);
         }
         assert_eq!(particles.all.len(), MOST);
         for _ in 0..60 {

@@ -1,5 +1,6 @@
 //! Decides everything that happens in the world.
 
+mod furnaces;
 mod game;
 mod items;
 mod monsters;

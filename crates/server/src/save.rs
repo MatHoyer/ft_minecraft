@@ -9,6 +9,8 @@ use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{Stack, Wire};
 use world::{Block, Column, split};
 
+use crate::furnaces::Furnace;
+
 /// What is kept between two runs: the seed, the changed blocks, the players.
 /// The rest of the world is generated again.
 ///
@@ -104,6 +106,21 @@ impl Save {
         player.health.write(&mut bytes);
         player.inventory.write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
+    }
+
+    pub fn save_furnaces(&self, furnaces: &HashMap<IVec3, Furnace>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for (position, furnace) in furnaces {
+            position.write(&mut bytes);
+            furnace.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("furnaces"), &bytes)
+    }
+
+    pub fn load_furnaces(&self) -> HashMap<IVec3, Furnace> {
+        let bytes = fs::read(self.folder.join("furnaces")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Furnace::read(&mut input)?))).collect()
     }
 
     pub fn load_player(&self, name: &str) -> Option<SavedPlayer> {

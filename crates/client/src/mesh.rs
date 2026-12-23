@@ -1,7 +1,7 @@
 use glam::IVec3;
 use world::{Block, CHUNK_SIZE, Chunk, World};
 
-use crate::{sky_light::SkyLight, textures::block_layer};
+use crate::{lamp_light::LampLight, sky_light::SkyLight, textures::block_layer};
 
 /// 8 bytes, because there will be millions of these.
 #[repr(C)]
@@ -11,8 +11,10 @@ pub struct Vertex {
     pub position: [u8; 3],
     /// Layer of the texture array.
     pub texture: u8,
-    /// 0 or 1.
-    pub uv: [u8; 2],
+    /// 0 or 1 to the right, plus 2 at the bottom.
+    pub uv: u8,
+    /// The light of torches, up to 255.
+    pub lamp: u8,
     /// Index in FACES, or one of the special values below.
     pub face: u8,
     /// How much of the sky's light gets there, up to 255. Low in caves.
@@ -56,7 +58,12 @@ pub struct Mesh {
 
 /// The visible faces of a chunk, 4 corners each. Corners go counter-clockwise
 /// seen from outside: that is how the GPU knows which side of a triangle to skip.
-pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mesh {
+pub fn chunk_mesh(
+    world: &World,
+    chunk_position: IVec3,
+    light: &SkyLight,
+    lamps: &LampLight,
+) -> Mesh {
     let mut mesh = Mesh::default();
     let Some(chunk) = world.chunk(chunk_position) else {
         return mesh;
@@ -74,6 +81,18 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
         }
     };
     let light_at = |local: IVec3| light.at(local.with_y(origin.y + local.y));
+    // The average around a corner of a face, or each block would be a flat square.
+    let lamp_at = |front: IVec3, right: IVec3, up: IVec3| {
+        if lamps.is_empty() {
+            return 0;
+        }
+        let around = [IVec3::ZERO, right, up, right + up].map(|side| front + side);
+        let open = around.into_iter().filter(|b| !block_at(*b).is_opaque());
+        let (sum, count) = open.fold((0, 0), |(sum, count), block| {
+            (sum + lamps.at(origin + block) as u32, count + 1)
+        });
+        (sum / count.max(1)) as u8
+    };
     for y in 0..CHUNK_SIZE {
         for z in 0..CHUNK_SIZE {
             for x in 0..CHUNK_SIZE {
@@ -83,7 +102,8 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
                     continue;
                 }
                 if block.is_plant() {
-                    add_plant(&mut mesh.solid, local, block, light_at(local));
+                    let lamp = lamps.at(origin + local);
+                    add_plant(&mut mesh.solid, local, block, light_at(local), lamp);
                     mesh.cubes += 1;
                     continue;
                 }
@@ -108,7 +128,12 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
                         vertices.push(Vertex {
                             position: (local + (from_center + 1) / 2).to_array().map(|n| n as u8),
                             texture: block_layer(block, face.out),
-                            uv: [u as u8, 1 - v as u8],
+                            uv: u as u8 | (1 - v as u8) << 1,
+                            lamp: lamp_at(
+                                local + face.out,
+                                face.right * (2 * u - 1),
+                                face.up * (2 * v - 1),
+                            ),
                             face: index as u8 + lowered as u8 * WATER_SURFACE,
                             sky: light_at(local + face.out),
                         });
@@ -122,7 +147,7 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
 }
 
 /// Two crossed images, each visible from both sides.
-fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8) {
+fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8, lamp: u8) {
     let texture = block_layer(block, IVec3::X);
     for (from, to) in [
         ((0, 0), (1, 1)),
@@ -135,7 +160,8 @@ fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8) {
             vertices.push(Vertex {
                 position: (local + IVec3::new(x, v, z)).to_array().map(|n| n as u8),
                 texture,
-                uv: [u, 1 - v as u8],
+                uv: u | (1 - v as u8) << 1,
+                lamp,
                 face: PLANT,
                 sky,
             });
@@ -163,7 +189,8 @@ mod tests {
     }
 
     fn mesh(world: &World, position: IVec3) -> Mesh {
-        chunk_mesh(world, position, &SkyLight::new(world, position.xz()))
+        let light = SkyLight::new(world, position.xz());
+        chunk_mesh(world, position, &light, &LampLight::default())
     }
 
     #[test]

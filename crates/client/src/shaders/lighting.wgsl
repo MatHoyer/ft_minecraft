@@ -1,4 +1,5 @@
 const SUN_COLOR = vec3(1.0, 0.93, 0.78);
+const LAMP_COLOR = vec3(1.0, 0.72, 0.42);
 const AMBIENT_COLOR = vec3(0.36, 0.43, 0.54);
 
 @fragment
@@ -27,10 +28,15 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
             // Shadows stop somewhere far: there, only the sky's light tells.
             sun = facing * sun_light(position, normal) * smoothstep(0.1, 0.6, sky);
         }
-        let ambient = AMBIENT_COLOR * sky * textureLoad(occlusion, pixel, 0).r;
+        let open = textureLoad(occlusion, pixel, 0).r;
+        let ambient = AMBIENT_COLOR * sky * open;
+        let color_and_lamp = textureLoad(colors, pixel, 0);
+        // Torches barely show in daylight.
+        let lamp = 1.3 * pow(color_and_lamp.a, 1.8) * open * (1.0 - 0.8 * sky);
         // The faces toward the sky get a bit more of it.
-        let light = ambient * (0.85 + 0.15 * normal.y) + SUN_COLOR * sun * 0.85;
-        color = add_fog(textureLoad(colors, pixel, 0).rgb * light, position);
+        let light = ambient * (0.85 + 0.15 * normal.y) + SUN_COLOR * sun * 0.85
+            + LAMP_COLOR * lamp;
+        color = add_fog(color_and_lamp.rgb * light, position);
     }
     if view.under_water == 0u {
         let clouds = cloud_color(direction, distance);

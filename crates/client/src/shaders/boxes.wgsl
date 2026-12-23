@@ -4,6 +4,7 @@
 struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
+    /// The layer, and the light of torches in the next 8 bits.
     @location(1) @interpolate(flat) texture: u32,
     @location(2) normal: vec3<f32>,
     @location(3) tint_and_sky: vec4<f32>,
@@ -11,7 +12,7 @@ struct Corner {
 
 /// The same as in chunks.wgsl.
 struct Surface {
-    @location(0) color: vec4<f32>,
+    @location(0) color_and_lamp: vec4<f32>,
     @location(1) normal_and_sky: vec4<f32>,
 }
 
@@ -28,19 +29,19 @@ fn vertex(
 
 @fragment
 fn fragment(corner: Corner) -> Surface {
-    let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture);
+    let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture & 255u);
     if color.a < 0.5 {
         discard;
     }
     return Surface(
-        vec4(color.rgb * corner.tint_and_sky.rgb, 1.0),
+        vec4(color.rgb * corner.tint_and_sky.rgb, f32(corner.texture >> 8u) / 255.0),
         vec4(normalize(corner.normal) * 0.5 + 0.5, corner.tint_and_sky.w),
     );
 }
 
 @fragment
 fn fragment_shadow(corner: Corner) {
-    if textureSample(block_textures, block_sampler, corner.uv, corner.texture).a < 0.5 {
+    if textureSample(block_textures, block_sampler, corner.uv, corner.texture & 255u).a < 0.5 {
         discard;
     }
 }

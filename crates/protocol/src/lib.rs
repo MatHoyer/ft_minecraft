@@ -20,11 +20,12 @@ pub const INVENTORY_SLOTS: usize = 36;
 /// The first ones can be held.
 pub const HAND_SLOTS: usize = 9;
 /// After the inventory come the 9 cells of the crafting grid, what it makes,
-/// and what the mouse carries.
+/// what the mouse carries, then the input, fuel and output of a furnace.
 pub const GRID_START: usize = INVENTORY_SLOTS;
 pub const RESULT_SLOT: usize = GRID_START + 9;
 pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
-pub const SHOWN_SLOTS: usize = CARRIED_SLOT + 1;
+pub const FURNACE_START: usize = CARRIED_SLOT + 1;
+pub const SHOWN_SLOTS: usize = FURNACE_START + 3;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
@@ -45,8 +46,8 @@ wire! {
         Hold { slot: u8 },
         /// In the inventory screen.
         Click { slot: u8, click: Click },
-        /// Opens the inventory screen with the whole crafting grid.
-        OpenTable { block: IVec3 },
+        /// Opens the screen of a crafting table or a furnace.
+        Open { block: IVec3 },
         /// Closes the inventory screen.
         Close { },
         /// Throws one away, for someone else to take.
@@ -67,6 +68,8 @@ wire! {
         Entities { entities: Vec<Entity> },
         /// SHOWN_SLOTS of them.
         Inventory { slots: Vec<Stack> },
+        /// Of the open furnace: the fire left and the work done, up to 255.
+        Furnace { fire: u8, done: u8 },
         Health { health: u8 },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },

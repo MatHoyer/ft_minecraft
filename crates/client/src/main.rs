@@ -9,6 +9,7 @@ mod frustum;
 mod game;
 mod gpu;
 mod hud;
+mod lamp_light;
 #[cfg(test)]
 mod long_test;
 mod menu;

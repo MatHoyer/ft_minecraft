@@ -21,6 +21,7 @@ use crate::{
     camera::Camera,
     game::Game,
     gpu::Gpu,
+    hud,
     menu::{Menu, Session},
     models::Boxes,
     renderer::{Renderer, Scene},
@@ -268,7 +269,7 @@ impl ApplicationHandler for App {
                             game.close_pockets();
                             screen.capture_mouse(true);
                         } else {
-                            game.open_pockets(false);
+                            game.open_pockets(hud::Window::Inventory);
                         }
                     }
                     (Page::Game { game, .. }, KeyCode::Escape)

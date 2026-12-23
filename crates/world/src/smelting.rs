@@ -1,0 +1,46 @@
+//! What a furnace does. The times are those of Minecraft.
+
+use crate::Block;
+
+pub const SECONDS_TO_SMELT: f32 = 10.0;
+
+impl Block {
+    pub fn smelts_to(self) -> Option<Self> {
+        use Block::*;
+        match self {
+            IronOre => Some(IronIngot),
+            GoldOre => Some(GoldIngot),
+            CoalOre => Some(Coal),
+            DiamondOre => Some(Diamond),
+            Sand | RedSand => Some(Glass),
+            Cobblestone => Some(Stone),
+            OakLog | JungleLog | SequoiaLog | AcaciaLog => Some(Charcoal),
+            _ => None,
+        }
+    }
+
+    /// How long it burns, if it does.
+    pub fn seconds_of_fire(self) -> Option<f32> {
+        use Block::*;
+        match self {
+            Coal | Charcoal => Some(80.0),
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable => Some(15.0),
+            WoodPickaxe | WoodAxe | WoodShovel | WoodSword => Some(10.0),
+            Stick => Some(5.0),
+            _ => None,
+        }
+    }
+
+    pub fn is_furnace(self) -> bool {
+        matches!(self, Self::Furnace | Self::LitFurnace)
+    }
+
+    /// How far its light goes, in blocks. 0 for most.
+    pub fn light(self) -> u8 {
+        match self {
+            Self::Torch => 14,
+            Self::LitFurnace => 13,
+            _ => 0,
+        }
+    }
+}

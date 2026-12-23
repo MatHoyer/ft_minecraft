@@ -11,19 +11,19 @@ struct Corner {
 @vertex
 fn vertex(
     @location(0) position_and_texture: vec4<u32>,
-    @location(1) uv_face_sky: vec4<u32>,
+    @location(1) uv_lamp_face_sky: vec4<u32>,
     @location(2) chunk: vec3<i32>,
 ) -> Corner {
     let chunk_offset = vec3<f32>((chunk - view.camera_chunk) * CHUNK_SIZE);
     var position = chunk_offset + vec3<f32>(position_and_texture.xyz);
-    if (uv_face_sky.z & WATER_SURFACE) != 0u {
+    if (uv_lamp_face_sky.z & WATER_SURFACE) != 0u {
         position.y -= 0.12;
     }
     return Corner(
         view.to_screen * vec4(position, 1.0),
         position - view.camera,
-        f32(uv_face_sky.w) / 255.0,
-        u32((uv_face_sky.z & 7u) == 0u),
+        f32(max(uv_lamp_face_sky.w, uv_lamp_face_sky.y)) / 255.0,
+        u32((uv_lamp_face_sky.z & 7u) == 0u),
     );
 }
 

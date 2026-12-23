@@ -17,6 +17,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(4, Block::Planks, &["L"]),
     recipe(4, Block::Stick, &["P", "P"]),
     recipe(1, Block::CraftingTable, &["PP", "PP"]),
+    recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
+    recipe(4, Block::Torch, &["o", "/"]),
     recipe(1, Block::WoodPickaxe, &["PPP", " / ", " / "]),
     recipe(1, Block::WoodAxe, &["PP", "P/", " /"]),
     recipe(1, Block::WoodShovel, &["P", "/", "/"]),
@@ -43,9 +45,9 @@ fn matches(letter: u8, block: Block) -> bool {
         b'P' => block == Planks,
         b'/' => block == Stick,
         b'C' => block == Cobblestone,
-        // shortcut: ores are used as they come, until there are furnaces.
-        b'I' => block == IronOre,
-        b'D' => block == DiamondOre,
+        b'I' => block == IronIngot,
+        b'D' => block == Diamond,
+        b'o' => matches!(block, Coal | Charcoal),
         _ => false,
     }
 }
@@ -113,6 +115,10 @@ mod tests {
                 if have.iter().any(|held| block.drops_with(*held)) {
                     have.push(block.drop());
                 }
+            }
+            if have.contains(&Furnace) {
+                let melted = have.iter().filter_map(|block| block.smelts_to());
+                have.extend(melted.collect::<Vec<_>>());
             }
             for recipe in RECIPES {
                 let mut letters = recipe.rows.iter().flat_map(|row| row.bytes());
