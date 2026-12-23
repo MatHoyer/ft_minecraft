@@ -29,10 +29,10 @@ enum Side {
 const SIDES: [Side; 3] = [Side::Top, Side::Around, Side::Bottom];
 
 /// The different images of blocks, and which one goes on each side of each block.
-/// Graphics cards only take 256: those that are the same are only there once.
+/// Those that are the same are only there once.
 struct Painted {
     images: Vec<Vec<[u8; 4]>>,
-    layers: Vec<[u8; 3]>,
+    layers: Vec<[u16; 3]>,
 }
 
 static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
@@ -43,7 +43,7 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
         same.unwrap_or_else(|| {
             images.push(image);
             images.len() - 1
-        }) as u8
+        }) as u16
     };
     let layers = Block::ALL.map(|block| {
         // The other states only differ by their shape.
@@ -170,13 +170,13 @@ impl Skin {
     pub const CRACKS: [Self; 4] = [Self::Cracks1, Self::Cracks2, Self::Cracks3, Self::Cracks4];
 
     /// Its layer in the texture array.
-    pub fn layer(self) -> u8 {
-        PAINTED.images.len() as u8 + self as u8
+    pub fn layer(self) -> u16 {
+        PAINTED.images.len() as u16 + self as u16
     }
 }
 
 /// The layer, in the texture array, of the side of `block` that faces `out`.
-pub fn block_layer(block: Block, out: IVec3) -> u8 {
+pub fn block_layer(block: Block, out: IVec3) -> u16 {
     let side = match out.y {
         1 => Side::Top,
         // Only the front of what can be turned is special.
@@ -185,6 +185,16 @@ pub fn block_layer(block: Block, out: IVec3) -> u8 {
         _ => Side::Bottom,
     };
     PAINTED.layers[block as usize][side as usize]
+}
+
+/// What we ask of the graphics card: by default it only takes 256 images.
+pub fn limits() -> wgpu::Limits {
+    let defaults = wgpu::Limits::default();
+    let images = (PAINTED.images.len() + Skin::ALL.len()) as u32;
+    wgpu::Limits {
+        max_texture_array_layers: images.max(defaults.max_texture_array_layers),
+        ..defaults
+    }
 }
 
 /// All block textures, ready to be used by shaders.
@@ -1491,8 +1501,8 @@ mod tests {
     #[test]
     fn all_images_fit() {
         let last = PAINTED.images.len() + Skin::ALL.len();
-        // 255 is the font, see ui.wgsl.
-        assert!(last <= 255, "{last}");
+        // What fits in a vertex, see mesh.rs. All desktop cards take 2048.
+        assert!(last <= 2048, "{last}");
         assert_eq!(
             block_layer(Block::Coal, IVec3::Y),
             block_layer(Block::Coal, IVec3::X)

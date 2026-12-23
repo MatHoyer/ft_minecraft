@@ -3237,7 +3237,7 @@ mod tests {
         game.break_block(soil, &EMPTY);
         assert_eq!(game.world.block(crop), Block::Air);
         let mut fallen: Vec<Block> = game.items.iter().map(|item| item.stack.block).collect();
-        fallen.sort_by_key(|block| *block as u8);
+        fallen.sort_by_key(|block| *block as u16);
         // The number of seeds is random.
         fallen.dedup();
         assert_eq!(fallen, [Block::Dirt, Block::Seeds, Block::Wheat]);

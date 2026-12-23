@@ -18,15 +18,15 @@ const TOOL_SPEEDS: [f64; 4] = [2.0, 4.0, 6.0, 8.0];
 impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
-        (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
-            || (Self::Shears as u8..=Self::Carrot as u8).contains(&(self as u8))
-            || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
+        (Self::Stick as u16..=Self::DiamondSword as u16).contains(&(self as u16))
+            || (Self::Shears as u16..=Self::Carrot as u16).contains(&(self as u16))
+            || (Self::Bow as u16..=Self::EnderPearl as u16).contains(&(self as u16))
             || self.armor().is_some()
-            || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
+            || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
-            || (Self::Lapis as u8..=Self::Book as u8).contains(&(self as u8))
-            || (Self::GlowstoneDust as u8..=Self::EyeOfEnder as u8).contains(&(self as u8))
-            || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
+            || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
+            || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
+            || (Self::Coal as u16..=Self::Diamond as u16).contains(&(self as u16))
     }
 
     /// How many fit in a slot.
@@ -60,17 +60,17 @@ impl Block {
 
     /// Which tool it is, and how good: from 1, wood, to 4, diamond.
     pub fn tool(self) -> Option<(Tool, u8)> {
-        if (Self::WoodHoe as u8..=Self::DiamondHoe as u8).contains(&(self as u8)) {
-            return Some((Tool::Hoe, self as u8 - Self::WoodHoe as u8 + 1));
+        if (Self::WoodHoe as u16..=Self::DiamondHoe as u16).contains(&(self as u16)) {
+            return Some((Tool::Hoe, (self as u16 - Self::WoodHoe as u16) as u8 + 1));
         }
-        let number = (self as u8).checked_sub(Self::WoodPickaxe as u8)?;
+        let number = (self as u16).checked_sub(Self::WoodPickaxe as u16)?;
         let tool = match number % 4 {
             0 => Tool::Pickaxe,
             1 => Tool::Axe,
             2 => Tool::Shovel,
             _ => Tool::Sword,
         };
-        (number < 16).then_some((tool, number / 4 + 1))
+        (number < 16).then_some((tool, number as u8 / 4 + 1))
     }
 
     fn best_tool(self) -> Option<Tool> {

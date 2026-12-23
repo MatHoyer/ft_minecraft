@@ -23,6 +23,13 @@ pub const fn plain_target(format: wgpu::TextureFormat) -> wgpu::ColorTargetState
     }
 }
 
+pub fn device_needs() -> wgpu::DeviceDescriptor<'static> {
+    wgpu::DeviceDescriptor {
+        required_limits: crate::textures::limits(),
+        ..Default::default()
+    }
+}
+
 /// The graphics card, and the window surface we draw on.
 pub struct Gpu {
     pub device: wgpu::Device,
@@ -45,7 +52,7 @@ impl Gpu {
         let info = adapter.get_info();
         log::info!("graphics card: {} ({:?})", info.name, info.backend);
 
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
+        let (device, queue) = pollster::block_on(adapter.request_device(&device_needs()))?;
         // By default wgpu panics here, and any crash fails the evaluation.
         device.on_uncaptured_error(Arc::new(|error| log::error!("GPU error: {error}")));
 

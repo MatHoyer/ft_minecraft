@@ -1,4 +1,4 @@
-#[repr(u8)]
+#[repr(u16)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Block {
     Air,
@@ -513,13 +513,13 @@ impl Block {
     };
 
     /// None if no block has this number.
-    pub fn from_number(number: u8) -> Option<Self> {
+    pub fn from_number(number: u16) -> Option<Self> {
         Self::ALL.get(number as usize).copied()
     }
 
     /// Small plants, and torches: two crossed images that we walk through.
     pub fn is_plant(self) -> bool {
-        (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
+        (Self::TallGrass as u16..=Self::DeadBush as u16).contains(&(self as u16))
             || matches!(self, Self::Torch | Self::Fire | Self::SugarCane)
             || matches!(self, Self::RedstoneTorch | Self::OffRedstoneTorch)
             || self.is_crop()
@@ -532,19 +532,19 @@ impl Block {
     }
 
     pub fn is_grass(self) -> bool {
-        (Self::Grass as u8..=Self::SavannaGrass as u8).contains(&(self as u8))
+        (Self::Grass as u16..=Self::SavannaGrass as u16).contains(&(self as u16))
     }
 
     pub fn is_log(self) -> bool {
-        (Self::OakLog as u8..=Self::AcaciaLog as u8).contains(&(self as u8))
+        (Self::OakLog as u16..=Self::AcaciaLog as u16).contains(&(self as u16))
     }
 
     pub fn is_sapling(self) -> bool {
-        (Self::OakSapling as u8..=Self::AcaciaSapling as u8).contains(&(self as u8))
+        (Self::OakSapling as u16..=Self::AcaciaSapling as u16).contains(&(self as u16))
     }
 
     pub fn is_leaves(self) -> bool {
-        (Self::OakLeaves as u8..=Self::AcaciaLeaves as u8).contains(&(self as u8))
+        (Self::OakLeaves as u16..=Self::AcaciaLeaves as u16).contains(&(self as u16))
     }
 
     /// Stops things that move.
@@ -583,7 +583,7 @@ impl Block {
 
     /// Found in new worlds, not only made by players.
     pub fn is_natural(self) -> bool {
-        self.is_breakable() && (self as u8) < Self::Planks as u8
+        self.is_breakable() && (self as u16) < Self::Planks as u16
             || matches!(
                 self,
                 Self::Gravel | Self::LapisOre | Self::RedstoneOre | Self::SugarCane
@@ -647,6 +647,6 @@ mod tests {
             assert_eq!(block as usize, number);
         }
         assert_eq!(Block::ALL.last(), Some(&Block::Apple), "one is missing");
-        assert_eq!(Block::from_number(255), None);
+        assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

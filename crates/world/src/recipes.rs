@@ -216,7 +216,7 @@ mod tests {
                     have.push(recipe.makes);
                 }
             }
-            have.sort_by_key(|block| *block as u8);
+            have.sort_by_key(|block| *block as u16);
             have.dedup();
         }
         for recipe in RECIPES {

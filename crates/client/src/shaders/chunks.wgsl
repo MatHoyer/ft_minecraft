@@ -45,8 +45,9 @@ fn vertex(
     return Corner(
         view.to_screen * vec4(position, 1.0),
         vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, (uv_lamp_face_sky.x >> 1u) & 1u)),
-        position_and_texture.w,
-        normals[uv_lamp_face_sky.z],
+        // See Vertex in mesh.rs.
+        position_and_texture.w | (uv_lamp_face_sky.z >> 3u) << 8u,
+        normals[uv_lamp_face_sky.z & 7u],
         f32(uv_lamp_face_sky.w) / 255.0,
         f32(uv_lamp_face_sky.y) / 255.0,
     );
