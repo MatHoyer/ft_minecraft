@@ -5,7 +5,7 @@ use world::{Block, DAY_SECONDS, MORNING};
 
 use super::Game;
 
-const HELP: &str = "/mode creative or survival, /time day or night, /weather clear, rain or thunder, /give NAME COUNT, /tp PLAYER";
+const HELP: &str = "/mode creative or survival, /time day or night, /weather clear, rain or thunder, /give NAME COUNT, /fill NAME WIDTH HEIGHT DEPTH, /tp PLAYER";
 
 impl Game {
     pub(super) fn say(&mut self, index: usize, text: &str) {
@@ -92,6 +92,7 @@ impl Game {
                 self.throw(index, left);
                 Some(format!("Here: {}", block.name()))
             }
+            "fill" => Some(self.fill(index, rest)),
             "tp" => {
                 let is_wanted = |name: &str| name.eq_ignore_ascii_case(rest);
                 let friend = self.players.iter().find(|p| is_wanted(&p.name));
@@ -107,7 +108,7 @@ impl Game {
 }
 
 /// Whatever the capitals and the spaces.
-fn find(name: &str) -> Option<Block> {
+pub(super) fn find(name: &str) -> Option<Block> {
     let simple = |name: &str| name.replace([' ', '_'], "").to_lowercase();
     let is_named = |block: &Block| *block == block.base() && simple(&block.name()) == simple(name);
     let block = Block::ALL.into_iter().find(is_named)?;

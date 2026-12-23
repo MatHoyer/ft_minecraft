@@ -9,6 +9,7 @@ mod circuits;
 mod dispensers;
 mod displays;
 mod endermen;
+mod filling;
 mod fires;
 mod fishing;
 mod golems;
@@ -34,7 +35,7 @@ mod wolves;
 
 pub use displays::Display;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{
@@ -201,6 +202,10 @@ pub struct Game {
     until_time: f64,
     since_save: f64,
     until_hoppers: f64,
+    /// What `/fill` still has to place.
+    filling: VecDeque<(IVec3, Block)>,
+    /// TNT that explodes as soon as there is time.
+    blasts: VecDeque<DVec3>,
 }
 
 impl Game {
@@ -289,6 +294,8 @@ impl Game {
             until_time: 0.0,
             since_save: 0.0,
             until_hoppers: 0.0,
+            filling: VecDeque::new(),
+            blasts: VecDeque::new(),
             save,
         };
         game.load_withers();
@@ -1846,7 +1853,7 @@ impl Game {
             }
             match end {
                 falling::End::Falling => {}
-                falling::End::Explodes => self.explode(position + DVec3::Y * 0.5, TNT_RADIUS),
+                falling::End::Explodes => self.blasts.push_back(position + DVec3::Y * 0.5),
                 falling::End::Landed(place) => {
                     let there = self.world.block(place);
                     if there.is_passable() {
@@ -1865,6 +1872,7 @@ impl Game {
                 }
             }
         }
+        self.tick_blasts();
     }
 
     /// Hurts who is under it. Returns what is left of it.
@@ -2969,7 +2977,9 @@ impl Game {
         }
     }
 
-    fn explode(&mut self, center: DVec3, reach: i32) {
+    /// Returns how many blocks it changed.
+    fn explode(&mut self, center: DVec3, reach: i32) -> usize {
+        let mut changed = 0;
         self.make_noise(Noise::Explosion {}, center);
         let middle = center.floor().as_ivec3();
         for i in 0..(2 * reach + 1).pow(3) {
@@ -2980,8 +2990,9 @@ impl Game {
                 && position.y > 0
                 && self.world.block(position).is_breakable()
             {
+                changed += 1;
                 match self.world.block(position) {
-                    block if block.is_blast_proof() => {}
+                    block if block.is_blast_proof() => changed -= 1,
                     // One after the other.
                     Block::Tnt => {
                         let fuse = 0.5 + (self.luck() % 10) as f64 * 0.1;
@@ -3017,6 +3028,7 @@ impl Game {
                 self.hurt_player(index, damage, center);
             }
         }
+        changed
     }
 
     /// Once in a while, somewhere around each player: in caves, or outside at night.
@@ -3474,6 +3486,7 @@ impl Game {
         self.tick_furnaces(seconds);
         self.tick_campfires(seconds);
         self.tick_hoppers(seconds);
+        self.tick_filling();
         self.tick_beacons(seconds);
         self.tick_stands(seconds);
         self.move_monsters(seconds);
