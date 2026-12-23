@@ -2310,6 +2310,11 @@ impl Game {
                     self.strike(target, damage, position);
                     if kind == MonsterKind::WitherSkeleton && wolf.is_none() {
                         self.affect(player, Effect::Wither, world::PLAIN, 1.0);
+                    } else if kind == MonsterKind::CaveSpider && wolf.is_none() {
+                        self.affect(player, Effect::Poison, world::PLAIN, 0.15);
+                    } else if kind == MonsterKind::Husk && wolf.is_none() {
+                        // They make hungry.
+                        self.players[player].hunger.tire(8.0);
                     }
                 }
                 Deed::Shoot(player) => {
@@ -2344,7 +2349,12 @@ impl Game {
                             let speed = aim(from, target, 15.0);
                             self.shoot(ShotKind::Splash(potion, world::PLAIN), from, speed, id);
                         }
-                        _ => self.shoot(ShotKind::Arrow, from, aim(from, target, SPEED), id),
+                        _ => {
+                            self.shoot(ShotKind::Arrow, from, aim(from, target, SPEED), id);
+                            if let Some(arrow) = self.shots.last_mut() {
+                                arrow.slows = kind == MonsterKind::Stray;
+                            }
+                        }
                     }
                 }
                 Deed::Explode { big } => {
@@ -2640,6 +2650,10 @@ impl Game {
                     }
                     self.rouse(shot.owner, id);
                     self.strike(id, shot.damage(), from);
+                    let player = self.players.iter().position(|p| p.id == id);
+                    if let Some(player) = player.filter(|_| shot.slows) {
+                        self.affect(player, Effect::Slowness, world::PLAIN, 0.33);
+                    }
                     let burns = shot.kind == ShotKind::Ember;
                     if let Some(player) = self.players.iter_mut().find(|p| p.id == id && burns) {
                         player.fire = player.fire.max(5.0);
@@ -2803,6 +2817,11 @@ impl Game {
                     18 if (luck / 20).is_multiple_of(5) => MonsterKind::Witch,
                     8..13 => MonsterKind::Skeleton,
                     _ => MonsterKind::Zombie,
+                };
+                let block = place.floor().as_ivec3();
+                let kind = match self.world.sees_sky(block) {
+                    true => kind.at_home(self.generator.surface(block.x, block.z).biome),
+                    false => kind,
                 };
                 self.monsters.push(Monster::new(id, kind, place));
             }
@@ -3047,7 +3066,10 @@ impl Game {
                     near.insert(dungeon.spawner(), kind);
                 }
                 if let Some(mine) = self.mine(column + side) {
-                    near.extend(mine.spawners().map(|place| (place, MonsterKind::Spider)));
+                    near.extend(
+                        mine.spawners()
+                            .map(|place| (place, MonsterKind::CaveSpider)),
+                    );
                 }
             }
         }
@@ -5146,7 +5168,7 @@ mod tests {
         for _ in 0..5 {
             game.tick_spawners(13.0);
         }
-        let is_spider = |monster: &Monster| monster.kind == MonsterKind::Spider;
+        let is_spider = |monster: &Monster| monster.kind == MonsterKind::CaveSpider;
         assert!(!game.monsters.is_empty() && game.monsters.iter().all(is_spider));
         let chest = mine.chests().next().unwrap();
         game.fill_chest(chest);

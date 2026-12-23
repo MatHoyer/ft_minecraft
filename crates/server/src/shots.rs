@@ -61,6 +61,8 @@ pub struct Shot {
     pub target: u32,
     /// The level of `Power::Strength` of the bow.
     pub strength: u8,
+    /// Of strays: slows down who it hits.
+    pub slows: bool,
     /// Can be taken back.
     pub is_free: bool,
     age: f64,
@@ -78,6 +80,7 @@ impl Shot {
             owner,
             target: 0,
             strength: 0,
+            slows: false,
             is_free: false,
             age: 0.0,
             wall: None,

@@ -900,6 +900,10 @@ fn a_wither_is_drawn() {
         entity(3, EntityKind::WitherSkeleton {}, 2.5, -5.0),
         entity(4, EntityKind::Skeleton {}, 3.8, -5.0),
         entity(5, EntityKind::Skull {}, -1.0, -3.0),
+        entity(6, EntityKind::Stray {}, -1.4, -4.0),
+        entity(7, EntityKind::Husk {}, -2.4, -4.0),
+        entity(8, EntityKind::CaveSpider {}, 0.4, -3.2),
+        entity(9, EntityKind::Spider {}, 1.7, -3.8),
     ]);
     let mut boxes = Boxes::default();
     for creature in creatures.0.values() {
