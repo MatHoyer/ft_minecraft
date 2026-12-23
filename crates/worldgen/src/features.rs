@@ -170,21 +170,37 @@ pub fn add_ores(seed: u32, draft: &mut Draft, column: IVec2) {
     let mut random = Random::new(seed ^ 0x0e, column.x, 0, column.y);
     let origin = column * CHUNK_SIZE;
     for ore in &ORES {
-        for _ in 0..ore.clusters {
-            let mut position = IVec3::new(
-                origin.x + random.range(0, CHUNK_SIZE - 1),
-                random.range(3, ore.highest),
-                origin.y + random.range(0, CHUNK_SIZE - 1),
-            );
-            for _ in 0..random.range(ore.size.0, ore.size.1) {
-                if let Some(place) = draft.at(position)
-                    && *place == Block::Stone
-                {
-                    *place = ore.block;
-                }
-                let step = if random.range(0, 1) == 0 { 1 } else { -1 };
-                position[random.range(0, 2) as usize] += step;
+        add_ore(&mut random, draft, origin, ore, Block::Stone);
+    }
+}
+
+pub fn add_quartz(seed: u32, draft: &mut Draft) {
+    const QUARTZ: Ore = Ore {
+        block: Block::NetherQuartzOre,
+        clusters: 20,
+        size: (6, 16),
+        highest: 118,
+    };
+    let origin = draft.origin;
+    let mut random = Random::new(seed ^ 0x25, origin.x, 0, origin.y);
+    add_ore(&mut random, draft, origin, &QUARTZ, Block::Netherrack);
+}
+
+fn add_ore(random: &mut Random, draft: &mut Draft, origin: IVec2, ore: &Ore, rock: Block) {
+    for _ in 0..ore.clusters {
+        let mut position = IVec3::new(
+            origin.x + random.range(0, CHUNK_SIZE - 1),
+            random.range(3, ore.highest),
+            origin.y + random.range(0, CHUNK_SIZE - 1),
+        );
+        for _ in 0..random.range(ore.size.0, ore.size.1) {
+            if let Some(place) = draft.at(position)
+                && *place == rock
+            {
+                *place = ore.block;
             }
+            let step = if random.range(0, 1) == 0 { 1 } else { -1 };
+            position[random.range(0, 2) as usize] += step;
         }
     }
 }

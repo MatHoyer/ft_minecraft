@@ -144,7 +144,11 @@ impl Block {
     pub fn is_multiplied(self) -> bool {
         matches!(
             self,
-            Self::CoalOre | Self::DiamondOre | Self::LapisOre | Self::RedstoneOre
+            Self::CoalOre
+                | Self::DiamondOre
+                | Self::LapisOre
+                | Self::RedstoneOre
+                | Self::NetherQuartzOre
         )
     }
 
@@ -153,7 +157,7 @@ impl Block {
         match self {
             Self::CoalOre => luck % 3,
             Self::DiamondOre => 3 + luck % 5,
-            Self::LapisOre => 2 + luck % 4,
+            Self::LapisOre | Self::NetherQuartzOre => 2 + luck % 4,
             Self::RedstoneOre => 1 + luck % 5,
             Self::Spawner => 20,
             _ => 0,

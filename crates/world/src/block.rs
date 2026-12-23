@@ -648,11 +648,42 @@ pub enum Block {
     SideHopperEast,
     SideHopperNorth,
     SideHopperWest,
+    NetherQuartzOre,
+    Quartz,
+    QuartzBlock,
+    ObserverUp,
+    ObserverDown,
+    OnObserverUp,
+    OnObserverDown,
+    Comparator,
+    ComparatorEast,
+    ComparatorNorth,
+    ComparatorWest,
+    OnComparator,
+    OnComparatorEast,
+    OnComparatorNorth,
+    OnComparatorWest,
+    Subtractor,
+    SubtractorEast,
+    SubtractorNorth,
+    SubtractorWest,
+    OnSubtractor,
+    OnSubtractorEast,
+    OnSubtractorNorth,
+    OnSubtractorWest,
+    Observer,
+    ObserverEast,
+    ObserverNorth,
+    ObserverWest,
+    OnObserver,
+    OnObserverEast,
+    OnObserverNorth,
+    OnObserverWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 644] = {
+    pub const ALL: [Self; 675] = {
         use Block::*;
         [
             Air,
@@ -1299,6 +1330,37 @@ impl Block {
             SideHopperEast,
             SideHopperNorth,
             SideHopperWest,
+            NetherQuartzOre,
+            Quartz,
+            QuartzBlock,
+            ObserverUp,
+            ObserverDown,
+            OnObserverUp,
+            OnObserverDown,
+            Comparator,
+            ComparatorEast,
+            ComparatorNorth,
+            ComparatorWest,
+            OnComparator,
+            OnComparatorEast,
+            OnComparatorNorth,
+            OnComparatorWest,
+            Subtractor,
+            SubtractorEast,
+            SubtractorNorth,
+            SubtractorWest,
+            OnSubtractor,
+            OnSubtractorEast,
+            OnSubtractorNorth,
+            OnSubtractorWest,
+            Observer,
+            ObserverEast,
+            ObserverNorth,
+            ObserverWest,
+            OnObserver,
+            OnObserverEast,
+            OnObserverNorth,
+            OnObserverWest,
         ]
     };
 
@@ -1393,6 +1455,7 @@ impl Block {
                 Self::Gravel
                     | Self::LapisOre
                     | Self::RedstoneOre
+                    | Self::NetherQuartzOre
                     | Self::SugarCane
                     | Self::Melon
                     | Self::Pumpkin
@@ -1414,7 +1477,8 @@ impl Block {
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
             BrewingStand => 0.5,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
-            GoldBlock | Hopper => 3.0,
+            GoldBlock | Hopper | NetherQuartzOre | Observer => 3.0,
+            QuartzBlock => 0.8,
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
@@ -1468,7 +1532,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::SideHopperWest),
+            Some(&Block::OnObserverWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

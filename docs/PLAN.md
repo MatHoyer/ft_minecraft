@@ -106,6 +106,7 @@ Part 6, a richer world:
 52. [x] Huts of witches
 53. [x] Rain, snow and storms
 54. [x] Hoppers
+55. [x] Nether quartz, comparators and observers
 
 ## Rules
 

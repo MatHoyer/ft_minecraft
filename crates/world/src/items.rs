@@ -33,7 +33,7 @@ impl Block {
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
             || matches!(
                 self,
-                Self::PumpkinSeeds | Self::Elytra | Self::FireworkRocket
+                Self::Quartz | Self::PumpkinSeeds | Self::Elytra | Self::FireworkRocket
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
@@ -66,6 +66,7 @@ impl Block {
             DiamondOre => Diamond,
             LapisOre => Lapis,
             RedstoneOre => Redstone,
+            NetherQuartzOre => Quartz,
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
@@ -100,7 +101,7 @@ impl Block {
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur
             | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail
-            | Hopper => Some(Tool::Pickaxe),
+            | Hopper | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -167,6 +168,7 @@ impl Block {
         match self.material() {
             Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
+            NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
             IronBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {

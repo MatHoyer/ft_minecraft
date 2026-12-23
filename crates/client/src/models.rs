@@ -400,6 +400,29 @@ impl Boxes {
                     * Mat4::from_rotation_x(angle);
                 part(stick, [-1.0, 0.0, -1.0], [1.0, 9.0, 1.0], wood);
             }
+            Block::Comparator => {
+                let to_front = turn(block.turn().unwrap_or(0));
+                part(to_front, [-8.0, 0.0, -8.0], [8.0, 2.0, 8.0], stone);
+                let is_subtracting = block.other_mode().switched(false)
+                    == Block::Comparator.facing_to(block.facing());
+                // The one in front is up when it subtracts.
+                let front = if is_subtracting { 3.0 } else { 0.0 };
+                for (x, z, height) in [(-3.0, -5.0, 3.0), (3.0, -5.0, 3.0), (0.0, 5.0, front)] {
+                    let top = 2.0 + height;
+                    part(
+                        to_front,
+                        [x - 1.0, 2.0, z - 1.0],
+                        [x + 1.0, top, z + 1.0],
+                        wood,
+                    );
+                    part(
+                        to_front,
+                        [x - 1.1, top, z - 1.1],
+                        [x + 1.1, top + 2.2, z + 1.1],
+                        red,
+                    );
+                }
+            }
             Block::RedstoneRepeater => {
                 let to_front = turn(block.turn().unwrap_or(0));
                 part(to_front, [-8.0, 0.0, -8.0], [8.0, 2.0, 8.0], stone);
@@ -418,6 +441,13 @@ impl Boxes {
                     ),
                 };
                 let center = ground * Mat4::from_translation(Vec3::Y * 0.5) * front;
+                if block.base() == Block::Observer {
+                    let face = block_layer(Block::Observer, IVec3::Z);
+                    part(center, [-8.0, -8.0, -8.0], [8.0, 8.0, 7.0], cobble);
+                    part(center, [-8.0, -8.0, 7.0], [8.0, 8.0, 8.0], face);
+                    part(center, [-2.0, -2.0, -8.2], [2.0, 2.0, -8.0], red);
+                    return;
+                }
                 let base = match block.is_piston_head() {
                     true => world.block(place - block.facing()),
                     false => block,

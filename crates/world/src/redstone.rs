@@ -6,8 +6,8 @@ use glam::IVec3;
 
 use crate::{Block, FACINGS, World};
 
-/// How many blocks a line of dust can be from what powers it.
-const REACH: u32 = 15;
+/// The most power there is: dust loses one per block.
+pub const FULL_POWER: u32 = 15;
 /// How many blocks a piston can push.
 const MOST_PUSHED: usize = 12;
 
@@ -21,7 +21,7 @@ pub const AROUND: [IVec3; 6] = [
 ];
 
 /// Off, then on.
-const STATES: [[Block; 2]; 28] = {
+const STATES: [[Block; 2]; 42] = {
     use Block::*;
     [
         [Redstone, LitRedstone],
@@ -52,6 +52,20 @@ const STATES: [[Block; 2]; 28] = {
         [PoweredRailUpEast, OnPoweredRailUpEast],
         [PoweredRailUpNorth, OnPoweredRailUpNorth],
         [PoweredRailUpWest, OnPoweredRailUpWest],
+        [Comparator, OnComparator],
+        [ComparatorEast, OnComparatorEast],
+        [ComparatorNorth, OnComparatorNorth],
+        [ComparatorWest, OnComparatorWest],
+        [Subtractor, OnSubtractor],
+        [SubtractorEast, OnSubtractorEast],
+        [SubtractorNorth, OnSubtractorNorth],
+        [SubtractorWest, OnSubtractorWest],
+        [Observer, OnObserver],
+        [ObserverEast, OnObserverEast],
+        [ObserverNorth, OnObserverNorth],
+        [ObserverWest, OnObserverWest],
+        [ObserverUp, OnObserverUp],
+        [ObserverDown, OnObserverDown],
     ]
 };
 
@@ -90,13 +104,15 @@ impl Block {
                     | Self::StoneButton
                     | Self::StonePressurePlate
                     | Self::RedstoneRepeater
+                    | Self::Comparator
             )
     }
 
     /// Drawn together with what is around it.
     pub fn is_circuit(self) -> bool {
         let is_switch = matches!(self.base(), Self::Lever | Self::StoneButton);
-        self.is_on_floor() || is_switch || self.is_piston() || self.is_piston_head()
+        let is_machine = self.is_piston() || self.is_piston_head() || self.base() == Self::Observer;
+        self.is_on_floor() || is_switch || is_machine
     }
 
     /// Something happens when clicking on it with anything in hand.
@@ -110,7 +126,18 @@ impl Block {
                     | Self::FenceGate
                     | Self::Sign
                     | Self::Cake
+                    | Self::Comparator
             )
+    }
+
+    /// A comparator that subtracts if it compared, and the other way around.
+    pub fn other_mode(self) -> Self {
+        let other = match self.switched(false).flat() {
+            Self::Comparator => Self::Subtractor,
+            Self::Subtractor => Self::Comparator,
+            _ => return self,
+        };
+        other.facing_to(self.facing()).switched(self.is_on())
     }
 
     fn is_dust(self) -> bool {
@@ -139,8 +166,18 @@ fn sends(world: &World, from: IVec3, to: IVec3) -> bool {
         _ if !block.is_on() => false,
         Block::RedstoneTorch => to != from + holder(block),
         Block::Lever | Block::StoneButton | Block::StonePressurePlate => true,
-        Block::RedstoneRepeater => to == from + block.facing(),
+        Block::RedstoneRepeater | Block::Comparator => to == from + block.facing(),
+        // Behind it.
+        Block::Observer => to == from - block.facing(),
         _ => false,
+    }
+}
+
+/// How much power what is on there gives. Not for dust.
+fn strength(world: &World, place: IVec3) -> u32 {
+    match world.block(place).base() {
+        Block::Comparator => world.comparators.get(&place).copied().unwrap_or(0),
+        _ => FULL_POWER,
     }
 }
 
@@ -158,6 +195,16 @@ fn fills(world: &World, from: IVec3, to: IVec3) -> bool {
 
 fn is_filled(world: &World, place: IVec3) -> bool {
     world.block(place).is_opaque() && AROUND.iter().any(|side| fills(world, place + side, place))
+}
+
+/// How much power a whole block gets, dust aside.
+fn filling(world: &World, place: IVec3) -> u32 {
+    if !world.block(place).is_opaque() {
+        return 0;
+    }
+    let sides = AROUND.map(|side| place + side).into_iter();
+    let filling = sides.filter(|from| fills(world, *from, place));
+    filling.map(|from| strength(world, from)).max().unwrap_or(0)
 }
 
 /// Dust also powers whole blocks, but not enough for other dust.
@@ -179,6 +226,48 @@ fn dust_reaches(world: &World, dust: IVec3, to: IVec3) -> bool {
 
 fn gives(world: &World, from: IVec3, to: IVec3) -> bool {
     sends(world, from, to) || dust_reaches(world, from, to) || is_charged(world, from)
+}
+
+fn dust_level(world: &World, dust: IVec3) -> u32 {
+    network(world, dust)[&dust]
+}
+
+/// The same as `gives`, with how much.
+fn given(world: &World, from: IVec3, to: IVec3) -> u32 {
+    let by_dust = |dust, to| match dust_reaches(world, dust, to) {
+        true => dust_level(world, dust),
+        false => 0,
+    };
+    if sends(world, from, to) {
+        return strength(world, from);
+    }
+    if !world.block(from).is_opaque() {
+        return by_dust(from, to);
+    }
+    let dust = AROUND.map(|side| by_dust(from + side, from));
+    dust.into_iter().fold(filling(world, from), u32::max)
+}
+
+/// How much power a comparator gives. `held` is for how full the chest behind it
+/// is, if there is one.
+pub fn compare(world: &World, place: IVec3, held: Option<u32>) -> u32 {
+    let block = world.block(place);
+    let facing = block.facing();
+    let behind = held.unwrap_or_else(|| given(world, place - facing, place));
+    let side = IVec3::new(facing.z, 0, facing.x);
+    let beside = [place + side, place - side].map(|from| match world.block(from).base() {
+        Block::Redstone => dust_level(world, from),
+        Block::RedstoneRepeater | Block::Comparator if sends(world, from, place) => {
+            strength(world, from)
+        }
+        _ => 0,
+    });
+    let beside = beside[0].max(beside[1]);
+    match block.switched(false).flat() {
+        Block::Subtractor => behind.saturating_sub(beside),
+        _ if behind < beside => 0,
+        _ => behind,
+    }
 }
 
 /// Whether a door, a lamp, TNT or a piston works there. Pistons don't look in
@@ -225,8 +314,10 @@ pub fn dust_arms(world: &World, dust: IVec3) -> [bool; 4] {
             Block::RedstoneTorch
             | Block::Lever
             | Block::StoneButton
-            | Block::StonePressurePlate => true,
+            | Block::StonePressurePlate
+            | Block::Comparator => true,
             Block::RedstoneRepeater => block.facing().abs() == side.abs(),
+            Block::Observer => block.facing() == side,
             _ => false,
         }
     });
@@ -251,12 +342,13 @@ fn network(world: &World, start: IVec3) -> HashMap<IVec3, u32> {
     let mut waiting = vec![start];
     let mut fed = VecDeque::new();
     while let Some(dust) = waiting.pop() {
-        let is_fed = AROUND.iter().any(|side| {
-            let from = dust + side;
-            sends(world, from, dust) || is_filled(world, from)
+        let sides = AROUND.map(|side| match dust + side {
+            from if sends(world, from, dust) => strength(world, from),
+            from => filling(world, from),
         });
-        if is_fed {
-            levels.insert(dust, REACH + 1);
+        let level = sides.into_iter().fold(0, u32::max);
+        if level > 0 {
+            levels.insert(dust, level);
             fed.push_back(dust);
         }
         for (_, next) in next_dust(world, dust) {
@@ -291,8 +383,10 @@ pub fn near(changes: &HashSet<IVec3>) -> HashSet<IVec3> {
     all
 }
 
-/// The dust that lights up or goes out, all at once, after some changes.
-pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> Vec<(IVec3, Block)> {
+/// The dust that lights up or goes out, all at once, after some changes. Also
+/// the comparators near dust that may have more or less power.
+pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> (Vec<(IVec3, Block)>, HashSet<IVec3>) {
+    let mut comparators = HashSet::new();
     let mut seen = HashSet::new();
     let mut changes = Vec::new();
     for place in near {
@@ -302,12 +396,19 @@ pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> Vec<(IVec3, Block)> 
         for (dust, level) in network(world, *place) {
             let before = world.block(dust);
             let after = before.switched(level > 0);
-            if seen.insert(dust) && before != after {
+            if !seen.insert(dust) {
+                continue;
+            }
+            if before != after {
                 changes.push((dust, after));
+            }
+            if !world.comparators.is_empty() {
+                let near = self::near(&HashSet::from([dust]));
+                comparators.extend(near.iter().filter(|p| world.comparators.contains_key(p)));
             }
         }
     }
-    changes
+    (changes, comparators)
 }
 
 /// What a torch, a repeater, a lamp or a rail becomes. None if it stays.
@@ -403,7 +504,7 @@ mod tests {
         let all: HashSet<IVec3> = (0..32 * 32 * 6)
             .map(|i| IVec3::new(i % 32, 8 + i / 1024, i / 32 % 32))
             .collect();
-        let dust = settle_dust(world, &all);
+        let (dust, _) = settle_dust(world, &all);
         for (place, block) in &dust {
             world.set_block(*place, *block);
         }
@@ -411,6 +512,15 @@ mod tests {
             .iter()
             .filter_map(|p| Some((*p, react(world, *p)?)))
             .collect();
+        let comparators = all.iter().filter_map(|place| {
+            let is_one = world.block(*place).base() == Block::Comparator;
+            let level = is_one.then(|| compare(world, *place, None))?;
+            (world.comparators.get(place) != Some(&level)).then_some((*place, level))
+        });
+        for (place, level) in comparators.collect::<Vec<_>>() {
+            world.comparators.insert(place, level);
+            world.set_block(place, world.block(place).switched(level > 0));
+        }
         for (place, block) in &changes {
             world.set_block(*place, *block);
         }
@@ -430,8 +540,8 @@ mod tests {
         world.set_block(at(1, 5), Block::OnLever);
         wait(&mut world);
         let is_lit = |world: &World, x: i32| world.block(at(x, 5)) == Block::LitRedstone;
-        assert!((2..=17).all(|x| is_lit(&world, x)));
-        assert!((18..30).all(|x| !is_lit(&world, x)));
+        assert!((2..=16).all(|x| is_lit(&world, x)));
+        assert!((17..30).all(|x| !is_lit(&world, x)));
         let repeater = Block::RedstoneRepeater.facing_to(IVec3::X);
         world.set_block(at(15, 5), repeater);
         wait(&mut world);
@@ -501,6 +611,48 @@ mod tests {
         wait(&mut world);
         assert!(!world.block(lamp).is_on());
         assert_eq!(world.block(lamp - IVec3::Y), Block::OffRedstoneTorch);
+    }
+
+    #[test]
+    fn comparators_keep_the_strength_and_subtract() {
+        let mut world = floor();
+        // Power of 11 behind, and of 14 or less beside.
+        world.set_block(at(1, 5), Block::OnLever);
+        for x in 2..7 {
+            world.set_block(at(x, 5), Block::Redstone);
+        }
+        let comparator = Block::Comparator.facing_to(IVec3::X);
+        world.set_block(at(7, 5), comparator);
+        for x in 8..25 {
+            world.set_block(at(x, 5), Block::Redstone);
+        }
+        wait(&mut world);
+        assert_eq!(world.comparators[&at(7, 5)], 11);
+        assert!(world.block(at(18, 5)).is_on() && !world.block(at(19, 5)).is_on());
+        // Something stronger beside it stops it.
+        world.set_block(at(7, 4), Block::Redstone);
+        world.set_block(at(7, 3), Block::Redstone);
+        world.set_block(at(7, 2), Block::Lever);
+        wait(&mut world);
+        assert_eq!(world.comparators[&at(7, 5)], 11);
+        world.set_block(at(7, 2), Block::OnLever);
+        wait(&mut world);
+        assert_eq!(world.comparators[&at(7, 5)], 0);
+        assert_eq!(world.block(at(7, 5)), comparator);
+        // The other mode, with 9 beside.
+        world.set_block(at(7, 2), Block::Air);
+        for x in 8..13 {
+            world.set_block(at(x, 3), Block::Redstone);
+        }
+        world.set_block(at(13, 3), Block::OnLever);
+        world.set_block(at(7, 5), comparator.other_mode());
+        wait(&mut world);
+        assert_eq!(world.comparators[&at(7, 5)], 11 - 9);
+        assert!(world.block(at(9, 5)).is_on() && !world.block(at(10, 5)).is_on());
+        assert_eq!(
+            world.block(at(7, 5)).other_mode(),
+            comparator.switched(true)
+        );
     }
 
     #[test]

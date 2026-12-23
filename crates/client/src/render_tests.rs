@@ -278,26 +278,33 @@ fn the_world_is_drawn_from_everywhere() {
         .map(|i| IVec3::new(i % 200 * 16, 61, i / 200 * 16))
         .find(|p| generator.surface(p.x, p.z).ground < 57)
         .unwrap();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let mut loaded = None;
     for (name, position, turn) in [
         ("terrain_near", DVec3::new(0.5, 130.0, 0.5), (0.5, -0.1)),
+        ("sun", DVec3::new(0.5, 130.0, 0.5), (1.9, 0.6)),
         ("night", DVec3::new(0.5, 90.0, 0.5), (0.5, 0.1)),
         // Toward the sun.
         ("sunset", DVec3::new(0.5, 100.0, 0.5), (-2.1, 0.0)),
         ("cave", cave.as_dvec3() + 0.5, (0.0, 0.0)),
         ("night_vision", cave.as_dvec3() + 0.5, (0.0, 0.0)),
         ("under_water", lake.as_dvec3() + 0.5, (0.5, -0.1)),
-        ("sun", DVec3::new(0.5, 130.0, 0.5), (1.9, 0.6)),
         (
             "terrain_far",
             DVec3::new(2_400_000.5, 130.0, 0.5),
             (0.5, -0.4),
         ),
     ] {
-        let mut renderer = new_renderer(&device, &queue);
-        let mut terrain = Terrain::new();
         let mut camera = Camera::new(position);
         camera.turn(turn.0, turn.1);
-        load(&mut terrain, generator, position);
+        // Loading is slow: only once for those at the same place.
+        let column = world::split(position.floor().as_ivec3()).0.xz();
+        if loaded.replace(column) != Some(column) {
+            renderer = new_renderer(&device, &queue);
+            terrain = Terrain::new();
+            load(&mut terrain, generator, position);
+        }
         build(&mut terrain, &device, &mut renderer, position);
         let boxes = Boxes::default();
         render(&device, &queue, &mut renderer, &camera, &boxes, name);
@@ -1483,6 +1490,13 @@ fn redstone_is_drawn() {
         (4, 20, -6, Block::PistonHead.facing_to(IVec3::NEG_X)),
         (7, 20, -6, Block::Piston),
         (0, 20, -7, Block::RedstoneOre),
+        (-1, 20, -7, Block::NetherQuartzOre),
+        (1, 20, -7, Block::QuartzBlock),
+        (-2, 20, -1, Block::OnComparator.facing_to(IVec3::NEG_Z)),
+        (0, 20, -1, Block::Subtractor.facing_to(IVec3::X)),
+        (2, 20, -1, Block::Observer),
+        (4, 20, -1, Block::OnObserver.facing_to(IVec3::NEG_Z)),
+        (5, 20, -1, Block::ObserverUp),
         (-6, 20, -8, Block::StickyPiston),
         (-6, 20, -7, Block::PistonHead),
         (-6, 20, -6, Block::Planks),
@@ -1509,8 +1523,9 @@ fn redstone_is_drawn() {
         Block::StoneButton,
         Block::StonePressurePlate,
         Block::RedstoneRepeater,
-        Block::RedstoneLamp,
-        Block::Piston,
+        Block::Comparator,
+        Block::Observer,
+        Block::Quartz,
         Block::StickyPiston,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
