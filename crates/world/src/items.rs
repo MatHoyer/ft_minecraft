@@ -54,6 +54,7 @@ impl Block {
                     | Self::ArmorStand
                     | Self::Compass
                     | Self::Clock
+                    | Self::Map
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))

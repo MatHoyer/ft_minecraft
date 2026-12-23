@@ -12,6 +12,7 @@ mod hud;
 mod lamp_light;
 #[cfg(test)]
 mod long_test;
+mod map;
 mod menu;
 mod mesh;
 mod models;

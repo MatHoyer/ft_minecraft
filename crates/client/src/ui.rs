@@ -91,6 +91,11 @@ impl Ui {
         self.quad([x, y, size, size], [0.0, 0.0, 1.0, 1.0], WHITE, layer);
     }
 
+    /// Any layer of the block images, or a part of it.
+    pub fn image(&mut self, place: [f32; 4], part: [f32; 4], layer: u16) {
+        self.quad(place, part, WHITE, layer as u32);
+    }
+
     fn quad(
         &mut self,
         [x, y, width, height]: [f32; 4],

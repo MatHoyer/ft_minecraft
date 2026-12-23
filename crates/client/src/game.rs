@@ -18,6 +18,7 @@ use crate::{
     creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
     hud,
     lamp_light::Light,
+    map::Map,
     models::Boxes,
     particles::Particles,
     player::{Player, Ride},
@@ -125,6 +126,7 @@ pub struct Game {
     pub time: f64,
     /// Where compasses point.
     spawn: DVec3,
+    pub map: Map,
     pub weather: Weather,
     /// Seconds left of the red flash after being hit.
     hurt: f64,
@@ -184,6 +186,7 @@ impl Game {
             eating: 0.0,
             time: MORNING,
             spawn: DVec3::ZERO,
+            map: Map::new(),
             weather: Weather::default(),
             hurt: 0.0,
             held_keys: HashSet::new(),
@@ -246,6 +249,10 @@ impl Game {
         self.terrain
             .update(device, chunks, self.player.body.position);
 
+        if self.has_map() {
+            let center = self.player.camera.position;
+            self.map.update(&self.terrain.world, center);
+        }
         self.time = (self.time + seconds) % DAY_SECONDS;
         let eyes = self.player.camera.position;
         self.weather.update(eyes, seconds);
@@ -583,6 +590,11 @@ impl Game {
         // The middle of the day is a quarter after sunrise.
         let day = (self.time / DAY_SECONDS - 0.25) * std::f64::consts::TAU;
         [bearing - camera.yaw, day as f32]
+    }
+
+    fn has_map(&self) -> bool {
+        let other = self.inventory.get(OFF_HAND).map(|stack| stack.block);
+        self.in_hand() == Block::Map || other == Some(Block::Map)
     }
 
     fn has_shield(&self) -> bool {
@@ -1269,6 +1281,16 @@ impl Game {
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
         hud::effects(&mut ui, &self.effects);
+        if self.has_map() {
+            let is_above = Realm::at(camera.position.x as i32) == Realm::Overworld;
+            let others = self.creatures.0.values().filter_map(|creature| {
+                let is_player = matches!(creature.kind, protocol::EntityKind::Player { .. });
+                is_player.then_some((creature.name(), creature.position))
+            });
+            let start = is_above.then_some(self.spawn);
+            let here = (camera.position, camera.yaw);
+            self.map.draw(&mut ui, here, start, others);
+        }
         hud::boss(&mut ui, self.boss.0, self.boss.1);
         hud::experience(&mut ui, self.experience);
         if self.show_stats {

@@ -1313,6 +1313,35 @@ fn frames_and_stands_are_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_map_is_drawn() {
+    let (device, queue) = open_gpu();
+    let generator = Generator::new(42);
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let spawn = generator.spawn();
+    let mut camera = Camera::new(spawn + DVec3::Y * 1.62);
+    camera.turn(0.8, -0.1);
+    load(&mut terrain, generator, spawn);
+    build(&mut terrain, &device, &mut renderer, spawn);
+    let mut map = crate::map::Map::new();
+    for _ in 0..crate::textures::MAP_TILES {
+        map.update(&terrain.world, spawn);
+    }
+    renderer.paint_map(&queue, std::mem::take(&mut map.painted));
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let friends = [
+        ("Alice", DVec3::new(-60.0, 0.0, 30.0)),
+        ("Bob", DVec3::X * 900.0),
+    ];
+    let friends = friends.map(|(name, away)| (name, spawn + away));
+    let start = Some(spawn - DVec3::Z * 40.0);
+    map.draw(&mut ui, (spawn, camera.yaw), start, friends.into_iter());
+    let boxes = Boxes::default();
+    render_with(&device, &queue, &mut renderer, &camera, &boxes, &ui, "map");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn boats_are_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
