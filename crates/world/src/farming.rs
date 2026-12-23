@@ -79,7 +79,7 @@ impl Block {
             || self.is_farmland()
             || self.is_crop()
             || self.is_sapling()
-            || matches!(self, Self::Fire | Self::SugarCane)
+            || matches!(self, Self::Fire | Self::SugarCane | Self::ChorusFlower)
     }
 
     /// What falls when it breaks, if luck changes it, instead of itself. `luck` is any number.
@@ -107,6 +107,7 @@ impl Block {
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
             LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
             RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
+            ChorusPlant => [(ChorusFruit, luck % 2), (Air, 0)],
             Bookshelf => [(Book, 3), (Air, 0)],
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
@@ -123,6 +124,19 @@ impl Block {
 pub fn can_hold_sapling(world: &World, position: IVec3) -> bool {
     let ground = world.block(position - IVec3::Y);
     ground.is_grass() || ground.is_farmland() || matches!(ground, Block::Dirt | Block::Mud)
+}
+
+/// Stems stand on something, or hang on another stem that does.
+pub(crate) fn can_hold_chorus(world: &World, position: IVec3) -> bool {
+    let is_up = |place: IVec3| {
+        let below = world.block(place - IVec3::Y);
+        matches!(below, Block::EndStone | Block::ChorusPlant)
+    };
+    let hangs = |side: &IVec3| {
+        let beside = position + side;
+        world.block(beside) == Block::ChorusPlant && is_up(beside)
+    };
+    is_up(position) || crate::FACINGS.iter().any(hangs)
 }
 
 /// Sugar cane grows on itself, or on soft ground beside water.

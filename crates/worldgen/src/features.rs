@@ -266,6 +266,7 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
 /// The tree a sapling grows into, from its lowest trunk. Empty for the rest.
 pub fn tree(sapling: Block, base: IVec3, seed: u32) -> Vec<(IVec3, Block)> {
     let draw: fn(&mut Draft, IVec3, &mut Random) = match sapling {
+        Block::ChorusFlower => return crate::end::chorus(base, seed),
         Block::OakSapling => oak,
         Block::JungleSapling => jungle_tree,
         Block::SequoiaSapling => sequoia,

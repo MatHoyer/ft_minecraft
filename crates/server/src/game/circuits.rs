@@ -215,7 +215,8 @@ impl Game {
     /// What stood or hung on a block that isn't there anymore.
     pub(super) fn drop_floating(&mut self, gone: IVec3) {
         for side in FACINGS.into_iter().chain([IVec3::Y]) {
-            let hung = self.world.block(gone + side).wall() == Some(-side);
+            let block = self.world.block(gone + side);
+            let hung = block.wall() == Some(-side) || block.is_chorus();
             if (hung || side == IVec3::Y) && !self.world.is_held(gone + side) {
                 self.break_block(gone + side, &EMPTY);
             }

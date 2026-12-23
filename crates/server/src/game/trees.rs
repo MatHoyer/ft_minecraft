@@ -19,7 +19,12 @@ impl Game {
         let tree = worldgen::tree(block, sapling, self.luck());
         let has_room = tree.iter().all(|(place, part)| {
             let there = self.world.block(*place);
-            place.y < sapling.y || !part.is_log() || there.is_passable() || there.is_leaves()
+            let has_to_fit = part.is_log() || part.is_chorus();
+            place.y < sapling.y
+                || *place == sapling
+                || !has_to_fit
+                || there.is_passable()
+                || there.is_leaves()
         });
         if tree.is_empty() || !has_room {
             return false;
@@ -27,7 +32,7 @@ impl Game {
         for (place, part) in tree {
             let there = self.world.block(place);
             let is_free = there == Block::Air || there.is_plant();
-            if is_free || part.is_log() && there.is_leaves() {
+            if is_free || place == sapling || part.is_log() && there.is_leaves() {
                 self.set_block(place, part);
             }
         }

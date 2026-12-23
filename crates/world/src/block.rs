@@ -343,11 +343,19 @@ pub enum Block {
     AnvilEast,
     AnvilNorth,
     AnvilWest,
+    Purpur,
+    EndGateway,
+    ChorusPlant,
+    ChorusFlower,
+    EndCrystal,
+    GhastTear,
+    ChorusFruit,
+    PoppedChorusFruit,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 339] = {
+    pub const ALL: [Self; 347] = {
         use Block::*;
         [
             Air,
@@ -689,6 +697,14 @@ impl Block {
             AnvilEast,
             AnvilNorth,
             AnvilWest,
+            Purpur,
+            EndGateway,
+            ChorusPlant,
+            ChorusFlower,
+            EndCrystal,
+            GhastTear,
+            ChorusFruit,
+            PoppedChorusFruit,
         ]
     };
 
@@ -724,6 +740,11 @@ impl Block {
 
     pub fn is_sapling(self) -> bool {
         (Self::OakSapling as u16..=Self::AcaciaSapling as u16).contains(&(self as u16))
+    }
+
+    /// Grows in the End, on itself or on its stone.
+    pub fn is_chorus(self) -> bool {
+        matches!(self, Self::ChorusPlant | Self::ChorusFlower)
     }
 
     pub fn is_leaves(self) -> bool {
@@ -781,8 +802,10 @@ impl Block {
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
         match self.material() {
-            Bedrock | EndFrame | FullEndFrame => f64::INFINITY,
+            Bedrock | EndFrame | FullEndFrame | EndGateway => f64::INFINITY,
             EndStone | DragonEgg => 3.0,
+            Purpur => 1.5,
+            ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
             GoldBlock => 3.0,
@@ -834,7 +857,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::AnvilWest), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::PoppedChorusFruit),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

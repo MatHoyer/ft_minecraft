@@ -417,7 +417,7 @@ impl Game {
     /// Holding the button with food in hand ends up eating it.
     fn eat(&mut self, seconds: f64) {
         let is_eating = self.held_button == Some(MouseButton::Right)
-            && self.food < MAX_HEALTH
+            && (self.food < MAX_HEALTH || self.in_hand().is_always_eaten())
             && self.in_hand().food().is_some()
             && !self.can_plant()
             && self.pockets.is_none();
@@ -536,7 +536,7 @@ impl Game {
             (MouseButton::Right, _) if self.in_hand().food().is_some() && !self.can_plant() => {}
             (MouseButton::Right, Some(hit))
                 if self.in_hand().is_hoe()
-                    || self.in_hand() == Block::BoneMeal
+                    || matches!(self.in_hand(), Block::BoneMeal | Block::EndCrystal)
                     || self.in_hand() == Block::FlintAndSteel
                         && self.terrain.world.block(hit.block) == Block::Tnt =>
             {

@@ -15,6 +15,7 @@ impl Block {
             Sand | RedSand => Some(Glass),
             Cobblestone => Some(Stone),
             Netherrack => Some(NetherBrick),
+            ChorusFruit => Some(PoppedChorusFruit),
             RawMutton => Some(CookedMutton),
             RawBeef => Some(CookedBeef),
             RawPork => Some(CookedPork),
@@ -68,7 +69,7 @@ impl Block {
         }
         match self.base() {
             Self::Torch | Self::Fire => 14,
-            Self::Glowstone | Self::EndPortal => 14,
+            Self::Glowstone | Self::EndPortal | Self::EndGateway => 14,
             Self::Portal | Self::PortalAlongZ => 11,
             _ if self.is_lava() => 14,
             Self::LitFurnace => 13,

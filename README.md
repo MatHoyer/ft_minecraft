@@ -82,6 +82,8 @@ When you die, what you had stays there for 5 minutes.
 | Right button on a lever or a button | Send power through redstone |
 | Right button on a villager | Trade |
 | Right button with an eye of ender | Throw it: it shows the way to a stronghold. Or put it in a portal frame |
+| Right button with an end crystal | Put it on obsidian or bedrock. Four around the way out of the End bring the dragon back |
+| Touch a gateway, or throw an ender pearl in it | Go to the outer islands of the End. Each dead dragon opens one |
 | Right button with flint and steel | Light a fire, TNT, or a portal to the Nether in an obsidian frame |
 | Right button with armor | Put it on |
 | Right button with an ender pearl | Throw it, and land where it does |

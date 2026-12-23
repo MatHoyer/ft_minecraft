@@ -10,7 +10,7 @@ use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
-pub use end::{ARRIVAL, exit, exit_portal, pillars};
+pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
 pub use nether::Fortress;
@@ -538,6 +538,37 @@ mod tests {
         let column = generator.column(IVec2::new(center / CHUNK_SIZE, 0));
         assert!(column[0].is_only(Block::Air) || !column[0].is_only(Block::EndStone));
         assert_eq!(column[1].get(IVec3::new(5, 25, 5)), Block::EndStone);
+    }
+
+    #[test]
+    fn gateways_lead_to_islands_with_chorus() {
+        for (seed, number) in [(42, 0), (42, 7), (1, 0), (9, 19)] {
+            let (place, back) = landing(seed, number);
+            assert_ne!(place, ARRIVAL, "no island for {number}");
+            let generator = Generator::new(seed);
+            for ground in [place, back] {
+                assert_eq!(generator.surface(ground.x, ground.z).ground, ground.y - 1);
+            }
+        }
+        let mut world = world::World::default();
+        let chunk = world::split(landing(42, 0).0).0;
+        let middle = IVec2::new(chunk.x, chunk.z);
+        for side in world::columns_around(3) {
+            let column = Generator::new(42).column(middle + side);
+            world.columns.insert(middle + side, column);
+        }
+        let corner = chunk.with_y(0) * CHUNK_SIZE;
+        let (mut stems, mut flowers) = (0, 0);
+        for i in 0..64 * 64 * 64 {
+            let place = corner + IVec3::new(i % 64 - 16, 40 + i / 64 / 64, i / 64 % 64 - 16);
+            match world.block(place) {
+                Block::ChorusPlant => stems += 1,
+                Block::ChorusFlower => flowers += 1,
+                _ => continue,
+            }
+            assert!(world.is_held(place), "it floats at {place}");
+        }
+        assert!(stems > 20 && flowers > 3, "{stems} {flowers}");
     }
 
     #[test]

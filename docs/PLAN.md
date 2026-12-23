@@ -81,6 +81,7 @@ Part 6, a richer world:
 27. [x] Every block in creative mode, double chests
 28. [x] Corners of stairs, levers, buttons and redstone torches on walls, fire that spreads
 29. [x] Anvils
+30. [x] The dragon again, and the outer islands of the End
 
 ## Rules
 
