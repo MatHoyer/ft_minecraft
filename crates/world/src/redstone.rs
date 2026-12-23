@@ -459,11 +459,24 @@ pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> (Vec<(IVec3, Block)>
     (changes, comparators)
 }
 
+/// Of a repeater: whether another one, or a comparator, sends power into its
+/// side. It stays as it is until that ends.
+pub fn is_locked(world: &World, place: IVec3) -> bool {
+    let facing = world.block(place).facing();
+    let side = IVec3::new(facing.z, 0, facing.x);
+    world.block(place).delay().is_some()
+        && [place + side, place - side].into_iter().any(|from| {
+            let base = world.block(from).base();
+            matches!(base, Block::RedstoneRepeater | Block::Comparator) && sends(world, from, place)
+        })
+}
+
 /// What a torch, a repeater, a lamp or a rail becomes. None if it stays.
 pub fn react(world: &World, place: IVec3) -> Option<Block> {
     let block = world.block(place);
     let is_on = match block.base() {
         Block::RedstoneTorch => !is_charged(world, place + holder(block)),
+        Block::RedstoneRepeater if is_locked(world, place) => return None,
         Block::RedstoneRepeater => gives(world, place - block.facing(), place),
         Block::RedstoneLamp => is_powered(world, place),
         Block::PoweredRail => crate::rails::is_rail_powered(world, place),

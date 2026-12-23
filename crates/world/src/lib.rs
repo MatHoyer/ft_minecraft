@@ -44,8 +44,8 @@ pub use rails::{Rider, lay_rail, rail_line, rail_under, roll};
 pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
 pub use redstone::{
-    AROUND, FULL_POWER, compare, dust_arms, is_extended, is_powered, is_pulled, near, pushed,
-    react, settle_dust,
+    AROUND, FULL_POWER, compare, dust_arms, is_extended, is_locked, is_powered, is_pulled, near,
+    pushed, react, settle_dust,
 };
 pub use shapes::{Part, fuel_around, shown_parts};
 pub use smelting::SECONDS_TO_SMELT;
