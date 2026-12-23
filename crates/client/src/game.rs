@@ -442,7 +442,11 @@ impl Game {
     fn window_of(&self, block: IVec3) -> Option<hud::Window> {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
-            kind if kind.base() == Block::Chest => Some(hud::Window::Chest),
+            kind if kind.base() == Block::Chest => {
+                let (_, other) = world::chest_pair(&self.terrain.world, block);
+                let is_double = other.is_some();
+                Some(hud::Window::Chest { is_double })
+            }
             kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),
             _ => None,
         }

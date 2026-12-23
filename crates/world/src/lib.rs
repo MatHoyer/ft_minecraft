@@ -40,7 +40,7 @@ pub use redstone::{
 };
 pub use shapes::{Part, shown_parts};
 pub use smelting::SECONDS_TO_SMELT;
-pub use turned::FACINGS;
+pub use turned::{FACINGS, chest_pair};
 
 /// Chunks are cubes of this many blocks per side.
 pub const CHUNK_SIZE: i32 = 32;
