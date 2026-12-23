@@ -542,7 +542,7 @@ impl Block {
             || self.is_hung()
             || self.is_piston()
             || self.is_piston_head()
-            || self.base() == Self::Observer
+            || matches!(self.base(), Self::Observer | Self::Beacon)
             || self.is_sign()
             || self.is_bed()
             || matches!(self.base(), Self::Door | Self::EndPortal)

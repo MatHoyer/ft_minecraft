@@ -24,6 +24,10 @@ pub enum Effect {
     Absorption,
     /// Hurts like poison, but kills. Of withers and their skeletons.
     Wither,
+    /// These three are only from beacons.
+    Haste,
+    Resistance,
+    JumpBoost,
 }
 
 /// What was added to a potion.
@@ -32,7 +36,7 @@ pub const LONG: u8 = 1;
 pub const STRONG: u8 = 2;
 
 impl Effect {
-    pub const COUNT: usize = 14;
+    pub const COUNT: usize = 17;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Speed,
         Self::Strength,
@@ -48,21 +52,46 @@ impl Effect {
         Self::Levitation,
         Self::Absorption,
         Self::Wither,
+        Self::Haste,
+        Self::Resistance,
+        Self::JumpBoost,
     ];
 
     /// The potion to drink, or something to show it.
     pub fn potion(self) -> Block {
-        if self == Self::Levitation {
-            return Block::PoppedChorusFruit;
-        }
-        if self == Self::Absorption {
-            return Block::GoldenApple;
-        }
-        if self == Self::Wither {
-            return Block::WitherSkull;
+        match self {
+            Self::Levitation => return Block::PoppedChorusFruit,
+            Self::Absorption => return Block::GoldenApple,
+            Self::Wither => return Block::WitherSkull,
+            Self::Haste => return Block::DiamondPickaxe,
+            Self::Resistance => return Block::IronChestplate,
+            Self::JumpBoost => return Block::Feather,
+            _ => {}
         }
         let number = Block::SpeedPotion as u16 + self as u16;
         Block::from_number(number).unwrap_or(Block::WaterBottle)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Speed => "Speed",
+            Self::Strength => "Strength",
+            Self::Healing => "Healing",
+            Self::Regeneration => "Regeneration",
+            Self::Poison => "Poison",
+            Self::FireResistance => "Fire resistance",
+            Self::NightVision => "Night vision",
+            Self::Weakness => "Weakness",
+            Self::Slowness => "Slowness",
+            Self::Harming => "Harming",
+            Self::Invisibility => "Invisibility",
+            Self::Levitation => "Levitation",
+            Self::Absorption => "Absorption",
+            Self::Wither => "Wither",
+            Self::Haste => "Haste",
+            Self::Resistance => "Resistance",
+            Self::JumpBoost => "Jump boost",
+        }
     }
 
     /// Doesn't last.
@@ -262,6 +291,17 @@ impl Effects {
         (1.0 + 0.2 * fast as f64) * (1.0 - 0.15 * slow as f64).max(0.0)
     }
 
+    /// How many times faster it makes us dig.
+    pub fn digging(&self) -> f64 {
+        1.0 + 0.2 * self.level(Effect::Haste) as f64
+    }
+
+    /// What is left of some damage.
+    pub fn resist(&self, damage: u8) -> u8 {
+        let left = 5_u32.saturating_sub(self.level(Effect::Resistance) as u32);
+        (damage as u32 * left).div_ceil(5) as u8
+    }
+
     /// What a hit becomes.
     pub fn strike(&self, damage: u8) -> u8 {
         let more = 3 * self.level(Effect::Strength);
@@ -292,7 +332,7 @@ mod tests {
         assert_eq!(long(SpiderEye), Some((HarmingPotion, PLAIN)));
         let brewed = Effect::ALL
             .into_iter()
-            .filter(|e| !matches!(e, Effect::Levitation | Effect::Absorption | Effect::Wither));
+            .filter(|effect| (*effect as usize) < Effect::Levitation as usize);
         for (i, effect) in brewed.enumerate() {
             assert_eq!(
                 (effect as usize, effect.potion().effect()),

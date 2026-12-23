@@ -319,6 +319,21 @@ impl Save {
     }
 
     /// Where they are, and where they point.
+    pub fn save_beacons(&self, beacons: &HashMap<IVec3, u8>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for (place, chosen) in beacons {
+            place.write(&mut bytes);
+            chosen.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("beacons"), &bytes)
+    }
+
+    pub fn load_beacons(&self) -> HashMap<IVec3, u8> {
+        let bytes = fs::read(self.folder.join("beacons")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
+    }
+
     /// Where withers are, and their health.
     pub fn save_withers<'a>(&self, withers: impl Iterator<Item = &'a Monster>) -> io::Result<()> {
         let mut bytes = Vec::new();

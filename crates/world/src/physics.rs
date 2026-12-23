@@ -8,6 +8,8 @@ use crate::{
 const GRAVITY: f64 = 30.0;
 /// High enough to climb one block, not two.
 const JUMP_SPEED: f64 = 8.6;
+/// Added by each level of `Effect::JumpBoost`.
+const SPRING: f64 = 2.0;
 const MAX_FALL_SPEED: f64 = 50.0;
 const SWIM_SPEED: f64 = 3.0;
 const SINK_SPEED: f64 = 0.7;
@@ -64,6 +66,8 @@ pub struct Motion {
     pub glide: Option<DVec3>,
     /// Blocks per second, up. 0 to fall like everyone.
     pub lift: f64,
+    /// The level of `Effect::JumpBoost`.
+    pub spring: u8,
     /// Pushed by a rocket. Only when gliding.
     pub boost: bool,
     /// Not held by webs.
@@ -150,7 +154,7 @@ impl Body {
             self.velocity.y += (wanted - self.velocity.y) * (1.0 - (-6.0 * seconds).exp());
         } else {
             if motion.jump && self.on_ground {
-                self.velocity.y = JUMP_SPEED;
+                self.velocity.y = JUMP_SPEED + SPRING * motion.spring as f64;
             }
             if self.on_ladder {
                 let weight = GRAVITY * seconds;

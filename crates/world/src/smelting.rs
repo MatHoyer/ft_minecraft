@@ -74,7 +74,7 @@ impl Block {
         }
         match self.base() {
             Self::Torch | Self::Fire | Self::JackOLantern | Self::EndRod => 14,
-            Self::Glowstone | Self::EndPortal | Self::EndGateway => 14,
+            Self::Beacon | Self::Glowstone | Self::EndPortal | Self::EndGateway => 14,
             Self::Portal | Self::PortalAlongZ => 11,
             _ if self.is_lava() => 14,
             Self::LitFurnace => 13,

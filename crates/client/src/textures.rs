@@ -738,6 +738,18 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let light = if is_edge { 0.93 } else { 1.0 };
             opaque(rough(shade([236, 230, 222], light), x, y, 0.05))
         }
+        // The light alone below, all of it on the sides.
+        Beacon => {
+            let from_center = ((x * 2 - 15).abs()).max((y * 2 - 15).abs());
+            opaque(match from_center {
+                _ if side == Side::Bottom => rough([150, 236, 232], x, y, 0.12),
+                0..8 => rough([190, 250, 246], x, y, 0.06),
+                8..10 => [120, 206, 204],
+                _ if y >= 13 => rough([44, 36, 60], x, y, 0.2),
+                14.. => [214, 230, 234],
+                _ => [146, 178, 190],
+            })
+        }
         // In hand, then on the ground: the face is in the middle of the bottom.
         WitherSkull | PlacedSkull => {
             let (across, down) = match block {
@@ -1864,6 +1876,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
             Effect::Harming => [88, 28, 44],
             Effect::Invisibility | Effect::Levitation | Effect::Absorption => [172, 182, 196],
             Effect::Wither => [58, 54, 60],
+            Effect::Haste | Effect::Resistance | Effect::JumpBoost => [214, 206, 140],
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],
