@@ -1,7 +1,7 @@
 # Merging a change of VERSION (a release PR) into main tags that commit 1.2.3 and
 # publishes the game, the server and its Docker image. A release PR
-# runs everything but the publishing. Other PRs only run the tests, and not on
-# macOS: those machines are often busy for a long time.
+# runs everything but the publishing. Other PRs only run the tests. Not on macOS
+# for now: those machines are busy for too long.
 name: release
 
 on:
@@ -22,8 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Same condition as RELEASE below, which cannot be read here.
-        os: ${{ fromJSON((github.event_name == 'push' || startsWith(github.event.pull_request.title, 'chore(release)')) && '["linux", "windows", "macos"]' || '["linux", "windows"]') }}
+        os: [linux, windows]
     # An old Linux on purpose: the game then runs on all newer systems.
     runs-on: ${{ matrix.os == 'linux' && 'ubuntu-22.04' || format('{0}-latest', matrix.os) }}
     defaults:
@@ -39,8 +38,8 @@ jobs:
       - if: matrix.os == 'linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - run: cargo test --release --locked --workspace
-      # These two have a graphics card, or imitate one.
-      - if: matrix.os != 'linux'
+      # It imitates a graphics card.
+      - if: matrix.os == 'windows'
         timeout-minutes: 15
         run: cargo test --release --locked -p client -- --ignored --nocapture block_is_visible creatures_and
       - if: env.RELEASE == 'true'
@@ -57,31 +56,6 @@ jobs:
           cargo build --release --locked
           cp target/release/client.exe dist/ft_minecraft-windows.exe
           cp target/release/server.exe dist/ft_minecraft-server-windows.exe
-      - if: matrix.os == 'macos'
-        run: |
-          rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
-          app=ft_minecraft.app/Contents
-          mkdir -p $app/MacOS
-          lipo -create target/*-apple-darwin/release/client -output $app/MacOS/ft_minecraft
-          lipo -create target/*-apple-darwin/release/server -output ft_minecraft-server
-          cat > $app/Info.plist <<'PLIST'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>CFBundleExecutable</key><string>ft_minecraft</string>
-            <key>CFBundleIdentifier</key><string>fr.mathoyer.ft-minecraft</string>
-            <key>CFBundleName</key><string>ft_minecraft</string>
-            <key>CFBundlePackageType</key><string>APPL</string>
-            <key>NSHighResolutionCapable</key><true/>
-          </dict>
-          </plist>
-          PLIST
-          plutil -lint $app/Info.plist
-          codesign --force --sign - ft_minecraft.app
-          ditto -c -k --keepParent ft_minecraft.app dist/ft_minecraft-macos.zip
-          tar czf dist/ft_minecraft-server-macos.tar.gz ft_minecraft-server
       - if: env.RELEASE == 'true'
         uses: actions/upload-artifact@v7
         with:
@@ -143,10 +117,9 @@ jobs:
           |---|---|---|
           | Windows | \`ft_minecraft-windows.exe\` | \`ft_minecraft-server-windows.exe\` |
           | Linux | \`ft_minecraft-linux.tar.gz\` | \`ft_minecraft-server-linux.tar.gz\` |
-          | macOS | \`ft_minecraft-macos.zip\` | \`ft_minecraft-server-macos.tar.gz\` |
 
-          The game is not signed. Windows: "More info", then "Run anyway". macOS: try to
-          open it once, then allow it in System Settings, Privacy & Security.
+          The game is not signed. Windows: "More info", then "Run anyway".
+          macOS: nothing to download for now, build it as the README says.
 
           Server with Docker:
           \`docker run -d -p 4242:4242 -v ft_minecraft:/save $IMAGE:$v\`
