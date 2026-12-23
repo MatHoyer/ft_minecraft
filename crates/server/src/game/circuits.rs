@@ -115,7 +115,7 @@ impl Game {
             *left -= 1;
             if *left == 0 {
                 let block = self.world.block(*place);
-                if block.delay().is_some() {
+                if block.delay().is_some() && !world::is_locked(&self.world, *place) {
                     reactions.push((*place, block.switched(!block.is_on())));
                 }
                 near.remove(place);
@@ -493,6 +493,40 @@ mod tests {
             changes += (game.world.block(at(10, 20)) != before) as u32;
         }
         assert!(changes >= 6, "{changes}");
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn repeaters_powered_from_the_side_keep_their_state() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_lock_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let at = |x, z| IVec3::new(x, 32, z);
+        let (repeater, input, side) = (at(5, 5), at(4, 5), at(5, 7));
+        let first = Block::RedstoneRepeater.facing_to(IVec3::X);
+        // With and without waiting.
+        for block in [first, first.next_delay().next_delay()] {
+            game.set_block(repeater, block);
+            game.set_block(at(5, 6), Block::RedstoneRepeater.facing_to(IVec3::NEG_Z));
+            for was_on in [false, true] {
+                let lever = |is_on| Block::Lever.switched(is_on);
+                let mut set = |place, is_on| {
+                    game.set_block(place, lever(is_on));
+                    wait(&mut game, 8);
+                    let is_locked = world::is_locked(&game.world, repeater);
+                    (game.world.block(repeater).is_on(), is_locked)
+                };
+                assert_eq!(set(side, false), (false, false));
+                assert_eq!(set(input, was_on), (was_on, false));
+                assert_eq!(set(side, true), (was_on, true));
+                assert_eq!(set(input, !was_on), (was_on, true));
+                assert_eq!(set(side, false), (!was_on, false));
+                assert_eq!(set(input, false), (false, false));
+            }
+        }
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

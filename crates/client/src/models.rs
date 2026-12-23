@@ -441,7 +441,17 @@ impl Boxes {
                 part(to_front, [-1.0, 2.0, -6.0], [1.0, 2.3, 6.0], red);
                 // Further apart when it waits longer.
                 let back = 4.0 - 2.0 * block.delay().unwrap_or(1) as f32;
-                for z in [back, 5.0] {
+                let is_locked = world::is_locked(world, place);
+                if is_locked {
+                    // A bar instead of the torch at the back.
+                    part(
+                        to_front,
+                        [-6.0, 2.0, back - 1.0],
+                        [6.0, 4.0, back + 1.0],
+                        cobble,
+                    );
+                }
+                for z in [back, 5.0].into_iter().skip(is_locked as usize) {
                     part(to_front, [-1.0, 2.0, z - 1.0], [1.0, 5.0, z + 1.0], wood);
                     part(to_front, [-1.1, 5.0, z - 1.1], [1.1, 7.2, z + 1.1], red);
                 }

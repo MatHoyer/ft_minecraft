@@ -121,6 +121,7 @@ Part 6, a richer world:
 67. [x] Endermen that carry blocks
 68. [x] Cocoa on jungle trunks, cookies
 69. [x] Names above players, name tags
+70. [x] Repeaters that lock each other
 
 ## Rules
 

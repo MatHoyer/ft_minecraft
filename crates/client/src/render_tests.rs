@@ -1604,6 +1604,7 @@ fn redstone_is_drawn() {
         (4, 20, -3, Block::Redstone),
         (3, 20, -3, Block::Redstone),
         (5, 20, -3, Block::Repeater4East),
+        (5, 20, -2, Block::OnRepeaterNorth),
         (6, 20, -3, Block::RedstoneLamp),
         (-5, 20, -5, Block::StonePressurePlate),
         (-4, 20, -5, Block::OnStonePressurePlate),
