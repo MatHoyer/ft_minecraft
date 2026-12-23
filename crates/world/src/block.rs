@@ -39,11 +39,30 @@ pub enum Block {
     RedMushroom,
     BrownMushroom,
     DeadBush,
+    // New ones go at the end: saved worlds use these numbers.
+    Planks,
+    Stick,
+    WoodPickaxe,
+    WoodAxe,
+    WoodShovel,
+    WoodSword,
+    StonePickaxe,
+    StoneAxe,
+    StoneShovel,
+    StoneSword,
+    IronPickaxe,
+    IronAxe,
+    IronShovel,
+    IronSword,
+    DiamondPickaxe,
+    DiamondAxe,
+    DiamondShovel,
+    DiamondSword,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 38] = {
+    pub const ALL: [Self; 56] = {
         use Block::*;
         [
             Air,
@@ -84,6 +103,24 @@ impl Block {
             RedMushroom,
             BrownMushroom,
             DeadBush,
+            Planks,
+            Stick,
+            WoodPickaxe,
+            WoodAxe,
+            WoodShovel,
+            WoodSword,
+            StonePickaxe,
+            StoneAxe,
+            StoneShovel,
+            StoneSword,
+            IronPickaxe,
+            IronAxe,
+            IronShovel,
+            IronSword,
+            DiamondPickaxe,
+            DiamondAxe,
+            DiamondShovel,
+            DiamondSword,
         ]
     };
 
@@ -94,7 +131,7 @@ impl Block {
 
     /// Small plants: two crossed images that we walk through.
     pub fn is_plant(self) -> bool {
-        self as u8 >= Self::TallGrass as u8
+        (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
     }
 
     pub fn is_leaves(self) -> bool {
@@ -116,13 +153,13 @@ impl Block {
         !self.is_solid()
     }
 
-    /// Seconds of hitting it takes to break.
+    /// Seconds it takes to break by hand.
     pub fn hardness(self) -> f64 {
         use Block::*;
         match self {
-            Stone | Sandstone => 1.1,
-            CoalOre | IronOre | GoldOre | DiamondOre => 1.6,
-            OakLog | JungleLog | SequoiaLog | AcaciaLog => 0.9,
+            Stone | Sandstone => 2.0,
+            CoalOre | IronOre | GoldOre | DiamondOre => 3.2,
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks => 1.2,
             RedClay | OrangeClay | PaleClay => 0.7,
             Cactus => 0.4,
             Snow => 0.25,
@@ -147,7 +184,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::DeadBush), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::DiamondSword),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

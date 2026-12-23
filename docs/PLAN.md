@@ -1,13 +1,13 @@
 # Plan
 
-Goal: complete the ft_minecraft subject (which includes all of ft_vox), on a base
-clean enough to go further than the subject.
+Goal: a game that is nice to play with friends. It started from the ft_minecraft
+subject, which is done and no longer limits anything: what plays best wins.
 
 ## Decisions
 
 | Topic | Choice | Why |
 |---|---|---|
-| Graphics | `wgpu` (WebGPU) | Named in both subjects; Metal, Vulkan and DX12 from one codebase. **To confirm with campus staff.** |
+| Graphics | `wgpu` (WebGPU) | Metal, Vulkan and DX12 from one codebase |
 | World generation | On the server, chunks sent to clients | Like Minecraft: the seed stays secret, one source of truth |
 | Authority | Client asks, server decides | The server checks block, distance, speed and inventory |
 | Solo | Local server inside the game | Same rules and same code as multiplayer |
@@ -15,7 +15,7 @@ clean enough to go further than the subject.
 | World size | 5 million cubes per axis | Strictest reading of "5,000,000 cubes on the XZ plane" |
 | Chunk size | 32x32x32 cubes | Few enough to draw one by one, small enough to rebuild one quickly |
 | Loading unit | Columns of 8 chunks, 256 blocks high | One mesh job, one message, one light height |
-| Network | TCP, messages written by us | Order and delivery guaranteed; the subject limits libraries |
+| Network | TCP, messages written by us | Order and delivery guaranteed |
 | Saving | Seed + changed blocks + players | Everything else can be generated again |
 | Rendering | Surfaces first, then light once per pixel | Shadows, occlusion and fog cost the same whatever is drawn |
 | Shadows | 2 maps of 2048 pixels, 36 and 200 blocks around | Sharp close by, and the far ones hide in the fog |
@@ -52,6 +52,16 @@ Part 2, the game:
 Part 3, sharing it:
 
 10. [x] Releases: start screen, game and server to download for Linux, macOS and Windows, Docker image of the server
+
+Part 4, more to do in it:
+
+11. [x] Tools, crafting, a real inventory, throwing things to friends
+12. [ ] Bow and arrows
+13. [ ] Flowing water
+14. [ ] Growing plants, food
+15. [ ] Villages
+16. [ ] Online map
+17. [ ] Nether
 
 ## Rules
 

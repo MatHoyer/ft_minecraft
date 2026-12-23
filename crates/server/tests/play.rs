@@ -183,7 +183,7 @@ fn five_players_see_each_other_fight_and_leave() {
     names.dedup();
     assert_eq!(names[0], "Samename");
     assert_eq!(names.len(), 5);
-    assert!(matches!(last.others[0].kind, EntityKind::Player {}));
+    assert!(matches!(last.others[0].kind, EntityKind::Player { .. }));
 
     last.say(ToServer::Swing { target: NO_TARGET });
     last.say(ToServer::Swing { target: first });
@@ -225,4 +225,40 @@ fn cheaters_and_nonsense_change_nothing() {
     good.wait("for the bad one to come", |c| c.names.len() == 2);
     good.wait("for the bad one to go", |c| c.names.len() == 1);
     good.ground();
+}
+
+#[test]
+fn things_are_held_thrown_and_taken_by_a_friend() {
+    let folder = Folder::new("throw");
+    let server = Server::start("127.0.0.1:0", &folder.0, 7).unwrap();
+    let mut alice = Client::join(&server, "Alice");
+    let block = alice.ground();
+    let kind = alice.world.block(block);
+    alice.say(ToServer::Break { block });
+    alice.wait("to pick it up", |c| {
+        c.inventory.first().is_some_and(|slot| slot.1 == 1)
+    });
+    // Only then, or it could have been taken by Bob.
+    let mut bob = Client::join(&server, "Bob");
+    alice.say(ToServer::Swap { from: 0, to: 4 });
+    alice.say(ToServer::Hold { slot: 4 });
+    bob.wait("to see what she holds", |c| {
+        c.others
+            .iter()
+            .any(|other| matches!(other.kind, EntityKind::Player { held } if held == kind))
+    });
+    // Up: it falls back on both, who stand at the same place.
+    alice.say(ToServer::Move {
+        position: alice.position,
+        yaw: 0.0,
+        pitch: 1.5,
+    });
+    alice.say(ToServer::Drop { slot: 4 });
+    alice.say(ToServer::Drop { slot: 4 });
+    alice.say(ToServer::Drop { slot: 250 });
+    alice.wait("to have thrown it", |c| c.inventory[4].1 == 0);
+    drop(alice);
+    bob.wait("to take it", |c| {
+        c.inventory.first().is_some_and(|slot| *slot == (kind, 1))
+    });
 }

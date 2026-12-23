@@ -85,7 +85,7 @@ impl Creature {
     /// Half width and height, for hitting it.
     fn size(&self) -> (f64, f64) {
         match self.kind {
-            EntityKind::Player {} | EntityKind::Zombie {} => (0.4, 1.8),
+            EntityKind::Player { .. } | EntityKind::Zombie {} => (0.4, 1.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Item { .. } => (0.0, 0.0),
         }

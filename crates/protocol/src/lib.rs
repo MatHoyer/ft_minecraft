@@ -9,14 +9,16 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;
 /// How far players can touch blocks and hit others, in blocks.
 pub const REACH: f64 = 5.0;
 pub const EYE_HEIGHT: f64 = 1.62;
-pub const INVENTORY_SLOTS: usize = 9;
+pub const INVENTORY_SLOTS: usize = 36;
+/// The first ones can be held.
+pub const HAND_SLOTS: usize = 9;
 pub const MAX_HEALTH: u8 = 20;
 
 /// The longest valid messages, in bytes.
@@ -31,6 +33,14 @@ wire! {
         Break { block: IVec3 },
         /// Puts a block from an inventory slot there.
         Place { block: IVec3, slot: u8 },
+        /// Takes another slot in hand.
+        Hold { slot: u8 },
+        /// Moves a stack. The one that was there takes its place.
+        Swap { from: u8, to: u8 },
+        /// Its place in RECIPES.
+        Craft { recipe: u8 },
+        /// Throws one away, for someone else to take.
+        Drop { slot: u8 },
         /// Moves the arm. With a target, also hits it.
         Swing { target: u32 },
     }
@@ -69,7 +79,7 @@ wire! {
     }
 
     pub enum EntityKind {
-        Player { },
+        Player { held: Block },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },

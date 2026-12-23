@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, ToClient, ToServer};
-use world::{Block, Column, Pool, VIEW_COLUMNS, World, background_threads, columns_around};
+use world::{
+    Block, Column, Pool, RECIPES, VIEW_COLUMNS, World, background_threads, columns_around,
+};
 use worldgen::Generator;
 
 use crate::{
@@ -26,7 +28,6 @@ const NOISE_DISTANCE: f64 = 48.0;
 const MAX_MONSTERS: usize = 5;
 const SECONDS_BETWEEN_SPAWNS: f64 = 8.0;
 const EXPLOSION_RADIUS: i32 = 3;
-const PLAYER_DAMAGE: u8 = 4;
 /// Clients count from 1, everything else from here.
 const FIRST_ENTITY_ID: u32 = 1 << 31;
 
@@ -154,7 +155,24 @@ impl Game {
             ToServer::Break { block } => {
                 if player.can_reach(block) && self.world.block(block).is_breakable() && block.y > 0
                 {
-                    self.break_block(block);
+                    let held = player.in_hand();
+                    self.break_block(block, held);
+                }
+            }
+            ToServer::Hold { slot } => player.hold(slot),
+            ToServer::Swap { from, to } => player.swap(from, to),
+            ToServer::Craft { recipe } => {
+                if let Some(recipe) = RECIPES.get(recipe as usize) {
+                    let refused = player.craft(recipe);
+                    (0..refused).for_each(|_| self.throw(index, recipe.makes));
+                }
+            }
+            ToServer::Drop { slot } => {
+                if let Some(block) = player.in_slot(slot)
+                    && self.items.len() < MAX_ITEMS
+                {
+                    player.take(slot);
+                    self.throw(index, block);
                 }
             }
             ToServer::Place { block, slot } => self.place(index, block, slot),
@@ -170,7 +188,16 @@ impl Game {
         }
     }
 
-    fn break_block(&mut self, position: IVec3) {
+    /// Out of a player's hands, where they look.
+    fn throw(&mut self, index: usize, block: Block) {
+        let id = self.new_id();
+        let player = &self.players[index];
+        let from = player.eyes() - DVec3::Y * 0.3;
+        self.items
+            .push(Item::thrown(id, block, from, player.look()));
+    }
+
+    fn break_block(&mut self, position: IVec3, held: Block) {
         let block = self.world.block(position);
         // Water doesn't flow, but it fills the holes next to it.
         let around = [IVec3::Y, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
@@ -179,10 +206,12 @@ impl Game {
             .any(|side| self.world.block(position + side) == Block::Water);
         self.set_block(position, if floods { Block::Water } else { Block::Air });
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
-        self.drop_item(block, position);
+        if block.drops_with(held) {
+            self.drop_item(block, position);
+        }
         // Plants can't float.
         if self.world.block(position + IVec3::Y).is_plant() {
-            self.break_block(position + IVec3::Y);
+            self.break_block(position + IVec3::Y, held);
         }
     }
 
@@ -200,7 +229,7 @@ impl Game {
 
     fn place(&mut self, index: usize, position: IVec3, slot: u8) {
         let player = &self.players[index];
-        let Some(block) = player.held(slot) else {
+        let Some(block) = player.in_slot(slot).filter(|block| !block.is_item()) else {
             return;
         };
         let below = self.world.block(position - IVec3::Y);
@@ -239,9 +268,10 @@ impl Game {
 
     fn attack(&mut self, attacker: usize, target: u32) {
         let from = self.players[attacker].body.position;
+        let damage = self.players[attacker].in_hand().damage();
         if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
             if from.distance(monster.body.position) < REACH + 1.5 {
-                monster.hurt(PLAYER_DAMAGE, from);
+                monster.hurt(damage, from);
                 let position = monster.body.position;
                 self.make_noise(Noise::Hurt {}, position);
             }
@@ -252,7 +282,7 @@ impl Game {
         };
         let distance = from.distance(self.players[victim].body.position);
         if victim != attacker && distance < REACH + 1.5 {
-            self.hurt_player(victim, PLAYER_DAMAGE, from);
+            self.hurt_player(victim, damage, from);
         }
     }
 

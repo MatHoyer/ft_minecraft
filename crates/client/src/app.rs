@@ -255,6 +255,21 @@ impl ApplicationHandler for App {
                         }
                     }
                     (Page::Menu(menu), _) if pressed => menu.key(key, text.as_deref()),
+                    (Page::Game { game, .. }, KeyCode::KeyE)
+                        if pressed
+                            && !repeat
+                            && (screen.mouse_captured || game.has_pockets_open()) =>
+                    {
+                        game.toggle_pockets();
+                        let is_open = game.has_pockets_open();
+                        screen.capture_mouse(!is_open);
+                    }
+                    (Page::Game { game, .. }, KeyCode::Escape)
+                        if pressed && !repeat && game.has_pockets_open() =>
+                    {
+                        game.toggle_pockets();
+                        screen.capture_mouse(true);
+                    }
                     (Page::Game { .. }, KeyCode::Escape) if pressed && !repeat => {
                         if screen.mouse_captured {
                             screen.capture_mouse(false);
@@ -269,11 +284,21 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state, button, .. } => {
                 let pressed = state == ElementState::Pressed;
                 if let Page::Game { game, .. } = &mut screen.page {
-                    if screen.mouse_captured {
+                    if game.has_pockets_open() {
+                        if pressed && button == MouseButton::Left {
+                            let config = &screen.gpu.config;
+                            game.click((config.width, config.height));
+                        }
+                    } else if screen.mouse_captured {
                         game.mouse_button(button, pressed);
                     } else if pressed && button == MouseButton::Left {
                         screen.capture_mouse(true);
                     }
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Page::Game { game, .. } = &mut screen.page {
+                    game.move_mouse(position.x as f32, position.y as f32);
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
