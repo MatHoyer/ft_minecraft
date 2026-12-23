@@ -114,6 +114,7 @@ impl Creature {
             EntityKind::Wither { .. } => (0.95, 3.5),
             EntityKind::Spider {} => (0.7, 0.9),
             EntityKind::CaveSpider {} => (0.45, 0.6),
+            EntityKind::Phantom {} => (0.6, 0.6),
             EntityKind::Silverfish {} => (0.3, 0.35),
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),
@@ -290,6 +291,7 @@ impl Creatures {
                         | EntityKind::Wither { .. }
                         | EntityKind::Ghast { .. }
                         | EntityKind::Blaze {}
+                        | EntityKind::Phantom {}
                         | EntityKind::Slime { .. }
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}

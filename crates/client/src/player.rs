@@ -59,6 +59,8 @@ pub struct Player {
     pub lift: f64,
     /// The level of `Effect::JumpBoost`.
     pub spring: u8,
+    /// With `Effect::SlowFalling`.
+    pub floats: bool,
     /// Wears wings that work.
     pub has_wings: bool,
     pub gliding: bool,
@@ -88,6 +90,7 @@ impl Player {
             can_sprint: true,
             haste: 1.0,
             lift: 0.0,
+            floats: false,
             spring: 0,
             has_wings: false,
             gliding: false,
@@ -142,6 +145,7 @@ impl Player {
             boost: self.boost > 0.0,
             lift: self.lift,
             spring: self.spring,
+            floats: self.floats,
             weaves: false,
         };
         self.boost -= seconds;
@@ -176,7 +180,7 @@ impl Player {
         let fallen = self.top - self.body.position.y;
         let body = &self.body;
         let is_held = body.in_water || body.in_lava || body.on_ladder || body.in_web;
-        if self.body.on_ground || is_held || self.flying || self.lift > 0.0 {
+        if self.body.on_ground || is_held || self.flying || self.lift > 0.0 || self.floats {
             self.top = self.body.position.y;
         }
         if self.body.on_ground {

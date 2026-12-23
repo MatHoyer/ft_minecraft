@@ -144,6 +144,7 @@ Part 6, a richer world:
 90. [x] Pyramids, igloos and sunken ships
 91. [x] Polar bears and foxes
 92. [x] Stained glass panes
+93. [x] Phantoms, and potions of slow falling
 
 ## Rules
 

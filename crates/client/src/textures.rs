@@ -2172,6 +2172,7 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             };
         }
         Block::Leather => return hide([164, 104, 66], x, y),
+        Block::PhantomMembrane => return hide([206, 200, 178], x, y),
         Block::Feather => return feather(x, y),
         Block::Diamond => return gem([126, 208, 208], x, y),
         _ => {}
@@ -2397,6 +2398,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
             Effect::Invisibility | Effect::Levitation | Effect::Absorption => [172, 182, 196],
             Effect::Wither => [58, 54, 60],
             Effect::Haste | Effect::Resistance | Effect::JumpBoost => [214, 206, 140],
+            Effect::SlowFalling => [238, 214, 196],
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],

@@ -2033,6 +2033,56 @@ impl Boxes {
                     },
                 );
             }
+            EntityKind::Phantom {} => {
+                let flight = feet * Mat4::from_translation(Vec3::Y * 0.25) * head;
+                let (skin, bones) = (plain([74, 90, 140]), plain([112, 128, 172]));
+                self.part(
+                    flight,
+                    Vec3::new(-0.16, -0.1, -0.35),
+                    Vec3::new(0.16, 0.1, 0.35),
+                    skin,
+                );
+                self.part(
+                    flight,
+                    Vec3::new(-0.2, -0.1, -0.65),
+                    Vec3::new(0.2, 0.12, -0.35),
+                    skin,
+                );
+                let eyes = Look {
+                    light: Light::FULL,
+                    ..plain([150, 226, 118])
+                };
+                for x in [-0.13, 0.13] {
+                    let eye = Vec3::new(x, 0.03, -0.655);
+                    self.part(flight, eye - 0.04, eye + 0.04, eyes);
+                }
+                let wave = (creature.age * 4.0).sin();
+                let tail = flight
+                    * Mat4::from_translation(Vec3::Z * 0.35)
+                    * Mat4::from_rotation_x(wave * 0.15);
+                self.part(
+                    tail,
+                    Vec3::new(-0.07, -0.05, 0.0),
+                    Vec3::new(0.07, 0.05, 0.7),
+                    bones,
+                );
+                // Two halves each, the tip bends more.
+                for side in [-1.0, 1.0] {
+                    let mut wing = flight * Mat4::from_translation(Vec3::X * side * 0.14);
+                    for (look, deep) in [(bones, 0.32), (skin, 0.24)] {
+                        wing *= Mat4::from_rotation_z(side * wave * 0.35);
+                        let tip = Vec3::X * side * 0.7;
+                        let half = Vec3::new(0.0, 0.03, deep);
+                        self.part(
+                            wing,
+                            tip.min(Vec3::ZERO) - half,
+                            tip.max(Vec3::ZERO) + half,
+                            look,
+                        );
+                        wing *= Mat4::from_translation(tip);
+                    }
+                }
+            }
             EntityKind::Trident {} => {
                 let flight = feet * head;
                 let (metal, points) = (plain([92, 150, 144]), plain([150, 206, 196]));

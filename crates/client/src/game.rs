@@ -448,6 +448,7 @@ impl Game {
                 self.player.haste = self.effects.speed();
                 self.player.lift = self.effects.level(world::Effect::Levitation) as f64;
                 self.player.spring = self.effects.level(world::Effect::JumpBoost);
+                self.player.floats = self.effects.level(world::Effect::SlowFalling) > 0;
             }
             ToClient::Splash { position, potion } => {
                 let light = self.light_at(position.as_dvec3());

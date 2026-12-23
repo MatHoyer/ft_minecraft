@@ -700,11 +700,18 @@ fn the_nether_is_drawn() {
         EntityKind::Blaze {},
         EntityKind::Ghast { shooting: true },
         EntityKind::Fireball { big: true },
+        EntityKind::Phantom {},
     ];
     let ahead = camera.look().as_dvec3().with_y(0.0).normalize();
     let right = ahead.cross(DVec3::Y);
     let entities = kinds.into_iter().enumerate().map(|(i, kind)| {
-        let (far, side) = [(5.0, -2.0), (5.0, 0.5), (14.0, 5.0), (7.0, 2.6)][i];
+        let (far, side) = [
+            (5.0, -2.0),
+            (5.0, 0.5),
+            (14.0, 5.0),
+            (7.0, 2.6),
+            (3.2, -0.6),
+        ][i];
         Entity {
             id: i as u32,
             kind,

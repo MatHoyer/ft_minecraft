@@ -8,6 +8,8 @@ use crate::{
 const GRAVITY: f64 = 30.0;
 /// High enough to climb one block, not two.
 const JUMP_SPEED: f64 = 8.6;
+/// How fast those with `Effect::SlowFalling` fall.
+const FLOAT_SPEED: f64 = 2.5;
 /// Added by each level of `Effect::JumpBoost`.
 const SPRING: f64 = 2.0;
 const MAX_FALL_SPEED: f64 = 50.0;
@@ -70,6 +72,8 @@ pub struct Motion {
     pub lift: f64,
     /// The level of `Effect::JumpBoost`.
     pub spring: u8,
+    /// With `Effect::SlowFalling`.
+    pub floats: bool,
     /// Pushed by a rocket. Only when gliding.
     pub boost: bool,
     /// Not held by webs.
@@ -180,7 +184,12 @@ impl Body {
                 };
             }
             let before = self.velocity.y;
-            self.velocity.y = (before - GRAVITY * seconds).max(-MAX_FALL_SPEED);
+            let fastest = if motion.floats {
+                FLOAT_SPEED
+            } else {
+                MAX_FALL_SPEED
+            };
+            self.velocity.y = (before - GRAVITY * seconds).max(-fastest);
             // The average speed, or slow computers would jump lower.
             travel_y = Some((before + self.velocity.y) / 2.0 * seconds);
         }

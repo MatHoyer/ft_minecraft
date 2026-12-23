@@ -209,6 +209,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
