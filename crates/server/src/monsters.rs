@@ -182,7 +182,11 @@ impl MonsterKind {
             ],
             Self::Drowned => [
                 (Block::RottenFlesh, some),
-                (Block::GoldIngot, luck.is_multiple_of(12) as u32),
+                match luck % 48 {
+                    0..4 => (Block::Trident, 1),
+                    4..8 => (Block::GoldIngot, 1),
+                    _ => (Block::Air, 0),
+                },
             ],
             Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
             Self::Skeleton | Self::Stray => [(Block::Bone, some), (Block::Arrow, more)],

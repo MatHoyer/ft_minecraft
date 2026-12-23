@@ -921,6 +921,7 @@ fn a_wither_is_drawn() {
         entity(8, EntityKind::CaveSpider {}, 0.4, -3.2),
         entity(9, EntityKind::Spider {}, 1.7, -3.8),
         entity(10, EntityKind::Drowned {}, -3.4, -4.4),
+        entity(14, EntityKind::Trident {}, -1.6, -2.4),
         entity(11, swimmer(Species::Squid {}), 1.0, -2.6),
         entity(12, swimmer(Species::Fish { coat: 0 }), -0.35, -2.7),
         entity(13, swimmer(Species::Fish { coat: 2 }), 0.2, -3.0),
@@ -935,7 +936,13 @@ fn a_wither_is_drawn() {
     let mut ui = Ui::new(WIDTH, HEIGHT);
     use crate::hud;
     use protocol::Stack;
-    let items = [Block::WitherSkull, Block::NetherStar, Block::Beacon];
+    let items = [
+        Block::WitherSkull,
+        Block::Crossbow,
+        Block::LoadedCrossbow,
+        Block::Trident,
+        Block::Beacon,
+    ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
     hud::boss(&mut ui, 200, true);
     render_with(

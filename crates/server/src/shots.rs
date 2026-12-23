@@ -1,7 +1,7 @@
 //! What flies through the air: arrows, ender pearls and fireballs.
 
 use glam::{DVec3, IVec3};
-use protocol::{Entity, EntityKind};
+use protocol::{Entity, EntityKind, Stack};
 use world::{Block, Body, World};
 
 const GRAVITY: f64 = 20.0;
@@ -48,6 +48,8 @@ pub enum ShotKind {
     Eye,
     /// A potion, and what was added to it.
     Splash(Block, u8),
+    /// See `game::tridents`.
+    Trident,
 }
 
 pub struct Shot {
@@ -66,6 +68,13 @@ pub struct Shot {
     pub burns: bool,
     /// Of strays: slows down who it hits.
     pub slows: bool,
+    /// How many more people it goes through, and the last one.
+    pub pierces: u8,
+    pub passed: u32,
+    /// What was thrown, and whether it is on its way back.
+    // shortcut: lost if the server stops while it is stuck, save it if someone complains.
+    pub thing: Option<Stack>,
+    pub returns: bool,
     /// Can be taken back.
     pub is_free: bool,
     age: f64,
@@ -86,6 +95,10 @@ impl Shot {
             punch: 0,
             burns: false,
             slows: false,
+            pierces: 0,
+            passed: 0,
+            thing: None,
+            returns: false,
             is_free: false,
             age: 0.0,
             wall: None,
@@ -103,7 +116,7 @@ impl Shot {
             ShotKind::Splash(..) | ShotKind::Egg | ShotKind::Snowball => 0,
             ShotKind::Bullet => 4,
             ShotKind::Fireball => 6,
-            ShotKind::Skull => 8,
+            ShotKind::Skull | ShotKind::Trident => 8,
             ShotKind::Arrow => {
                 let bonus = match self.strength {
                     0 => 1.0,
@@ -151,6 +164,7 @@ impl Shot {
         let falls = matches!(
             self.kind,
             ShotKind::Arrow
+                | ShotKind::Trident
                 | ShotKind::Pearl
                 | ShotKind::Egg
                 | ShotKind::Snowball
@@ -167,6 +181,7 @@ impl Shot {
         let hit = bodies
             .iter()
             .filter(|(id, _)| *id != self.owner || self.age > SECONDS_TO_LEAVE)
+            .filter(|(id, _)| *id != self.passed)
             .filter_map(|(id, body)| Some((*id, body.enter(self.position, direction)?)))
             .filter(|(_, distance)| *distance <= free)
             .min_by(|a, b| a.1.total_cmp(&b.1));
@@ -189,6 +204,7 @@ impl Shot {
             id: self.id,
             kind: match self.kind {
                 ShotKind::Arrow => EntityKind::Arrow {},
+                ShotKind::Trident => EntityKind::Trident {},
                 ShotKind::Pearl => EntityKind::Item {
                     block: Block::EnderPearl,
                 },

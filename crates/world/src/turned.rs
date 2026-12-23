@@ -586,6 +586,7 @@ impl Block {
             DropperUp | DropperDown => Dropper,
             BarrelUp | BarrelDown => Barrel,
             OffCampfire => Campfire,
+            LoadedCrossbow => Crossbow,
             block if block.note().is_some() => NoteBlock,
             StoneSlabTop => StoneSlab,
             CobblestoneSlabTop => CobblestoneSlab,

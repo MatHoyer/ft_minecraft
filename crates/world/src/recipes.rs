@@ -43,6 +43,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::DiamondBoots, &["D D", "D D"]),
     recipe(1, Block::Wool, &["ss", "ss"]),
     recipe(1, Block::Bow, &[" /s", "/ s", " /s"]),
+    recipe(1, Block::Crossbow, &["/I/", "sIs", " / "]),
     recipe(4, Block::Arrow, &["f", "/", "v"]),
     recipe(3, Block::BoneMeal, &["b"]),
     recipe(1, Block::Bucket, &["I I", " I "]),

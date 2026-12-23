@@ -1945,6 +1945,19 @@ impl Boxes {
                     },
                 );
             }
+            EntityKind::Trident {} => {
+                let flight = feet * head;
+                let (metal, points) = (plain([92, 150, 144]), plain([150, 206, 196]));
+                let mut bit = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(flight, min.into(), max.into(), look);
+                };
+                bit([-0.03, -0.03, -0.3], [0.03, 0.03, 1.0], metal);
+                bit([-0.2, -0.03, -0.34], [0.2, 0.03, -0.28], metal);
+                for x in [-0.17, 0.0, 0.17] {
+                    let far = if x == 0.0 { -0.74 } else { -0.62 };
+                    bit([x - 0.03, -0.03, far], [x + 0.03, 0.03, -0.34], points);
+                }
+            }
             EntityKind::Arrow {} => {
                 let flight = feet * head;
                 let mut bit = |min: [f32; 3], max: [f32; 3], look| {

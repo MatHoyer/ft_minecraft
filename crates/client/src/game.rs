@@ -298,20 +298,37 @@ impl Game {
         });
     }
 
-    /// Holding the button with a bow draws it.
+    /// Holding the button with a bow draws it. Crossbows are loaded the same way.
     fn draw(&mut self, seconds: f64) {
         let has_arrow = || {
             let slots = self.inventory.iter().take(INVENTORY_SLOTS);
             slots.into_iter().any(|slot| slot.block == Block::Arrow)
         };
         let is_drawing = self.held_button == Some(MouseButton::Right)
-            && self.in_hand() == Block::Bow
-            && has_arrow();
+            && match self.in_hand() {
+                Block::Bow | Block::Crossbow => has_arrow(),
+                held => held == Block::Trident,
+            };
         self.player.drawn = if is_drawing {
-            (self.player.drawn + seconds / SECONDS_TO_DRAW).min(1.0)
+            (self.player.drawn + seconds / self.seconds_to_draw()).min(1.0)
         } else {
             0.0
         };
+        if self.player.drawn >= 1.0 && self.in_hand() == Block::Crossbow {
+            // The next click shoots.
+            self.player.drawn = 0.0;
+            self.held_button = None;
+            self.shoot(1.0);
+        }
+    }
+
+    fn seconds_to_draw(&self) -> f64 {
+        let held = self.inventory.get(self.selected);
+        let level = held.map_or(0, |held| held.level(Power::QuickCharge));
+        match self.in_hand() {
+            Block::Crossbow => 1.25 - 0.25 * level as f64,
+            _ => SECONDS_TO_DRAW,
+        }
     }
 
     fn shoot(&mut self, power: f32) {
@@ -703,7 +720,22 @@ impl Game {
 
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
-        if button == MouseButton::Right && self.in_hand() == Block::Bow {
+        let is_at_block = || {
+            let hit = self.pointed_block();
+            let block = hit.map(|hit| self.terrain.world.block(hit.block));
+            self.is_at_window() || block.is_some_and(Block::is_used_by_hand)
+        };
+        if button == MouseButton::Right
+            && matches!(
+                self.in_hand(),
+                Block::Bow | Block::Crossbow | Block::LoadedCrossbow | Block::Trident
+            )
+            && !is_at_block()
+        {
+            if self.in_hand() == Block::LoadedCrossbow {
+                self.held_button = None;
+                self.shoot(1.0);
+            }
             return;
         }
         if button == MouseButton::Right && self.has_shield() && !self.is_at_something() {
@@ -908,8 +940,8 @@ impl Game {
             self.until_action = 0.0;
         } else if self.held_button == Some(button) {
             let drawn = self.player.drawn as f32;
-            if drawn > 0.1 {
-                self.player.drawn = 0.0;
+            self.player.drawn = 0.0;
+            if drawn > 0.1 && self.in_hand() != Block::Crossbow {
                 // Slow at first, like in Minecraft.
                 self.shoot((drawn * drawn + drawn * 2.0) / 3.0);
             }
