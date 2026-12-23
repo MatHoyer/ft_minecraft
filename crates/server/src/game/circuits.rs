@@ -24,6 +24,8 @@ pub struct Circuits {
     pressed: HashMap<IVec3, f64>,
     /// Doors that power holds open: the others can be opened by hand.
     held_doors: HashSet<IVec3>,
+    /// Repeaters about to change, and in how many steps.
+    waiting: HashMap<IVec3, u32>,
     since_step: f64,
 }
 
@@ -54,6 +56,10 @@ impl Game {
         {
             self.circuits.pressed.insert(place, SECONDS_SEEN);
         }
+        // They may have been waiting.
+        let is_slow = |block: Block| block.delay() > Some(1);
+        let slow = self.save.placed(column, is_slow);
+        self.circuits.changed.extend(slow);
         // How strong they were is not saved, and is found again right away.
         for place in self.save.placed(column, |b| b.base() == Block::Comparator) {
             self.world.comparators.insert(place, 0);
@@ -84,7 +90,7 @@ impl Game {
             }
         }
         let changed = std::mem::take(&mut self.circuits.changed);
-        if changed.is_empty() {
+        if changed.is_empty() && self.circuits.waiting.is_empty() {
             return;
         }
         self.observe(&changed, &released);
@@ -99,12 +105,29 @@ impl Game {
         let mut reactions = Vec::new();
         let mut machines = Vec::new();
         let mut levels = Vec::new();
+        // What a repeater began, it ends, even if the power did not last.
+        self.circuits.waiting.retain(|place, left| {
+            *left -= 1;
+            if *left == 0 {
+                let block = self.world.block(*place);
+                if block.delay().is_some() {
+                    reactions.push((*place, block.switched(!block.is_on())));
+                }
+                near.remove(place);
+            }
+            *left > 0
+        });
         for place in near {
             let block = self.world.block(place);
             if block.base() == Block::Comparator {
                 levels.push((place, self.compare(place)));
             } else if let Some(after) = world::react(&self.world, place) {
-                reactions.push((place, after));
+                match block.delay() {
+                    Some(steps @ 2..) => {
+                        self.circuits.waiting.entry(place).or_insert(steps - 1);
+                    }
+                    _ => reactions.push((place, after)),
+                }
             } else if block == Block::Tnt
                 || block.is_piston()
                 || matches!(block.base(), Block::Door | Block::FenceGate)
@@ -445,6 +468,43 @@ mod tests {
             changes += (game.world.block(at(10, 20)) != before) as u32;
         }
         assert!(changes >= 6, "{changes}");
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn slow_repeaters_wait_and_keep_short_pulses() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_repeaters_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let at = |x| IVec3::new(x, 32, 5);
+        let mut repeater = Block::RedstoneRepeater.facing_to(IVec3::X);
+        for delay in 1..=4 {
+            assert_eq!(repeater.delay(), Some(delay));
+            assert_eq!(repeater.facing(), IVec3::X);
+            game.set_block(at(4), Block::Lever);
+            game.set_block(at(5), repeater);
+            wait(&mut game, 6);
+            // On for one step only.
+            game.set_block(at(4), Block::OnLever);
+            let mut seen = Vec::new();
+            for step in 0..10 {
+                wait(&mut game, 1);
+                if step == 0 {
+                    game.set_block(at(4), Block::Lever);
+                }
+                seen.push(game.world.block(at(5)).is_on());
+            }
+            let first = seen.iter().position(|is_on| *is_on);
+            assert_eq!(first, Some(delay as usize - 1), "{seen:?}");
+            let lasted = seen.iter().filter(|is_on| **is_on).count();
+            assert_eq!(lasted, delay as usize, "{seen:?}");
+            repeater = repeater.next_delay();
+        }
+        assert_eq!(repeater, Block::RedstoneRepeater.facing_to(IVec3::X));
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

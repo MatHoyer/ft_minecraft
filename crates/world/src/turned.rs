@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 76] = {
+const TURNED: [[Block; 4]; 82] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -338,6 +338,27 @@ const TURNED: [[Block; 4]; 76] = {
         ],
         [Observer, ObserverEast, ObserverNorth, ObserverWest],
         [OnObserver, OnObserverEast, OnObserverNorth, OnObserverWest],
+        [Repeater2, Repeater2East, Repeater2North, Repeater2West],
+        [
+            OnRepeater2,
+            OnRepeater2East,
+            OnRepeater2North,
+            OnRepeater2West,
+        ],
+        [Repeater3, Repeater3East, Repeater3North, Repeater3West],
+        [
+            OnRepeater3,
+            OnRepeater3East,
+            OnRepeater3North,
+            OnRepeater3West,
+        ],
+        [Repeater4, Repeater4East, Repeater4North, Repeater4West],
+        [
+            OnRepeater4,
+            OnRepeater4East,
+            OnRepeater4North,
+            OnRepeater4West,
+        ],
     ]
 };
 
@@ -415,7 +436,8 @@ impl Block {
             OnStoneButton | WallStoneButton | OnWallStoneButton => StoneButton,
             OnStonePressurePlate => StonePressurePlate,
             LitRedstoneLamp => RedstoneLamp,
-            OnRepeater => RedstoneRepeater,
+            OnRepeater | Repeater2 | OnRepeater2 | Repeater3 | OnRepeater3 | Repeater4
+            | OnRepeater4 => RedstoneRepeater,
             OnComparator | Subtractor | OnSubtractor => Comparator,
             OnObserver | ObserverUp | ObserverDown | OnObserverUp | OnObserverDown => Observer,
             PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,

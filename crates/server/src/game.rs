@@ -510,8 +510,8 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
-                } else if kind.base() == Block::Comparator {
-                    self.set_block(block, kind.other_mode());
+                } else if matches!(kind.base(), Block::Comparator | Block::RedstoneRepeater) {
+                    self.set_block(block, kind.other_mode().next_delay());
                     self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
                 } else if kind.is_sign() {
                     self.ask_sign(index, block);
