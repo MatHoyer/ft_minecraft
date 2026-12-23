@@ -715,6 +715,7 @@ mod tests {
 
         for z in 14..18 {
             world.set_block(IVec3::new(8, 10, z), Block::Fence);
+            world.set_block(IVec3::new(4, 10, z), Block::StoneBrickWall);
         }
         let jump = Motion {
             jump: true,
@@ -726,6 +727,10 @@ mod tests {
             let x = body.position.x;
             assert!((x - (8.375 - 0.3)).abs() < 0.01, "{x} at {z}");
         }
+        let mut body = Body::new(DVec3::new(2.5, 10.1, 15.5), 0.3, 1.8);
+        simulate(&mut body, &world, jump, 4.0);
+        let x = body.position.x;
+        assert!((x - (4.3125 - 0.3)).abs() < 0.01, "{x} at a wall");
         // From above, we stand on it.
         let mut body = Body::new(DVec3::new(8.5, 14.0, 15.5), 0.3, 1.8);
         simulate(&mut body, &world, walk(0.0), 2.0);

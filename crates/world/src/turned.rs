@@ -551,6 +551,7 @@ impl Block {
             TrapdoorTop | OpenTrapdoor | OpenTrapdoorTop => Trapdoor,
             IronTrapdoorTop | OpenIronTrapdoor | OpenIronTrapdoorTop => IronTrapdoor,
             WallTorch => Torch,
+            HangingLantern => Lantern,
             WallSign => Sign,
             SideHopper => Hopper,
             CocoaGreen | CocoaYellow | CocoaRipe => CocoaBeans,

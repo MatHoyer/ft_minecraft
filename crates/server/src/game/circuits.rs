@@ -381,6 +381,10 @@ impl Game {
                 self.break_block(gone + side, &EMPTY);
             }
         }
+        let under = gone - IVec3::Y;
+        if self.world.block(under) == Block::HangingLantern && !self.world.is_held(under) {
+            self.break_block(under, &EMPTY);
+        }
     }
 
     /// Those who are where blocks just arrived.

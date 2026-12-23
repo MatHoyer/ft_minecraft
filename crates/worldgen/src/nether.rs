@@ -170,7 +170,7 @@ impl Fortress {
             draft.fill(at(-ARM, -2, 1), at(ARM, 2, 5), Block::Air);
             draft.fill(at(-ARM, -2, -1), at(ARM, 2, 0), BRICK);
             for side in [-2, 2] {
-                draft.fill(at(-ARM, side, 1), at(ARM, side, 1), BRICK);
+                draft.fill(at(-ARM, side, 1), at(ARM, side, 1), Block::NetherBrickFence);
             }
             for far in (-ARM..=ARM).step_by(12) {
                 draft.fill(at(far, -2, 2), at(far, -2, 2), BRICK);
