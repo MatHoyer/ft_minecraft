@@ -16,6 +16,9 @@ pub enum Realm {
 const NETHER_SCALE: i32 = 8;
 
 impl Realm {
+    /// Whoever falls this low is lost.
+    pub const VOID: f64 = -40.0;
+
     pub fn at(x: i32) -> Self {
         match x {
             ..3_000_000 => Self::Overworld,
@@ -25,7 +28,7 @@ impl Realm {
     }
 
     /// Where its x is 0. On the corner of a chunk.
-    pub fn center(self) -> i32 {
+    pub const fn center(self) -> i32 {
         match self {
             Self::Overworld => 0,
             Self::Nether => 3_750_016,

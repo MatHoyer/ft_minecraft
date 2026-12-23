@@ -1,15 +1,19 @@
 mod biome;
+mod end;
 mod features;
 mod nether;
 mod noise;
+mod stronghold;
 
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
+pub use end::ARRIVAL;
 use features::Draft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
+pub use stronghold::Stronghold;
 
 /// Snow falls above this, more or less.
 const SNOW_LEVEL: i32 = 136;
@@ -30,9 +34,13 @@ impl Generator {
     pub fn surface(&self, x: i32, z: i32) -> Surface {
         match Realm::at(x) {
             Realm::Overworld => biome::surface(self.seed, x, z),
-            Realm::Nether | Realm::End => Surface {
+            Realm::Nether => Surface {
                 ground: 64,
                 biome: Biome::Nether,
+            },
+            Realm::End => Surface {
+                ground: end::island(self.seed, x, z).map_or(0, |(_, top)| top),
+                biome: Biome::End,
             },
         }
     }
@@ -76,10 +84,17 @@ impl Generator {
 
     pub fn column(&self, position: IVec2) -> Column {
         let mut draft = Draft::new(position);
-        if Realm::at(draft.origin.x) != Realm::Overworld {
-            nether::fill(self.seed, &mut draft);
-            Fortress::near(self.seed, position).draw(&mut draft);
-            return draft.finish();
+        match Realm::at(draft.origin.x) {
+            Realm::Overworld => {}
+            Realm::Nether => {
+                nether::fill(self.seed, &mut draft);
+                Fortress::near(self.seed, position).draw(&mut draft);
+                return draft.finish();
+            }
+            Realm::End => {
+                end::fill(self.seed, &mut draft);
+                return draft.finish();
+            }
         }
         for i in 0..CHUNK_SIZE * CHUNK_SIZE {
             let (x, z) = (
@@ -95,6 +110,7 @@ impl Generator {
         for column in around() {
             features::add_trees(self, &mut draft, column);
         }
+        Stronghold::near(self.seed, position).draw(&mut draft);
         draft.finish()
     }
 
@@ -362,6 +378,69 @@ mod tests {
                 assert_eq!(block_at(floor + IVec3::Y * 2), Block::Air, "{far}");
             }
         }
+    }
+
+    #[test]
+    fn strongholds_lead_to_their_portal() {
+        let generator = Generator::new(42);
+        let from = glam::DVec3::new(300.0, 70.0, -900.0);
+        let stronghold = Stronghold::closest(42, from);
+        let away = |position: IVec3| (position.as_dvec3() - from).with_y(0.0).length();
+        assert!(away(stronghold.center) < 1600.0);
+        let mut world = World::default();
+        let middle = world::split(stronghold.center).0;
+        for side in world::columns_around(3) {
+            let column = IVec2::new(middle.x, middle.z) + side;
+            world.columns.insert(column, generator.column(column));
+        }
+        for chest in stronghold.chests() {
+            assert_eq!(world.block(chest), Block::Chest);
+        }
+        // From one chest to the portal, only walking.
+        let start = stronghold.chests()[1] - IVec3::X;
+        let mut seen = std::collections::HashSet::from([start]);
+        let mut next = vec![start];
+        while let Some(place) = next.pop() {
+            for side in [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z] {
+                let there = place + side;
+                let is_free = |up: i32| !world.block(there + IVec3::Y * up).is_solid();
+                if is_free(0)
+                    && is_free(1)
+                    && world.is_solid(there - IVec3::Y)
+                    && seen.insert(there)
+                {
+                    next.push(there);
+                }
+            }
+        }
+        for frame in stronghold.frames() {
+            assert!([Block::EndFrame, Block::FullEndFrame].contains(&world.block(frame)));
+        }
+        assert!(seen.contains(&(stronghold.center + IVec3::new(4, 1, 0))));
+        assert!(seen.len() < 3000, "it is not closed: {}", seen.len());
+        for frame in stronghold.frames().collect::<Vec<_>>() {
+            assert_eq!(world::end_portal(&world, frame), None);
+        }
+        for frame in stronghold.frames() {
+            world.set_block(frame, Block::FullEndFrame);
+        }
+        for frame in stronghold.frames() {
+            let middle = stronghold.center + IVec3::Y;
+            assert_eq!(world::end_portal(&world, frame), Some(middle));
+        }
+    }
+
+    #[test]
+    fn the_end_is_an_island() {
+        let generator = Generator::new(42);
+        let center = Realm::End.center();
+        assert!(generator.surface(center, 0).ground > 58);
+        assert_eq!(generator.surface(center + 130, 0).ground, 0);
+        let ground = generator.surface(ARRIVAL.x, ARRIVAL.z).ground;
+        assert!((ARRIVAL.y - ground).abs() < 5, "{ground}");
+        let column = generator.column(IVec2::new(center / CHUNK_SIZE, 0));
+        assert!(column[0].is_only(Block::Air) || !column[0].is_only(Block::EndStone));
+        assert_eq!(column[1].get(IVec3::new(5, 25, 5)), Block::EndStone);
     }
 
     #[test]

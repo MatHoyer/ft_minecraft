@@ -401,10 +401,18 @@ impl Game {
         if button == MouseButton::Right && self.in_hand() == Block::Bow {
             return;
         }
-        if button == MouseButton::Right && self.in_hand() == Block::EnderPearl {
+        if button == MouseButton::Right
+            && matches!(self.in_hand(), Block::EnderPearl | Block::EyeOfEnder)
+        {
             self.swing = SWING_SECONDS;
             // Once per press.
             self.held_button = None;
+            if self.in_hand() == Block::EyeOfEnder
+                && let Some(hit) = self.pointed_block()
+                && self.terrain.world.block(hit.block) == Block::EndFrame
+            {
+                return self.connection.send(ToServer::UseOn { block: hit.block });
+            }
             return self.shoot(1.0);
         }
         if button == MouseButton::Right

@@ -46,7 +46,8 @@ impl Block {
             CoalOre => Coal,
             DiamondOre => Diamond,
             LitFurnace => Furnace,
-            Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ => Air,
+            Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame
+            | EndPortal => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
@@ -72,7 +73,7 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
-            | NetherBrick | Spawner => Some(Tool::Pickaxe),
+            | NetherBrick | Spawner | StoneBrick | EndStone => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door => {
                 Some(Tool::Axe)
             }
@@ -129,7 +130,7 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace => Some(WoodPickaxe),
-            Netherrack | NetherBrick | Spawner => Some(WoodPickaxe),
+            Netherrack | NetherBrick | Spawner | StoneBrick | EndStone => Some(WoodPickaxe),
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
             IronOre => Some(StonePickaxe),
             GoldOre | DiamondOre => Some(IronPickaxe),

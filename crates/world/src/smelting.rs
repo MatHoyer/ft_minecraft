@@ -48,7 +48,7 @@ impl Block {
     pub fn light(self) -> u8 {
         match self.base() {
             Self::Torch | Self::Fire => 14,
-            Self::Glowstone => 14,
+            Self::Glowstone | Self::EndPortal => 14,
             Self::Portal | Self::PortalAlongZ => 11,
             _ if self.is_lava() => 14,
             Self::LitFurnace => 13,

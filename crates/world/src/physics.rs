@@ -216,13 +216,15 @@ impl World {
     /// Unloaded places are solid, so that nothing falls out of the world, and so
     /// is everything past the edge: an invisible wall.
     pub fn is_solid(&self, position: IVec3) -> bool {
-        position.y < 0
-            || !crate::Realm::at(position.x).contains(position)
-            || match position.y < crate::WORLD_HEIGHT {
-                true => self
+        let realm = crate::Realm::at(position.x);
+        !realm.contains(position)
+            || match position.y {
+                // The End floats in the void.
+                ..0 => realm != crate::Realm::End,
+                crate::WORLD_HEIGHT.. => false,
+                _ => self
                     .chunk(crate::split(position).0)
                     .is_none_or(|chunk| chunk.get(crate::split(position).1).is_solid()),
-                false => false,
             }
     }
 

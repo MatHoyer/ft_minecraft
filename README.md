@@ -57,6 +57,7 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | Right button on grass or dirt, with a hoe | Make farmland, for seeds and carrots |
 | Hold the right button with a bow, then release | Shoot an arrow |
 | Right button with a bucket | Take water or lava, or pour it |
+| Right button with an eye of ender | Throw it: it shows the way to a stronghold. Or put it in a portal frame |
 | Right button with flint and steel | Light a fire, TNT, or a portal to the Nether in an obsidian frame |
 | Right button with armor | Put it on |
 | Right button with an ender pearl | Throw it, and land where it does |

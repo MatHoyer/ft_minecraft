@@ -166,6 +166,9 @@ impl Boxes {
             block_layer(block, IVec3::Y),
             block_layer(block, IVec3::NEG_Y),
         );
+        if block == Block::EndPortal {
+            return part([-0.5, 0.0, -0.5], [0.5, 0.75, 0.5], first);
+        }
         if block.is_portal() {
             let (wide, thin) = ([0.5, 1.0, 0.1], [-0.5, 0.0, -0.1]);
             let swap = |[x, y, z]: [f32; 3]| [z, y, x];

@@ -6,7 +6,7 @@ use world::{
     Block, Column, DAY_SECONDS, Pool, Realm, VIEW_COLUMNS, World, background_threads,
     columns_around,
 };
-use worldgen::Generator;
+use worldgen::{ARRIVAL, Generator, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
@@ -20,7 +20,7 @@ use crate::{
     player::Player,
     pockets::{EMPTY, Window},
     save::{Save, SavedPlayer},
-    shots::{End, FULL_SPEED, Shot, ShotKind, aim},
+    shots::{End, FULL_SPEED, SECONDS_OF_EYE, Shot, ShotKind, aim},
 };
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
@@ -343,6 +343,16 @@ impl Game {
             });
             player.send_inventory();
             self.throw(index, left);
+        } else if held == Block::EyeOfEnder && block == Block::EndFrame {
+            self.set_block(position, Block::FullEndFrame);
+            self.players[index].take_from_hand();
+            if let Some(middle) = world::end_portal(&self.world, position) {
+                for side in columns_around(1) {
+                    let place = middle + IVec3::new(side.x, 0, side.y);
+                    self.set_block(place, Block::EndPortal);
+                }
+                self.make_noise(Noise::Warp {}, middle.as_dvec3());
+            }
         } else if held == Block::BoneMeal && (block.grown().is_some() || block.is_grass()) {
             self.fertilize(position);
             self.players[index].take_from_hand();
@@ -436,7 +446,7 @@ impl Game {
         if !self.save.is_touched(position) {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
-                stacks[slot] = treasure(self.luck());
+                stacks[slot] = treasure(Realm::at(position.x), self.luck());
             }
         }
         self.chests.insert(position, stacks);
@@ -531,6 +541,11 @@ impl Game {
                 continue;
             }
             let place = player.body.position.floor().as_ivec3();
+            if self.world.block(place) == Block::EndPortal {
+                self.cross_end_portal(index);
+                continue;
+            }
+            let player = &mut self.players[index];
             if !self.world.block(place).is_portal() {
                 player.in_portal = 0.0;
                 continue;
@@ -545,6 +560,36 @@ impl Game {
                 player.travel = Some(there);
                 player.teleport(there.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
                 self.make_noise(Noise::Warp {}, place.as_dvec3());
+            }
+        }
+    }
+
+    /// To the End, or home.
+    fn cross_end_portal(&mut self, index: usize) {
+        let player = &self.players[index];
+        let from = player.body.position;
+        let (travel, there) = match Realm::at(from.x as i32) {
+            Realm::End => (None, self.home(player)),
+            _ => (
+                Some(ARRIVAL),
+                ARRIVAL.as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+            ),
+        };
+        self.make_noise(Noise::Warp {}, from);
+        let player = &mut self.players[index];
+        player.travel = travel;
+        player.teleport(there);
+    }
+
+    /// Something to stand on, on the edge of the End.
+    fn build_platform(&mut self) {
+        for side in columns_around(2) {
+            for y in -1..3 {
+                let place = ARRIVAL + IVec3::new(side.x, y, side.y);
+                let block = if y < 0 { Block::Obsidian } else { Block::Air };
+                if self.world.block(place) != block {
+                    self.set_block(place, block);
+                }
             }
         }
     }
@@ -580,6 +625,9 @@ impl Game {
             return;
         }
         let corner = if self.world.block(there).is_portal() {
+            there
+        } else if there == ARRIVAL {
+            self.build_platform();
             there
         } else {
             self.build_portal(there)
@@ -921,6 +969,10 @@ impl Game {
 
     fn endure(&mut self, seconds: f64) {
         for index in 0..self.players.len() {
+            if self.players[index].body.position.y < Realm::VOID {
+                self.wound(index, u8::MAX);
+                continue;
+            }
             let damage = self.players[index].endure(&self.world, seconds);
             if damage > 0 {
                 self.wound(index, damage);
@@ -1190,7 +1242,8 @@ impl Game {
             let place = monster.body.position.floor().as_ivec3();
             let is_sunny = !is_night && self.world.sees_sky(place);
             let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
-            let leaves = matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
+            let is_lost = monster.body.position.y < Realm::VOID;
+            let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
             if deed != Deed::Nothing {
                 deeds.push((deed, monster.id, monster.kind, monster.body.position));
             }
@@ -1301,6 +1354,7 @@ impl Game {
     /// With what the player holds. `power` goes from 0 to 1.
     fn shoot_from_hand(&mut self, index: usize, power: f32) {
         const PEARL_SPEED: f64 = 30.0;
+        const EYE_STEP: f64 = 12.0;
         let player = &mut self.players[index];
         let (id, eyes, look) = (player.id, player.eyes(), player.look());
         match player.in_hand() {
@@ -1315,6 +1369,17 @@ impl Game {
                 if let Some(shot) = self.shots.last_mut() {
                     shot.is_free = true;
                 }
+            }
+            Block::EyeOfEnder if Realm::at(eyes.x as i32) == Realm::Overworld => {
+                player.take_from_hand();
+                let goal = Stronghold::closest(self.save.seed, eyes).center.as_dvec3();
+                let line = (goal - eyes).with_y(0.0);
+                // Down once we are above it.
+                let step = match line.length() > EYE_STEP {
+                    true => line.normalize_or_zero() * EYE_STEP + DVec3::Y * 6.0,
+                    false => goal - eyes,
+                };
+                self.shoot(ShotKind::Eye, eyes, step / SECONDS_OF_EYE, id);
             }
             Block::EnderPearl => {
                 player.take_from_hand();
@@ -1336,6 +1401,14 @@ impl Game {
         for mut shot in std::mem::take(&mut self.shots) {
             let end = shot.tick(&self.world, &bodies, seconds);
             match end {
+                End::Gone if shot.kind == ShotKind::Eye => {
+                    // Some break.
+                    if self.luck().is_multiple_of(5) {
+                        self.make_noise(Noise::Break {}, shot.position);
+                    } else {
+                        self.drop(Block::EyeOfEnder, 1, shot.position);
+                    }
+                }
                 End::Gone => {}
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Pearl => self.land_pearl(&shot),
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Fireball => {
@@ -1488,6 +1561,13 @@ impl Game {
             let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
             if Realm::at(place.x as i32) == Realm::Nether {
                 self.spawn_in_nether(id, luck, place);
+                continue;
+            }
+            if Realm::at(place.x as i32) == Realm::End {
+                if let Some(place) = self.floor_near(place).filter(|place| self.is_high(*place)) {
+                    self.monsters
+                        .push(Monster::new(id, MonsterKind::Enderman, place));
+                }
                 continue;
             }
             if let Some(place) = self.floor_near(place).filter(|place| self.is_dark(*place)) {
@@ -1810,20 +1890,41 @@ impl Game {
     }
 }
 
-/// What can be in the chests of a fortress. `luck` is any number.
-fn treasure(luck: u32) -> Stack {
+/// What can be in the chests of a fortress or a stronghold. `luck` is any number.
+fn treasure(realm: Realm, luck: u32) -> Stack {
     use Block::*;
-    let (block, most) = match luck % 20 {
-        0..5 => (GoldIngot, 5),
-        5..9 => (IronIngot, 6),
-        9..11 => (Diamond, 3),
-        11..14 => (Obsidian, 4),
-        14 => (FlintAndSteel, 1),
-        15 => (GoldChestplate, 1),
-        16 => (IronSword, 1),
-        17 => (EnderPearl, 2),
-        _ => (GoldNugget, 12),
+    let fortress = [
+        (GoldIngot, 5),
+        (GoldIngot, 5),
+        (IronIngot, 6),
+        (IronIngot, 6),
+        (Diamond, 3),
+        (Obsidian, 4),
+        (FlintAndSteel, 1),
+        (GoldChestplate, 1),
+        (IronSword, 1),
+        (EnderPearl, 2),
+        (GoldNugget, 12),
+    ];
+    let stronghold = [
+        (Bread, 4),
+        (Bread, 4),
+        (Coal, 9),
+        (Arrow, 12),
+        (IronIngot, 6),
+        (IronIngot, 6),
+        (GoldIngot, 4),
+        (Diamond, 2),
+        (IronChestplate, 1),
+        (IronPickaxe, 1),
+        (EnderPearl, 3),
+    ];
+    let all = if realm == Realm::Nether {
+        fortress
+    } else {
+        stronghold
     };
+    let (block, most) = all[luck as usize % all.len()];
     let count = 1 + (luck >> 6) % most;
     Stack { block, count }
 }
@@ -2071,6 +2172,71 @@ mod tests {
         }
         assert_eq!(game.world.block(corner), Block::Air);
         assert_eq!(game.portals.len(), 1);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn eyes_open_the_way_to_the_end() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_end_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let (outbox, _messages) = Outbox::for_tests();
+        let stronghold = Stronghold::closest(game.save.seed, game.spawn);
+        let middle = stronghold.center + IVec3::Y;
+        let saved = SavedPlayer {
+            position: game.spawn,
+            health: MAX_HEALTH,
+            inventory: vec![Stack {
+                block: Block::EyeOfEnder,
+                count: 13,
+            }],
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let load = |game: &mut Game| {
+            let center = column_of(game.players[0].body.position);
+            for side in columns_around(1) {
+                let column = game.generator.column(center + side);
+                game.world.columns.insert(center + side, column);
+            }
+        };
+        // The eye flies toward it, then falls or breaks.
+        load(&mut game);
+        let away = |place: DVec3| (place - middle.as_dvec3()).with_y(0.0).length();
+        game.shoot_from_hand(0, 1.0);
+        for _ in 0..2 * 20 {
+            game.move_shots(0.05);
+        }
+        assert!(away(game.shots[0].position) < away(game.spawn) - 10.0);
+        for _ in 0..2 * 20 {
+            game.move_shots(0.05);
+        }
+        assert!(game.shots.is_empty());
+
+        let feet = middle.as_dvec3() + DVec3::new(0.5, 0.5, 0.5);
+        game.players[0].body.position = feet;
+        load(&mut game);
+        assert_eq!(game.world.block(middle), Block::Air);
+        for frame in stronghold.frames() {
+            game.use_on(0, frame);
+        }
+        assert_eq!(game.world.block(middle), Block::EndPortal);
+        game.cross_portals(0.05);
+        assert_eq!(game.players[0].travel, Some(ARRIVAL));
+        load(&mut game);
+        game.cross_portals(0.05);
+        assert_eq!(game.players[0].travel, None);
+        let position = game.players[0].body.position;
+        assert_eq!(Realm::at(position.x as i32), Realm::End);
+        let floor = position.floor().as_ivec3() - IVec3::Y;
+        assert_eq!(game.world.block(floor), Block::Obsidian);
+
+        // Falling into the void is deadly.
+        game.players[0].body.position.y = Realm::VOID - 1.0;
+        game.endure(0.05);
+        assert_eq!(game.players[0].body.position, game.spawn);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }
