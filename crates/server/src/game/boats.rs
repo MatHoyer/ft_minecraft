@@ -59,6 +59,8 @@ impl Game {
                     boat: boat.id,
                     rows: place == 0 && !boat.is_cart,
                     ahead: boat.ahead(place),
+                    height: 0.0,
+                    speed: 0.0,
                     position: boat.body.position,
                     yaw: boat.yaw,
                 });
@@ -76,10 +78,15 @@ impl Game {
             boat: NO_TARGET,
             rows: false,
             ahead: 0.0,
+            height: 0.0,
+            speed: 0.0,
             position: player.body.position,
             yaw: 0.0,
         });
         let id = player.id;
+        for animal in self.animals.iter_mut().filter(|a| a.rider == Some(id)) {
+            animal.rider = None;
+        }
         if let Some(boat) = self.boats.iter_mut().find(|b| b.riders.contains(&id)) {
             boat.riders.retain(|rider| *rider != id);
             let boat = boat.id;
@@ -109,6 +116,8 @@ impl Game {
         if player.seat.is_none() {
             return;
         }
+        self.follow_horseman(index, yaw);
+        let player = &self.players[index];
         let (id, position) = (player.id, player.body.position);
         if let Some(boat) = self
             .boats
@@ -150,15 +159,20 @@ impl Game {
                 continue;
             }
             // Dead, asleep, or through a portal.
-            let is_there = self.boats.iter().any(|boat| {
-                boat.riders.contains(&player.id)
-                    && boat.body.position.distance(player.body.position) < FURTHEST_RIDER
-            });
+            let is_near = |place: DVec3| place.distance(player.body.position) < FURTHEST_RIDER;
+            let is_there =
+                self.boats
+                    .iter()
+                    .any(|boat| boat.riders.contains(&player.id) && is_near(boat.body.position))
+                    || self.animals.iter().any(|horse| {
+                        horse.rider == Some(player.id) && is_near(horse.body.position)
+                    });
             if !is_there || player.asleep.is_some() || player.gone {
                 self.leave_boat(index);
             }
         }
         self.move_carts(seconds);
+        self.ride_horses(seconds);
         for boat in self.boats.iter_mut().filter(|boat| !boat.is_cart) {
             let chunk = world::split(boat.body.position.floor().as_ivec3()).0;
             if boat.riders.is_empty() && self.world.chunk(chunk).is_some() {

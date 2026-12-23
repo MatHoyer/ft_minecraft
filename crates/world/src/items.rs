@@ -24,7 +24,7 @@ impl Block {
             || self.armor().is_some()
             || matches!(
                 self,
-                Self::ShulkerShell | Self::Boat | Self::Minecart | Self::Shield
+                Self::ShulkerShell | Self::Boat | Self::Minecart | Self::Shield | Self::Saddle
             )
             || matches!(self, Self::GoldenApple | Self::MilkBucket | Self::Egg)
             || (Self::OrangeDye as u16..=Self::InkSac as u16).contains(&(self as u16))
@@ -48,7 +48,7 @@ impl Block {
         match self {
             Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox | Self::Boat => 1,
             Self::FishingRod | Self::Minecart | Self::MilkBucket | Self::Cake => 1,
-            Self::Shield => 1,
+            Self::Shield | Self::Saddle => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign | Self::Egg => 16,
             _ if self.is_bottled() => 1,

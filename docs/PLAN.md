@@ -98,6 +98,7 @@ Part 6, a richer world:
 44. [x] Carpets
 45. [x] Abandoned mines, and cobwebs
 46. [x] A second hand, and shields
+47. [x] Horses
 
 ## Rules
 

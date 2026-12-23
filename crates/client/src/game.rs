@@ -409,6 +409,8 @@ impl Game {
                 boat,
                 rows,
                 ahead,
+                height,
+                speed,
                 position,
                 yaw,
             } => {
@@ -417,7 +419,13 @@ impl Game {
                     boat,
                     rows,
                     ahead,
-                    hull: Body::new(position, 0.69, 0.56),
+                    height,
+                    speed,
+                    hull: if speed > 0.0 {
+                        Body::new(position, 0.65, 1.6)
+                    } else {
+                        Body::new(position, 0.69, 0.56)
+                    },
                     yaw,
                 };
                 self.player.sit((boat != NO_TARGET).then_some(ride));

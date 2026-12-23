@@ -7,6 +7,7 @@ mod fires;
 mod fishing;
 mod golems;
 mod guards;
+mod horses;
 mod outer_end;
 mod potions;
 mod shields;
@@ -355,8 +356,11 @@ impl Game {
                 yaw,
                 pitch,
             } => {
+                let is_steering = self.is_steering_horse(self.players[index].id);
+                let player = &mut self.players[index];
                 // Only whoever rows moves the boat.
                 let is_passenger = player.seat.is_some()
+                    && !is_steering
                     && !self
                         .boats
                         .iter()
@@ -527,10 +531,13 @@ impl Game {
                 if eyes.distance(position) > REACH + 1.5 {
                     return;
                 }
-                if animal.kind == AnimalKind::Wolf {
+                let kind = animal.kind;
+                if matches!(kind, AnimalKind::Wolf | AnimalKind::Horse) {
                     let place = self.animals.iter().position(|a| a.id == target);
-                    if let Some(wolf) = place {
-                        self.pet(index, wolf);
+                    match place {
+                        Some(wolf) if kind == AnimalKind::Wolf => self.pet(index, wolf),
+                        Some(horse) => self.touch_horse(index, horse),
+                        None => {}
                     }
                     return;
                 }
@@ -1741,6 +1748,9 @@ impl Game {
         let kind = match (luck >> 16) as usize {
             // Half of the herds there.
             luck if biome == Biome::SequoiaForest && luck & 16 == 0 => AnimalKind::Wolf,
+            luck if matches!(biome, Biome::Plains | Biome::Savanna) && luck % 3 == 0 => {
+                AnimalKind::Horse
+            }
             luck => AnimalKind::ALL[luck % AnimalKind::HERDS],
         };
         for i in 0..2 + luck / HERDS % 3 {
@@ -3175,6 +3185,7 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (MelonSeeds, 3),
         (PumpkinSeeds, 3),
         (Rail, 8),
+        (Saddle, 1),
         (GoldenApple, 1),
     ];
     let all = match Realm::at(chest.x) {
@@ -4661,7 +4672,7 @@ mod tests {
         let (outbox, _messages) = Outbox::for_tests();
         let sheep = |game: &Game| {
             let mut all = game.animals.iter();
-            all.position(|a| a.kind == AnimalKind::Sheep)
+            all.position(|a| a.kind == AnimalKind::Sheep && a.wool() == Block::Wool)
         };
         let first = sheep(&game).expect("no sheep");
         let target = game.animals[first].id;

@@ -1081,6 +1081,69 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
+                species: Species::Horse { coat, saddled },
+                ..
+            } => {
+                // The mane is darker, but for the last one.
+                let (color, mane) = [
+                    ([150, 98, 62], [54, 38, 30]),
+                    ([92, 62, 44], [40, 30, 26]),
+                    ([206, 166, 108], [238, 226, 200]),
+                    ([72, 68, 70], [40, 38, 42]),
+                    ([252, 250, 246], [206, 202, 198]),
+                ][*coat as usize % 5];
+                let painted = |color: Tint| Look {
+                    tint: if creature.is_hurt() { HURT_TINT } else { color },
+                    ..look(Skin::WolfHide, Skin::WolfHide)
+                };
+                let (hide, mane) = (painted(color), painted(mane));
+                for (x, z) in [(-0.18, -0.5), (0.18, -0.5), (-0.18, 0.52), (0.18, 0.52)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.95, z, angle * 0.8, 0.09, 0.95, hide);
+                }
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(feet, [-0.29, 0.85, -0.68], [0.29, 1.4, 0.68], hide);
+                let tail = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 1.34, 0.66))
+                    * Mat4::from_rotation_x(-0.4);
+                bit(tail, [-0.07, -0.75, -0.06], [0.07, 0.0, 0.07], mane);
+                let neck = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 1.2, -0.56))
+                    * Mat4::from_rotation_x(-0.5);
+                bit(neck, [-0.11, -0.05, -0.2], [0.11, 0.72, 0.14], hide);
+                bit(neck, [-0.04, 0.05, 0.14], [0.04, 0.86, 0.22], mane);
+                let top = neck
+                    * Mat4::from_translation(Vec3::new(0.0, 0.66, 0.0))
+                    * Mat4::from_rotation_x(0.2)
+                    * head;
+                bit(top, [-0.14, -0.08, -0.24], [0.14, 0.24, 0.16], hide);
+                bit(top, [-0.1, -0.08, -0.56], [0.1, 0.14, -0.24], hide);
+                bit(top, [-0.05, 0.14, -0.26], [0.05, 0.27, 0.18], mane);
+                for x in [-0.13, 0.05] {
+                    bit(top, [x, 0.24, 0.04], [x + 0.08, 0.4, 0.09], hide);
+                }
+                let dark = plain([28, 24, 24]);
+                for x in [-0.15, 0.13] {
+                    bit(top, [x, 0.08, -0.2], [x + 0.02, 0.15, -0.12], dark);
+                }
+                for x in [-0.07, 0.03] {
+                    bit(top, [x, 0.02, -0.57], [x + 0.04, 0.06, -0.55], dark);
+                }
+                if *saddled {
+                    let (leather, iron) = (plain([122, 74, 44]), plain([168, 170, 176]));
+                    bit(feet, [-0.31, 1.1, -0.2], [0.31, 1.44, 0.26], leather);
+                    bit(feet, [-0.2, 1.44, 0.16], [0.2, 1.54, 0.26], leather);
+                    bit(feet, [-0.06, 1.44, -0.2], [0.06, 1.54, -0.13], leather);
+                    for x in [-0.34, 0.31] {
+                        bit(feet, [x, 0.72, -0.04], [x + 0.03, 1.1, 0.03], leather);
+                        bit(feet, [x - 0.02, 0.66, -0.08], [x + 0.05, 0.72, 0.07], iron);
+                    }
+                    bit(top, [-0.11, -0.03, -0.42], [0.11, 0.02, -0.37], leather);
+                }
+            }
+            EntityKind::Animal {
                 species: Species::Chicken {},
                 ..
             } => {
