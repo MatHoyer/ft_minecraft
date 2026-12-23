@@ -370,6 +370,11 @@ impl Animal {
             self.temper += is_shy as u8;
             return is_hurt || is_shy;
         }
+        if self.kind == AnimalKind::Horse && food == Block::HayBale {
+            let is_hurt = self.health < self.kind.health();
+            self.health = (self.health + 20).min(self.kind.health());
+            return is_hurt;
+        }
         if self.kind == AnimalKind::Horse && !self.is_tame() {
             return false;
         }
