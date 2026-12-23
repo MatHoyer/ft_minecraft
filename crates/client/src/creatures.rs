@@ -62,7 +62,9 @@ impl Creature {
 
     fn update(&mut self, seconds: f64) {
         let speed = match self.kind {
-            EntityKind::Arrow {} | EntityKind::Fireball { .. } => ARROW_CATCH_UP,
+            EntityKind::Arrow {} | EntityKind::Fireball { .. } | EntityKind::Breath {} => {
+                ARROW_CATCH_UP
+            }
             _ => CATCH_UP,
         };
         let part = 1.0 - (-speed * seconds).exp();
@@ -103,6 +105,8 @@ impl Creature {
             // Hitting it sends it back.
             EntityKind::Fireball { big: true } => (0.7, 1.4),
             EntityKind::Enderman { .. } => (0.4, 2.8),
+            EntityKind::Dragon {} => (2.6, 3.2),
+            EntityKind::Crystal {} => (1.0, 2.0),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
                 species: Species::Chicken {},
@@ -116,6 +120,8 @@ impl Creature {
             EntityKind::Item { .. }
             | EntityKind::Fireball { .. }
             | EntityKind::Block { .. }
+            | EntityKind::Breath {}
+            | EntityKind::Cloud {}
             | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }
@@ -160,6 +166,19 @@ impl Creatures {
         }
     }
 
+    /// The crystals that heal a dragon, and where it is.
+    pub fn healers(&self) -> impl Iterator<Item = (DVec3, DVec3)> {
+        const FURTHEST: f64 = 40.0;
+        let is_dragon = |c: &&Creature| matches!(c.kind, EntityKind::Dragon {});
+        let is_crystal = |c: &&Creature| matches!(c.kind, EntityKind::Crystal {});
+        self.0.values().filter(is_dragon).flat_map(move |dragon| {
+            let crystals = self.0.values().filter(is_crystal);
+            crystals
+                .map(|crystal| (crystal.position, dragon.position))
+                .filter(|(from, to)| from.distance(*to) < FURTHEST)
+        })
+    }
+
     /// Where feet touched the ground since the last call.
     pub fn take_steps(&mut self) -> Vec<DVec3> {
         self.0
@@ -173,6 +192,10 @@ impl Creatures {
                         | EntityKind::Fireball { .. }
                         | EntityKind::Ghast { .. }
                         | EntityKind::Blaze {}
+                        | EntityKind::Dragon {}
+                        | EntityKind::Crystal {}
+                        | EntityKind::Breath {}
+                        | EntityKind::Cloud {}
                 );
                 let stepped = std::mem::take(&mut creature.stepped);
                 (stepped && has_feet).then_some(creature.position)

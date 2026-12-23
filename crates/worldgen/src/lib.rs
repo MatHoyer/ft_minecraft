@@ -9,7 +9,7 @@ use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
-pub use end::ARRIVAL;
+pub use end::{ARRIVAL, exit, exit_portal, pillars};
 use features::Draft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
@@ -427,6 +427,35 @@ mod tests {
         for frame in stronghold.frames() {
             let middle = stronghold.center + IVec3::Y;
             assert_eq!(world::end_portal(&world, frame), Some(middle));
+        }
+    }
+
+    #[test]
+    fn pillars_stand_around_the_exit() {
+        let exit = exit(42);
+        let generator = Generator::new(42);
+        let block_at = |position: IVec3| {
+            let (chunk, local) = world::split(position);
+            let column = generator.column(IVec2::new(chunk.x, chunk.z));
+            column[chunk.y as usize].get(local)
+        };
+        let pillars = pillars(42);
+        for (top, _) in pillars {
+            assert_eq!(block_at(top), Block::Bedrock);
+            assert_eq!(block_at(top + IVec3::Y), Block::Air);
+            assert_eq!(block_at(top - IVec3::Y), Block::Obsidian);
+            assert_eq!(block_at(top.with_y(58)), Block::Obsidian);
+        }
+        let heights: std::collections::HashSet<i32> =
+            pillars.iter().map(|(top, _)| top.y).collect();
+        assert_eq!(heights.len(), pillars.len());
+        assert_eq!(exit_portal(exit).count(), 20);
+        for place in exit_portal(exit) {
+            assert_eq!(block_at(place), Block::Air);
+            assert_eq!(block_at(place - IVec3::Y), Block::Bedrock);
+        }
+        for up in 0..4 {
+            assert_eq!(block_at(exit + IVec3::Y * up), Block::Bedrock);
         }
     }
 

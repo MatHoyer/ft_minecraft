@@ -611,17 +611,58 @@ fn the_way_to_the_end_is_drawn() {
     );
 
     let mut terrain = Terrain::new();
-    let place = worldgen::ARRIVAL.as_dvec3() + DVec3::new(20.0, 22.0, 30.0);
+    let place = worldgen::ARRIVAL.as_dvec3() + DVec3::new(-14.0, 22.0, 30.0);
     load(&mut terrain, Generator::new(42), place);
     build(&mut terrain, &device, &mut renderer, place);
     let mut camera = Camera::new(place);
     camera.turn(-std::f32::consts::FRAC_PI_4 * 1.3, -0.25);
-    render(
-        &device,
-        &queue,
-        &mut renderer,
-        &camera,
-        &Boxes::default(),
-        "end",
-    );
+    let still = |id, kind, position, yaw| Entity {
+        id,
+        kind,
+        position,
+        yaw,
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    let ahead = camera.look().as_dvec3();
+    let right = ahead.cross(DVec3::Y).normalize();
+    let mut entities = vec![
+        still(
+            0,
+            EntityKind::Dragon {},
+            place + ahead * 17.0,
+            camera.yaw + 2.5,
+        ),
+        still(
+            1,
+            EntityKind::Breath {},
+            place + ahead * 7.0 + right * 3.0,
+            0.0,
+        ),
+        still(
+            2,
+            EntityKind::Cloud {},
+            place + ahead * 9.0 - right * 4.0 - DVec3::Y * 3.0,
+            0.0,
+        ),
+    ];
+    for (i, (top, _)) in worldgen::pillars(42).into_iter().enumerate() {
+        let position = top.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+        entities.push(still(3 + i as u32, EntityKind::Crystal {}, position, 0.0));
+    }
+    let mut creatures = Creatures::default();
+    creatures.receive(entities);
+    let mut boxes = Boxes::default();
+    let corner = camera.chunk_corner();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, corner, Light::DAY);
+    }
+    let beams: Vec<_> = creatures.healers().collect();
+    assert!(!beams.is_empty());
+    for (from, to) in beams {
+        boxes.beam(from, to, corner);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "end");
 }

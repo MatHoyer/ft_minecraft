@@ -250,6 +250,21 @@ pub fn flames(ui: &mut Ui, time: f64) {
     }
 }
 
+/// What is left of the dragon, up to 255.
+pub fn boss(ui: &mut Ui, left: u8) {
+    const WIDTH: f32 = 180.0;
+    if left == 0 {
+        return;
+    }
+    let name = "Ender Dragon";
+    let x = ((ui.width - WIDTH) / 2.0).floor();
+    let text_x = ((ui.width - text_width(name)) / 2.0).floor();
+    ui.text(text_x, 5.0, name, [255; 4]);
+    ui.rectangle(x - 1.0, 15.0, WIDTH + 2.0, 6.0, [16, 8, 20, 220]);
+    let full = (WIDTH * left as f32 / 255.0).ceil();
+    ui.rectangle(x, 16.0, full, 4.0, [200, 70, 210, 255]);
+}
+
 pub const BUBBLES: u8 = 10;
 
 /// Above the food, only under water.

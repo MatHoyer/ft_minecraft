@@ -167,6 +167,21 @@ impl Save {
         Wire::read(&mut bytes.as_slice()).unwrap_or_default()
     }
 
+    /// The health of the dragon, and the pillars that still have a crystal: one
+    /// bit each.
+    pub fn save_dragon(&self, health: u8, crystals: u32) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        health.write(&mut bytes);
+        crystals.write(&mut bytes);
+        replace_file(&self.folder.join("dragon"), &bytes)
+    }
+
+    pub fn load_dragon(&self) -> Option<(u8, u32)> {
+        let bytes = fs::read(self.folder.join("dragon")).ok()?;
+        let input = &mut bytes.as_slice();
+        Some((Wire::read(input)?, Wire::read(input)?))
+    }
+
     /// Whether somebody changed this block.
     pub fn is_touched(&self, position: IVec3) -> bool {
         let column = self.edits.get(&split(position).0.xz());
