@@ -445,6 +445,29 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => opaque(rough(shade([204, 204, 206], light), x, y, 0.08)),
         };
     }
+    if matches!(block, Lantern | Chain) {
+        let is_link = matches!(x, 7 | 8) && (block == Chain || y < 7);
+        let is_cap = (6..10).contains(&x) && (7..9).contains(&y);
+        let is_edge = matches!(x, 5 | 10) || matches!(y, 9 | 15);
+        let is_body = (5..11).contains(&x) && y > 8;
+        let iron = opaque(rough([84, 88, 100], x, y, 0.14));
+        return match side {
+            Side::Around if is_link => {
+                let light = if y % 4 == 3 { 0.6 } else { 1.0 };
+                opaque(rough(shade([92, 96, 108], light), x, y, 0.1))
+            }
+            Side::Around if block == Chain || !is_cap && !is_body => [0; 4],
+            Side::Around if is_body && !is_edge => {
+                let is_flame = matches!(x, 7 | 8) && (11..15).contains(&y);
+                opaque(if is_flame {
+                    [255, 238, 176]
+                } else {
+                    [244, 184, 92]
+                })
+            }
+            _ => iron,
+        };
+    }
     if matches!(block, GlassPane | IronBars) {
         let is_bar = x % 5 == 2 || x % 5 == 3 && y % 15 == 0 || matches!(y, 0 | 15);
         return match (block, side) {
@@ -508,7 +531,8 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     if block.is_shaped() && block.base() != WitherSkull {
         // What it looks like from the side: in the world, it has its material.
         let is_there = match block {
-            Fence => matches!(x, 2..5 | 11..14) || matches!(y, 3..6 | 9..12),
+            _ if block.is_wall() => y > 3 || (4..12).contains(&x),
+            Fence | NetherBrickFence => matches!(x, 2..5 | 11..14) || matches!(y, 3..6 | 9..12),
             FenceGate => {
                 matches!(x, 1..3 | 13..15) && y > 2
                     || matches!(y, 4..6 | 11..13) && (1..15).contains(&x)
@@ -1645,9 +1669,13 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         }
         Block::GlowstoneDust => return heap([240, 200, 116], x, y),
         Block::BlazePowder => return heap([242, 168, 58], x, y),
-        Block::GoldNugget => {
+        Block::GoldNugget | Block::IronNugget => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 17).pow(2) * 2;
-            let color = rough([240, 206, 98], x, y, 0.3);
+            let metal = match block {
+                Block::GoldNugget => [240, 206, 98],
+                _ => [214, 214, 218],
+            };
+            let color = rough(metal, x, y, 0.3);
             return if distance < 46 { opaque(color) } else { [0; 4] };
         }
         Block::BlazeRod => {

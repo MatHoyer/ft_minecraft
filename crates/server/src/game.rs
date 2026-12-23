@@ -1115,6 +1115,20 @@ impl Game {
             Block::Hopper if FACINGS.contains(&out) => {
                 vec![(position, Block::SideHopper.facing_to(-out))]
             }
+            Block::Lantern => {
+                // Under what was clicked, or where it can.
+                let ways = match out.y {
+                    -1 => [Block::HangingLantern, block],
+                    _ => [block, Block::HangingLantern],
+                };
+                let held = ways
+                    .into_iter()
+                    .find(|way| self.world.holds(*way, position));
+                let Some(way) = held else {
+                    return;
+                };
+                vec![(position, way)]
+            }
             _ if block.is_shaped() => {
                 // Trapdoors hang on what was clicked.
                 let hangs = block.is_trapdoor() && FACINGS.contains(&out);
@@ -1160,8 +1174,9 @@ impl Game {
         let placed = parts[0].1;
         let needs_floor = placed.needs_floor() && block != Block::SugarCane || block == Block::Door;
         let is_fed = block == Block::Fire && world::fuel_around(&self.world, position) > 0;
-        let is_held = (!needs_floor || is_fed || below.is_ground())
-            && (placed.wall().is_none() || is_on_wall);
+        let is_held =
+            (!needs_floor || is_fed || self.world.holds(placed, position) || below.is_ground())
+                && (placed.wall().is_none() || is_on_wall);
         if player.can_reach(position) && has_room && is_held {
             for (place, block) in parts {
                 self.set_block(place, block);
@@ -4834,6 +4849,7 @@ mod tests {
             Block::FenceGate,
             Block::CocoaBeans,
             Block::Trapdoor,
+            Block::Lantern,
         ];
         let saved = SavedPlayer {
             position: DVec3::new(10.5, 32.0, 10.5),
@@ -4907,6 +4923,21 @@ mod tests {
             assert_eq!(game.world.block(hatch), closed.toggled());
         }
         game.world.set_block(wall, Block::Air);
+
+        // On a post, under a block, and nowhere.
+        let post = IVec3::new(12, 32, 12);
+        let (on, high) = (post + IVec3::Y, post + IVec3::Y * 2);
+        game.world.set_block(post, Block::CobblestoneWall);
+        assert_eq!(place(&mut game, on, 2, post, false), Block::Torch);
+        game.world.set_block(on, Block::Air);
+        assert_eq!(place(&mut game, on, 7, post, false), Block::Lantern);
+        game.break_block(post, &EMPTY);
+        assert_eq!(game.world.block(on), Block::Air);
+        assert_eq!(place(&mut game, on, 7, post, false), Block::Air);
+        game.world.set_block(high, Block::Chain);
+        assert_eq!(place(&mut game, on, 7, high, false), Block::HangingLantern);
+        game.break_block(high, &EMPTY);
+        assert_eq!(game.world.block(on), Block::Air);
 
         let gate = IVec3::new(10, 32, 8);
         assert!(place(&mut game, gate, 4, gate - IVec3::Y, false).is_solid());

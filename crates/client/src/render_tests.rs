@@ -1793,6 +1793,17 @@ fn shapes_are_drawn() {
         (6, 20, -8, Block::Fence),
         (6, 20, -7, Block::Fence),
         (6, 20, -6, Block::Fence),
+        (-6, 20, -4, Block::CobblestoneWall),
+        (-5, 20, -4, Block::CobblestoneWall),
+        (-4, 20, -4, Block::CobblestoneWall),
+        (-6, 20, -5, Block::MossyCobblestoneWall),
+        (-6, 21, -4, Block::Lantern),
+        (-4, 21, -4, Block::Torch),
+        (5, 20, -4, Block::NetherBrickFence),
+        (5, 21, -4, Block::NetherBrickFence),
+        (5, 22, -4, Block::NetherBrickFence),
+        (4, 22, -4, Block::NetherBrickFence),
+        (4, 21, -4, Block::HangingLantern),
     ] {
         terrain.set_block(IVec3::new(x, y, z), block);
     }
@@ -1842,9 +1853,10 @@ fn shapes_are_drawn() {
         Block::CobblestoneStairs,
         Block::SandstoneStairs,
         Block::Fence,
-        Block::FenceGate,
-        Block::Trapdoor,
-        Block::IronTrapdoor,
+        Block::CobblestoneWall,
+        Block::Lantern,
+        Block::Chain,
+        Block::IronNugget,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     hud::sign(&mut ui, "Bob's house\nkeep o");

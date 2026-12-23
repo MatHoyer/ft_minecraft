@@ -47,6 +47,7 @@ impl Block {
                     | Self::CocoaBeans
                     | Self::Cookie
                     | Self::NameTag
+                    | Self::IronNugget
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
@@ -121,8 +122,8 @@ impl Block {
             | IronTrapdoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil
             | DamagedAnvil | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox
-            | Rail | Ice | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars
-            | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
+            | Rail | Ice | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars | Lantern
+            | Chain | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern | Trapdoor => Some(Tool::Axe),
@@ -191,7 +192,9 @@ impl Block {
             ChippedAnvil | DamagedAnvil => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
-            CoalBlock | RedstoneBlock | IronBars | IronTrapdoor => Some(WoodPickaxe),
+            Lantern | Chain | CoalBlock | RedstoneBlock | IronBars | IronTrapdoor => {
+                Some(WoodPickaxe)
+            }
             IronBlock | LapisBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock | EmeraldBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {

@@ -75,6 +75,19 @@ pub(crate) const STAIRS: [(Block, Block, Block); 5] = {
     ]
 };
 
+/// What it is made of, and the wall.
+const WALLS: [(Block, Block); 6] = {
+    use Block::*;
+    [
+        (Cobblestone, CobblestoneWall),
+        (MossyCobblestone, MossyCobblestoneWall),
+        (StoneBrick, StoneBrickWall),
+        (Sandstone, SandstoneWall),
+        (NetherBrick, NetherBrickWall),
+        (EndStoneBrick, EndStoneBrickWall),
+    ]
+};
+
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
     Slab {
@@ -84,6 +97,9 @@ enum Shape {
         is_top: bool,
     },
     Fence,
+    Wall,
+    Lantern,
+    Chain,
     Gate {
         is_open: bool,
     },
@@ -124,7 +140,10 @@ impl Block {
             return Some(Shape::Slab { is_top: true });
         }
         match flat {
-            Self::Fence => Some(Shape::Fence),
+            Self::Fence | Self::NetherBrickFence => Some(Shape::Fence),
+            Self::Lantern | Self::HangingLantern => Some(Shape::Lantern),
+            Self::Chain => Some(Shape::Chain),
+            _ if WALLS.iter().any(|(_, wall)| *wall == flat) => Some(Shape::Wall),
             Self::GlassPane | Self::IronBars => Some(Shape::Pane),
             _ if flat.is_trapdoor() => Some(Shape::Trapdoor {
                 is_open: flat.is_open_trapdoor(),
@@ -162,6 +181,11 @@ impl Block {
         self.shape().is_some()
     }
 
+    /// Of stone, lower than a block but too high to jump over.
+    pub fn is_wall(self) -> bool {
+        self.shape() == Some(Shape::Wall)
+    }
+
     /// The whole block it looks like, or itself.
     pub fn material(self) -> Self {
         let base = self.base();
@@ -173,6 +197,12 @@ impl Block {
         }
         if base == Self::SnowLayer {
             return Self::Snow;
+        }
+        if let Some((material, _)) = WALLS.iter().find(|(_, wall)| *wall == base) {
+            return *material;
+        }
+        if base == Self::NetherBrickFence {
+            return Self::NetherBrick;
         }
         let made_of = SLABS.iter().chain(&STAIRS).find(|(_, low, _)| *low == base);
         match made_of {
@@ -199,6 +229,26 @@ impl Block {
             Some(Shape::Slab { is_top: true } | Shape::Stairs { is_top: true })
         );
         self.is_opaque() || is_top || self.base() == Self::Hopper
+    }
+
+    /// Torches and lanterns stand on it: posts are enough.
+    fn holds_lights(self) -> bool {
+        self.is_ground() || matches!(self.shape(), Some(Shape::Fence | Shape::Wall))
+    }
+
+    /// Lanterns hang under it.
+    fn holds_below(self) -> bool {
+        self.is_opaque()
+            || matches!(
+                self.shape(),
+                Some(
+                    Shape::Slab { is_top: false }
+                        | Shape::Stairs { .. }
+                        | Shape::Fence
+                        | Shape::Wall
+                        | Shape::Chain
+                )
+            )
     }
 
     /// At the top of its place rather than at the bottom, for slabs and stairs.
@@ -271,12 +321,13 @@ impl Block {
     }
 }
 
-/// Where the fence at `place` goes, in the order of `FACINGS`.
-fn rails(block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
+/// Where a fence or a wall goes, in the order of `FACINGS`.
+fn rails(block: Block, block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
     FACINGS.map(|side| {
         let beside = block_beside(side);
         match beside.shape() {
-            Some(Shape::Fence) => true,
+            Some(Shape::Fence) => beside == block,
+            Some(Shape::Wall | Shape::Pane) => block.shape() == Some(Shape::Wall),
             Some(Shape::Gate { .. }) => beside.facing().abs() != side.abs(),
             _ => beside.is_opaque(),
         }
@@ -285,7 +336,9 @@ fn rails(block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
 
 /// Panes go to other panes, and to what is whole.
 fn joins_panes(beside: Block) -> bool {
-    beside.is_opaque() || beside == Block::Glass || beside.shape() == Some(Shape::Pane)
+    beside.is_opaque()
+        || beside == Block::Glass
+        || matches!(beside.shape(), Some(Shape::Pane | Shape::Wall))
 }
 
 /// What is seen of a shaped block. `beside` gives its neighbours.
@@ -412,9 +465,38 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             }
             parts
         }
+        Some(Shape::Wall) => {
+            let is_under = !matches!(beside(IVec3::Y), Block::Air);
+            let top = if is_under { 16 } else { 14 };
+            let goes = rails(block, &beside);
+            // No post in the middle of a line.
+            for (i, side) in [IVec3::Z, IVec3::X].into_iter().enumerate() {
+                if !is_under && goes[i] && goes[i + 2] && !goes[1 - i] && !goes[3 - i] {
+                    return vec![part([5, 0, 0], [11, top, 16]).facing(side)];
+                }
+            }
+            let sides = FACINGS.into_iter().zip(goes).filter(|(_, goes)| *goes);
+            let arms = sides.map(|(side, _)| part([5, 0, 12], [11, top, 16]).facing(side));
+            [part([4, 0, 4], [12, 16, 12])]
+                .into_iter()
+                .chain(arms)
+                .collect()
+        }
+        Some(Shape::Chain) => vec![part([7, 0, 7], [9, 16, 9])],
+        Some(Shape::Lantern) => {
+            let ring = match block {
+                Block::HangingLantern => 16,
+                _ => 11,
+            };
+            vec![
+                part([5, 0, 5], [11, 7, 11]),
+                part([6, 7, 6], [10, 9, 10]),
+                part([7, 9, 7], [9, ring, 9]),
+            ]
+        }
         Some(Shape::Fence) => {
             let mut parts = vec![part([6, 0, 6], [10, 16, 10])];
-            let sides = FACINGS.into_iter().zip(rails(beside));
+            let sides = FACINGS.into_iter().zip(rails(block, beside));
             for (side, _) in sides.filter(|(_, goes)| *goes) {
                 for y in [6, 12] {
                     parts.push(part([7, y, 10], [9, y + 3, 16]).facing(side));
@@ -458,9 +540,15 @@ impl World {
             None => each(Part::FULL),
             Some(Shape::Fence) => {
                 each(part([6, 0, 6], [10, HIGH, 10]));
-                let sides = FACINGS.into_iter().zip(rails(beside));
+                let sides = FACINGS.into_iter().zip(rails(block, beside));
                 for (side, _) in sides.filter(|(_, goes)| *goes) {
                     each(part([6, 0, 10], [10, HIGH, 16]).facing(side));
+                }
+            }
+            Some(Shape::Wall) => {
+                for mut part in shown_parts(block, beside) {
+                    part.max.y = HIGH;
+                    each(part);
                 }
             }
             Some(Shape::Gate { .. }) => {
@@ -489,7 +577,11 @@ impl World {
 
     /// Whether what stands or hangs there still has something to do it on.
     pub fn is_held(&self, place: IVec3) -> bool {
-        let block = self.block(place);
+        self.holds(self.block(place), place)
+    }
+
+    /// The same for a block that may not be there yet.
+    pub fn holds(&self, block: Block, place: IVec3) -> bool {
         if let Some(wall) = block.wall() {
             let holder = self.block(place + wall);
             return match block.is_cocoa() {
@@ -499,6 +591,10 @@ impl World {
         }
         match block {
             Block::Fire if fuel_around(self, place) > 0 => true,
+            Block::Torch | Block::RedstoneTorch | Block::OffRedstoneTorch | Block::Lantern => {
+                self.block(place - IVec3::Y).holds_lights()
+            }
+            Block::HangingLantern => self.block(place + IVec3::Y).holds_below(),
             Block::SugarCane => crate::can_hold_cane(self, place),
             // Trees are white in the snow.
             _ if block.layers() > 0 && self.block(place - IVec3::Y).is_leaves() => true,
@@ -550,6 +646,30 @@ mod tests {
         }
         assert!(Block::OpenTrapdoor.is_used_by_hand());
         assert!(!Block::IronTrapdoor.is_used_by_hand(), "needs power");
+    }
+
+    #[test]
+    fn walls_have_posts_where_they_turn() {
+        let wall = Block::CobblestoneWall;
+        let with = |sides: &[IVec3], block| {
+            shown_parts(wall, |side| match sides.contains(&side) {
+                true => block,
+                false => Block::Air,
+            })
+        };
+        let post = part([4, 0, 4], [12, 16, 12]);
+        assert_eq!(with(&[], wall), [post]);
+        for other in [wall, Block::NetherBrickWall, Block::Stone, Block::GlassPane] {
+            let line = with(&[IVec3::X, IVec3::NEG_X], other);
+            assert_eq!(line, [part([0, 0, 5], [16, 14, 11])]);
+            let corner = with(&[IVec3::X, IVec3::Z], other);
+            assert!(corner.len() == 3 && corner.contains(&post));
+        }
+        assert_eq!(with(&[IVec3::X, IVec3::NEG_X, IVec3::Y], wall).len(), 3);
+        assert_eq!(with(&[IVec3::X], Block::Fence), [post], "not with wood");
+        let fence = shown_parts(Block::Fence, |_| Block::NetherBrickFence);
+        assert_eq!(fence.len(), 1);
+        assert_eq!(wall.material(), Block::Cobblestone);
     }
 
     #[test]

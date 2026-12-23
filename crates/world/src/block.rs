@@ -806,11 +806,22 @@ pub enum Block {
     OpenIronTrapdoorTopEast,
     OpenIronTrapdoorTopNorth,
     OpenIronTrapdoorTopWest,
+    CobblestoneWall,
+    MossyCobblestoneWall,
+    StoneBrickWall,
+    SandstoneWall,
+    NetherBrickWall,
+    EndStoneBrickWall,
+    NetherBrickFence,
+    Lantern,
+    HangingLantern,
+    Chain,
+    IronNugget,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 802] = {
+    pub const ALL: [Self; 813] = {
         use Block::*;
         [
             Air,
@@ -1615,6 +1626,17 @@ impl Block {
             OpenIronTrapdoorTopEast,
             OpenIronTrapdoorTopNorth,
             OpenIronTrapdoorTopWest,
+            CobblestoneWall,
+            MossyCobblestoneWall,
+            StoneBrickWall,
+            SandstoneWall,
+            NetherBrickWall,
+            EndStoneBrickWall,
+            NetherBrickFence,
+            Lantern,
+            HangingLantern,
+            Chain,
+            IronNugget,
         ]
     };
 
@@ -1758,7 +1780,8 @@ impl Block {
             GlassPane => 0.3,
             Trapdoor => 3.0,
             IronTrapdoor => 5.0,
-            IronBars => 5.0,
+            Chain | IronBars => 5.0,
+            Lantern => 3.5,
             EmeraldBlock | RedstoneBlock | CoalBlock => 5.0,
             LapisBlock => 3.0,
             Spawner | IronBlock | DiamondBlock => 5.0,
@@ -1819,7 +1842,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::OpenIronTrapdoorTopWest),
+            Some(&Block::IronNugget),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
