@@ -234,6 +234,9 @@ wire! {
         /// `coat` is a number up to 5, `collar` is like the one of wolves.
         Cat { coat: u8, tame: bool, sitting: bool, collar: u8 },
         SnowGolem { },
+        /// `coat` is a number up to 5.
+        Fish { coat: u8 },
+        Squid { },
     }
 
     pub enum EntityKind {
@@ -294,6 +297,7 @@ wire! {
         /// On a wall. `turn` is in eighths.
         Frame { held: Block, turn: u8 },
         ArmorStand { held: Block, armor: Armor },
+        Drowned { },
     }
 }
 

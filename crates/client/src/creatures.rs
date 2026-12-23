@@ -105,6 +105,7 @@ impl Creature {
             EntityKind::Player { .. }
             | EntityKind::Zombie {}
             | EntityKind::Husk {}
+            | EntityKind::Drowned {}
             | EntityKind::Skeleton {}
             | EntityKind::Stray {} => (0.4, 1.8),
             EntityKind::Witch { .. } => (0.4, 1.95),
@@ -158,6 +159,14 @@ impl Creature {
                 species: Species::Horse { .. },
                 ..
             } => (0.7, 1.7),
+            EntityKind::Animal {
+                species: Species::Fish { .. },
+                ..
+            } => (0.3, 0.4),
+            EntityKind::Animal {
+                species: Species::Squid {},
+                ..
+            } => (0.45, 0.9),
             EntityKind::Animal { .. } => (0.5, 1.35),
             EntityKind::Item { .. }
             | EntityKind::Skull {}

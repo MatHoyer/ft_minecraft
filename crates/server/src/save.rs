@@ -466,7 +466,7 @@ impl Save {
     pub fn save_animals(&self, herds: &HashSet<IVec2>, animals: &[Animal]) -> io::Result<()> {
         let mut bytes = Vec::new();
         Vec::from_iter(herds.iter().copied()).write(&mut bytes);
-        for animal in animals {
+        for animal in animals.iter().filter(|animal| !animal.is_passing()) {
             animal.write(&mut bytes);
         }
         replace_file(&self.folder.join("animals"), &bytes)

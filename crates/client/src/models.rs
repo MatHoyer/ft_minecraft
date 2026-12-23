@@ -934,6 +934,7 @@ impl Boxes {
             _ if creature.is_hurt() => HURT_TINT,
             EntityKind::Stray {} => [176, 206, 222],
             EntityKind::CaveSpider {} => [120, 190, 210],
+            EntityKind::Drowned {} => [150, 214, 226],
             _ => NO_TINT,
         };
         let is_gliding = matches!(creature.kind, EntityKind::Player { gliding: true, .. });
@@ -1141,6 +1142,62 @@ impl Boxes {
                         Vec3::new(x + 0.06, 0.38, -0.12),
                         horn,
                     );
+                }
+            }
+            EntityKind::Animal {
+                species: Species::Fish { coat },
+                ..
+            } => {
+                const COATS: [Tint; 5] = [
+                    [150, 162, 158],
+                    [196, 112, 92],
+                    [236, 150, 66],
+                    [234, 206, 104],
+                    [116, 124, 196],
+                ];
+                let color = COATS[*coat as usize % COATS.len()];
+                let (scales, fins) = (plain(color), plain(color.map(|c| c / 4 * 3)));
+                let wag = (creature.age * 9.0).sin() * 0.45;
+                let tail = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 0.15, 0.13))
+                    * Mat4::from_rotation_y(wag);
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(feet, [-0.05, 0.05, -0.22], [0.05, 0.26, 0.14], scales);
+                bit(feet, [-0.04, 0.09, -0.3], [0.04, 0.22, -0.22], scales);
+                bit(feet, [-0.01, 0.26, -0.12], [0.01, 0.33, 0.08], fins);
+                bit(tail, [-0.01, -0.1, 0.0], [0.01, 0.11, 0.16], fins);
+                for side in [-1.0f32, 1.0] {
+                    let eye = Vec3::new(side * 0.045, 0.18, -0.26);
+                    let half = Vec3::new(0.008, 0.02, 0.02);
+                    self.part(feet, eye - half, eye + half, plain([24, 24, 30]));
+                }
+            }
+            EntityKind::Animal {
+                species: Species::Squid {},
+                ..
+            } => {
+                let hide = plain([84, 104, 134]);
+                for i in 0..8 {
+                    let angle = i as f32 * std::f32::consts::FRAC_PI_4;
+                    // Together, as if it pushed the water.
+                    let open = 0.25 + (creature.age * 2.2).sin() * 0.3;
+                    let arm = feet
+                        * Mat4::from_rotation_y(angle)
+                        * Mat4::from_translation(Vec3::new(0.0, 0.42, -0.2))
+                        * Mat4::from_rotation_x(open);
+                    let (min, max) = (Vec3::new(-0.04, -0.6, -0.04), Vec3::new(0.04, 0.0, 0.04));
+                    self.part(arm, min, max, hide);
+                }
+                let half = Vec3::new(0.27, 0.0, 0.27);
+                self.part(feet, (-half).with_y(0.4), half.with_y(1.0), hide);
+                for side in [-1.0f32, 1.0] {
+                    for (size, out, color) in [(0.07, 0.275, [232; 3]), (0.035, 0.28, [20; 3])] {
+                        let eye = Vec3::new(side * 0.13, 0.55, -out);
+                        let half = Vec3::new(size, size, 0.004);
+                        self.part(feet, eye - half, eye + half, plain(color));
+                    }
                 }
             }
             EntityKind::Animal {
@@ -2205,11 +2262,16 @@ impl Boxes {
             EntityKind::Player { .. }
             | EntityKind::Zombie {}
             | EntityKind::Husk {}
+            | EntityKind::Drowned {}
             | EntityKind::Piglin { .. } => {
                 let is_piglin = matches!(creature.kind, EntityKind::Piglin { .. });
                 let is_husk = matches!(creature.kind, EntityKind::Husk {});
-                let is_zombie =
-                    is_piglin || is_husk || matches!(creature.kind, EntityKind::Zombie {});
+                let is_zombie = is_piglin
+                    || is_husk
+                    || matches!(
+                        creature.kind,
+                        EntityKind::Zombie {} | EntityKind::Drowned {}
+                    );
                 let (face, back, arm, shirt) = if is_piglin {
                     let hide = Skin::PiglinHide;
                     (Skin::PiglinFace, hide, hide, hide)
@@ -2230,6 +2292,7 @@ impl Boxes {
                 let arms = match creature.kind {
                     EntityKind::Zombie {}
                     | EntityKind::Husk {}
+                    | EntityKind::Drowned {}
                     | EntityKind::Piglin { angry: true } => 1.4,
                     _ => 0.0,
                 };

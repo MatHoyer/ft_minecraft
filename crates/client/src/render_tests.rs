@@ -892,6 +892,12 @@ fn a_wither_is_drawn() {
     let mut camera = Camera::new(ground(0, 2, 0).as_dvec3());
     camera.turn(0.0, -0.05);
     build(&mut terrain, &device, &mut renderer, camera.position);
+    let swimmer = |species| EntityKind::Animal {
+        species,
+        shorn: false,
+        young: false,
+        loving: false,
+    };
     let entity = |id, kind, x: f64, z: f64| Entity {
         id,
         kind,
@@ -914,6 +920,10 @@ fn a_wither_is_drawn() {
         entity(7, EntityKind::Husk {}, -2.4, -4.0),
         entity(8, EntityKind::CaveSpider {}, 0.4, -3.2),
         entity(9, EntityKind::Spider {}, 1.7, -3.8),
+        entity(10, EntityKind::Drowned {}, -3.4, -4.4),
+        entity(11, swimmer(Species::Squid {}), 1.0, -2.6),
+        entity(12, swimmer(Species::Fish { coat: 0 }), -0.35, -2.7),
+        entity(13, swimmer(Species::Fish { coat: 2 }), 0.2, -3.0),
     ]);
     let mut boxes = Boxes::default();
     for creature in creatures.0.values() {
