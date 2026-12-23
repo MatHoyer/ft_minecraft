@@ -120,6 +120,7 @@ fn render_with(
             boxes,
             ui,
             under_water: name == "under_water",
+            night_vision: name == "night_vision",
             time: match name {
                 "night" => world::DAY_SECONDS * 0.7,
                 "sunset" => world::DAY_SECONDS * 0.495,
@@ -229,6 +230,7 @@ fn frame_time(
             boxes: &Boxes::default(),
             ui: &Ui::new(WIDTH, HEIGHT),
             under_water: false,
+            night_vision: false,
             time: world::MORNING,
         };
         renderer.draw(device, queue, &mut encoder, &target, &scene);
@@ -273,6 +275,7 @@ fn the_world_is_drawn_from_everywhere() {
         // Toward the sun.
         ("sunset", DVec3::new(0.5, 100.0, 0.5), (-2.1, 0.0)),
         ("cave", cave.as_dvec3() + 0.5, (0.0, 0.0)),
+        ("night_vision", cave.as_dvec3() + 0.5, (0.0, 0.0)),
         ("under_water", lake.as_dvec3() + 0.5, (0.5, -0.1)),
         ("sun", DVec3::new(0.5, 130.0, 0.5), (1.9, 0.6)),
         (
@@ -369,7 +372,7 @@ fn creatures_and_broken_blocks_are_drawn() {
     build(&mut terrain, &device, &mut renderer, spawn);
 
     // A small field.
-    for x in 0..6 {
+    for x in 0..7 {
         let soil = [Block::WetFarmland, Block::Farmland][x as usize / 4];
         terrain.set_block(ground + IVec3::new(x - 4, 0, -3), soil);
         let crops = [
@@ -378,6 +381,8 @@ fn creatures_and_broken_blocks_are_drawn() {
             Block::WheatStage7,
             Block::CarrotStage1,
             Block::CarrotStage3,
+            Block::MelonStem3,
+            Block::NetherWartStage2,
             Block::Air,
         ];
         terrain.set_block(ground + IVec3::new(x - 4, 1, -3), crops[x as usize]);
@@ -392,6 +397,7 @@ fn creatures_and_broken_blocks_are_drawn() {
     };
     let kinds = [
         EntityKind::Player {
+            hidden: false,
             held: Block::IronPickaxe,
             armor: Armor {
                 helmet: Block::IronHelmet,
@@ -840,6 +846,50 @@ fn new_screens_are_drawn() {
         &ui,
         "anvil",
     );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let brewed = [
+        Block::AwkwardPotion,
+        Block::Air,
+        Block::SplashHealingPotion,
+        Block::NetherWart,
+        Block::BlazePowder,
+    ];
+    for (i, block) in brewed.into_iter().enumerate() {
+        let count = if block == Block::Air { 0 } else { 1 };
+        slots[protocol::CHEST_START + i] = Stack::new(block, count);
+    }
+    let window = hud::Window::Stand {
+        fuel: 180,
+        done: 120,
+    };
+    hud::pockets(&mut ui, &slots, window, mouse);
+    let mut effects = world::Effects::default();
+    effects.add(world::Effect::Speed, 2, 83.0);
+    effects.add(world::Effect::NightVision, 1, 480.0);
+    hud::effects(&mut ui, &effects);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "stand",
+    );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let window = hud::Window::Creative {
+        row: hud::last_row(),
+    };
+    hud::pockets(&mut ui, &slots, window, mouse);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "potions",
+    );
 }
 
 #[test]
@@ -996,6 +1046,8 @@ fn shapes_are_drawn() {
         (-1, 20, -4, Block::Anvil),
         (0, 20, -5, Block::Anvil.facing_to(IVec3::X)),
         (-2, 20, -3, Block::IronBlock),
+        (-3, 20, -4, Block::BrewingStand),
+        (-3, 20, -5, Block::Melon),
         (-1, 20, -2, Block::GoldBlock),
         (0, 20, -3, Block::DiamondBlock),
         (2, 20, -8, Block::Fence),
@@ -1029,7 +1081,7 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::FenceGate,
         Block::Ladder,
-        Block::Anvil,
+        Block::BrewingStand,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     render_with(

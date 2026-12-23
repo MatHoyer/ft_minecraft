@@ -101,7 +101,7 @@ wire! {
         Entities { entities: Vec<Entity> },
         /// SHOWN_SLOTS of them.
         Inventory { slots: Vec<Stack> },
-        /// Of the open furnace: the fire left and the work done, up to 255.
+        /// Of the open furnace or brewing stand: the fire left and the work done, up to 255.
         Furnace { fire: u8, done: u8 },
         /// Of a villager: opens their screen.
         Offers { offers: Vec<Offer> },
@@ -112,6 +112,10 @@ wire! {
         Hunger { food: u8 },
         /// Under water, out of 10.
         Breath { bubbles: u8 },
+        /// All that works on the player.
+        Effects { effects: Vec<Affected> },
+        /// Broke there.
+        Splash { position: IVec3, potion: Block },
         /// Whether the player is on fire.
         Burn { burning: bool },
         /// Puts the player somewhere else: after dying, or an impossible move.
@@ -176,7 +180,8 @@ wire! {
     }
 
     pub enum EntityKind {
-        Player { held: Block, armor: Armor },
+        /// Only what they wear and hold is seen when they are hidden.
+        Player { held: Block, armor: Armor, hidden: bool },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },
@@ -222,6 +227,14 @@ wire! {
         pub chestplate: Block,
         pub leggings: Block,
         pub boots: Block,
+    }
+
+    /// By a potion.
+    pub struct Affected {
+        /// Its place in `world::Effect::ALL`.
+        pub effect: u8,
+        pub level: u8,
+        pub seconds: f32,
     }
 
     pub struct Offer {

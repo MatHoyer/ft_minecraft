@@ -6,7 +6,7 @@ use protocol::{
     Stack, forge,
 };
 
-use world::Block;
+use world::{Block, Effects};
 
 use crate::{
     font,
@@ -39,6 +39,11 @@ pub enum Window {
     },
     Chest {
         is_double: bool,
+    },
+    /// Brewing: the fuel left and the work done, up to 255.
+    Stand {
+        fuel: u8,
+        done: u8,
     },
     /// With a villager, see `offers`.
     Trade,
@@ -83,9 +88,11 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let size = match window {
         Window::Inventory => 2,
         Window::Table | Window::Anvil { .. } => 3,
-        Window::Furnace { .. } | Window::Chest { .. } | Window::Trade | Window::Creative { .. } => {
-            0
-        }
+        Window::Furnace { .. }
+        | Window::Chest { .. }
+        | Window::Stand { .. }
+        | Window::Trade
+        | Window::Creative { .. } => 0,
     };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
@@ -104,6 +111,15 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 }
                 let row = (cell / HAND_SLOTS) as f32;
                 ((cell % HAND_SLOTS) as f32, row - 0.1)
+            }
+            CHEST_START.. if matches!(window, Window::Stand { .. }) => {
+                match slot - CHEST_START {
+                    // Three bottles, then what goes in them, and the fuel.
+                    bottle @ 0..3 => (3.0 + bottle as f32, 2.0),
+                    3 => (4.0, 0.0),
+                    4 => (1.0, 0.0),
+                    _ => return None,
+                }
             }
             CHEST_START.. => return None,
             FURNACE_START.. if !matches!(window, Window::Furnace { .. }) => return None,
@@ -211,6 +227,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Table => "Crafting table",
         Window::Anvil { .. } => "Anvil",
         Window::Furnace { .. } => "Furnace",
+        Window::Stand { .. } => "Brewing stand",
         Window::Chest { is_double: false } => "Chest",
         Window::Chest { is_double: true } => "Large chest",
         // See `offers`.
@@ -233,6 +250,15 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         let width = (done as f32 / 255.0 * 40.0).floor();
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, 40.0, 5.0, DARK);
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, width, 5.0, WHITE);
+    } else if let Window::Stand { fuel, done } = window {
+        let (x, y) = (left + 8.0, top + 17.0);
+        // The fuel goes left, the work goes down.
+        let width = (fuel as f32 / 255.0 * SLOT).ceil();
+        ui.rectangle(x + SLOT, y + SLOT + 2.0, SLOT, 4.0, DARK);
+        ui.rectangle(x + SLOT, y + SLOT + 2.0, width, 4.0, [236, 150, 60, 255]);
+        let height = (done as f32 / 255.0 * 14.0).floor();
+        ui.rectangle(x + 4.5 * SLOT - 3.0, y + SLOT + 2.0, 5.0, 14.0, DARK);
+        ui.rectangle(x + 4.5 * SLOT - 3.0, y + SLOT + 2.0, 5.0, height, WHITE);
     } else if let Window::Anvil { levels } = window {
         let y = top + 23.0 + SLOT;
         ui.text(left + 8.0 + 2.3 * SLOT, y, "+", WHITE);
@@ -492,6 +518,22 @@ pub fn experience(ui: &mut Ui, (level, part): (u32, u8)) {
         let x = ((ui.width - text_width(&text)) / 2.0).floor();
         ui.text(x + 1.0, top - 7.0, &text, [0, 0, 0, 255]);
         ui.text(x, top - 8.0, &text, GREEN);
+    }
+}
+
+/// What potions still do, from the top right corner.
+pub fn effects(ui: &mut Ui, effects: &Effects) {
+    for (i, (effect, level, seconds)) in effects.all().enumerate() {
+        let y = 4.0 + i as f32 * 18.0;
+        let seconds = seconds.ceil() as u32;
+        let level = if level > 1 {
+            format!("{level} ")
+        } else {
+            String::new()
+        };
+        let text = format!("{level}{}:{:02}", seconds / 60, seconds % 60);
+        ui.icon(ui.width - 20.0, y, 16.0, effect.potion());
+        ui.text(ui.width - 22.0 - text_width(&text), y + 5.0, &text, WHITE);
     }
 }
 

@@ -124,6 +124,7 @@ impl Screen {
                     camera: &camera,
                     boxes: &Boxes::default(),
                     under_water: false,
+                    night_vision: false,
                     time: world::MORNING,
                     ui: &ui,
                 };
@@ -148,6 +149,7 @@ impl Screen {
                     camera: &game.player.camera,
                     boxes: &boxes,
                     under_water: game.is_under_water(),
+                    night_vision: game.has_night_vision(),
                     time: game.time,
                     ui: &ui,
                 };

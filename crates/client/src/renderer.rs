@@ -47,13 +47,15 @@ struct View {
     /// 0 for the overworld, 1 for the Nether, 2 for the End.
     realm: u32,
     sun: Vec3,
-    padding: f32,
+    /// Nothing is dark with 1.
+    night_vision: f32,
 }
 
 /// What to draw this frame, besides the chunks.
 pub struct Scene<'a> {
     pub camera: &'a Camera,
     pub under_water: bool,
+    pub night_vision: bool,
     /// Seconds since the sun rose.
     pub time: f64,
     pub boxes: &'a Boxes,
@@ -403,7 +405,7 @@ impl Renderer {
             light_color: sky.light_color,
             realm: realm as u32,
             sun: sky.sun,
-            padding: 0.0,
+            night_vision: scene.night_vision as u32 as f32,
         };
         self.view.write(queue, &view);
         for (buffer, to_screen) in self.shadows.views.iter().zip(to_shadow) {

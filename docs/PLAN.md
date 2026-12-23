@@ -82,6 +82,7 @@ Part 6, a richer world:
 28. [x] Corners of stairs, levers, buttons and redstone torches on walls, fire that spreads
 29. [x] Anvils
 30. [x] The dragon again, and the outer islands of the End
+31. [x] Potions, brewing stands, melons and nether wart
 
 ## Rules
 

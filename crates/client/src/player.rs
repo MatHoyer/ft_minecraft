@@ -31,6 +31,8 @@ pub struct Player {
     pub sprinting: bool,
     /// Not when hungry.
     pub can_sprint: bool,
+    /// Of potions: how many times faster we walk.
+    pub haste: f64,
     /// The highest place since we left the ground.
     top: f64,
     /// How far our bow is drawn, from 0 to 1. We walk slowly then.
@@ -50,6 +52,7 @@ impl Player {
             creative: false,
             sprinting: false,
             can_sprint: true,
+            haste: 1.0,
             top: position.y,
             drawn: 0.0,
             bob: 0.0,
@@ -66,9 +69,9 @@ impl Player {
         let speed = match (self.flying, sprints) {
             (true, false) => FLY_SPEED,
             (true, true) => FAST_FLY_SPEED,
-            _ if self.drawn > 0.0 => DRAWN_SPEED,
-            (false, false) => WALK_SPEED,
-            (false, true) => SPRINT_SPEED,
+            _ if self.drawn > 0.0 => DRAWN_SPEED * self.haste,
+            (false, false) => WALK_SPEED * self.haste,
+            (false, true) => SPRINT_SPEED * self.haste,
         };
         let up = if self.flying {
             axis(KeyCode::Space, KeyCode::ShiftLeft)

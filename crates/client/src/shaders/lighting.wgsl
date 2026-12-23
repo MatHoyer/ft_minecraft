@@ -6,6 +6,7 @@ const CAVE_COLOR = vec3(0.02, 0.024, 0.03);
 /// The Nether and the End shine a bit by themselves.
 const NETHER_COLOR = vec3(0.5, 0.34, 0.27);
 const END_COLOR = vec3(0.26, 0.24, 0.32);
+const NIGHT_VISION_COLOR = vec3(0.62, 0.64, 0.7);
 
 @fragment
 fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
@@ -45,7 +46,8 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
         let open = textureLoad(occlusion, pixel, 0).r;
         var darkest = array(CAVE_COLOR, NETHER_COLOR, END_COLOR);
         let above = mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * sky;
-        let ambient = max(above, darkest[view.realm]) * open;
+        let least = max(darkest[view.realm], NIGHT_VISION_COLOR * view.night_vision);
+        let ambient = max(above, least) * open;
         let color_and_lamp = textureLoad(colors, pixel, 0);
         // Torches barely show in daylight.
         let lamp = 1.3 * pow(color_and_lamp.a, 1.8) * open * (1.0 - 0.8 * sky * view.daylight);

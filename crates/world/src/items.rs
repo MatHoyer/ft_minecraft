@@ -27,6 +27,8 @@ impl Block {
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
             || (Self::EndCrystal as u16..=Self::PoppedChorusFruit as u16).contains(&(self as u16))
+            || (Self::NetherWart as u16..=Self::SplashInvisibilityPotion as u16)
+                .contains(&(self as u16))
             || (Self::Coal as u16..=Self::Diamond as u16).contains(&(self as u16))
     }
 
@@ -36,6 +38,7 @@ impl Block {
             Self::Shears | Self::Bow => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket => 16,
+            _ if self.is_bottled() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
         }
@@ -51,6 +54,7 @@ impl Block {
             LapisOre => Lapis,
             RedstoneOre => Redstone,
             Bookshelf => Book,
+            Melon => MelonSlice,
             LitFurnace => Furnace,
             Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame
             | EndPortal | EndGateway => Air,
@@ -81,9 +85,11 @@ impl Block {
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
             | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable
-            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur => Some(Tool::Pickaxe),
+            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand => {
+                Some(Tool::Pickaxe)
+            }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
-            | Bookshelf | ChorusPlant | ChorusFlower => Some(Tool::Axe),
+            | Bookshelf | ChorusPlant | ChorusFlower | Melon => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             _ => None,
@@ -145,7 +151,7 @@ impl Block {
         use Block::*;
         match self.material() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
-            Furnace | LitFurnace | Anvil | Purpur => Some(WoodPickaxe),
+            Furnace | LitFurnace | Anvil | Purpur | BrewingStand => Some(WoodPickaxe),
             IronBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {

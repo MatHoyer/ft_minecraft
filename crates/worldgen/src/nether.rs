@@ -5,7 +5,7 @@ use world::{Block, CHUNK_SIZE};
 
 use crate::{
     features::{Draft, Random},
-    noise::{noise2, noise3},
+    noise::{hash, noise2, noise3},
 };
 
 /// The highest block, which cannot be broken.
@@ -210,6 +210,18 @@ impl Fortress {
                     Block::Air,
                 );
             }
+        }
+        // What potions start with, in two corners of the hall.
+        for i in 0..32 {
+            let corner = if i < 16 { 3 } else { -6 };
+            let bed = self.center + IVec3::new(corner + i % 4, 0, corner + i / 4 % 4);
+            draft.fill(bed, bed, Block::SoulSand);
+            let wart = [
+                Block::NetherWartStage0,
+                Block::NetherWartStage1,
+                Block::NetherWartStage2,
+            ][hash(7, bed.x, 0, bed.z) as usize % 3];
+            draft.fill(bed + IVec3::Y, bed + IVec3::Y, wart);
         }
         for spawner in self.spawners() {
             draft.fill(spawner - IVec3::Y, spawner - IVec3::Y, BRICK);

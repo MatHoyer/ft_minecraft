@@ -207,6 +207,9 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
         Biome::Nether | Biome::End => return None,
     };
+    if surface.biome == Biome::Jungle && hash(seed ^ 0xf3, x, 0, z).is_multiple_of(900) {
+        return Some(Melon);
+    }
     if random.part() > density {
         return None;
     }

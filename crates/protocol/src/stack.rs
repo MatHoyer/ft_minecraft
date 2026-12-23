@@ -29,11 +29,22 @@ impl Stack {
     }
 
     pub fn is_enchanted(&self) -> bool {
-        self.levels != [0; 4]
+        self.levels != [0; 4] && self.block.effect().is_none()
     }
 
     /// With its powers.
     pub fn title(&self) -> String {
+        if let Some(effect) = self.block.effect() {
+            let power = self.levels[0];
+            let name = self.block.name();
+            return match (effect.is_instant(), effect.level(power)) {
+                (true, level) => format!("{name}: level {level}"),
+                (_, 1) => format!("{name}: {} seconds", effect.seconds(power)),
+                (_, level) => {
+                    format!("{name}: level {level}, {} seconds", effect.seconds(power))
+                }
+            };
+        }
         let powers = self.block.powers().into_iter().flatten();
         let powers: Vec<String> = powers
             .map(|power| (power, self.level(power)))

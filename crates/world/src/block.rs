@@ -351,11 +351,54 @@ pub enum Block {
     GhastTear,
     ChorusFruit,
     PoppedChorusFruit,
+    BrewingStand,
+    Melon,
+    MelonStem0,
+    MelonStem1,
+    MelonStem2,
+    MelonStem3,
+    NetherWartStage0,
+    NetherWartStage1,
+    NetherWartStage2,
+    NetherWart,
+    MelonSeeds,
+    MelonSlice,
+    GlisteringMelon,
+    GoldenCarrot,
+    SpiderEye,
+    FermentedSpiderEye,
+    Sugar,
+    MagmaCream,
+    GlassBottle,
+    WaterBottle,
+    AwkwardPotion,
+    SpeedPotion,
+    StrengthPotion,
+    HealingPotion,
+    RegenerationPotion,
+    PoisonPotion,
+    FireResistancePotion,
+    NightVisionPotion,
+    WeaknessPotion,
+    SlownessPotion,
+    HarmingPotion,
+    InvisibilityPotion,
+    SplashSpeedPotion,
+    SplashStrengthPotion,
+    SplashHealingPotion,
+    SplashRegenerationPotion,
+    SplashPoisonPotion,
+    SplashFireResistancePotion,
+    SplashNightVisionPotion,
+    SplashWeaknessPotion,
+    SplashSlownessPotion,
+    SplashHarmingPotion,
+    SplashInvisibilityPotion,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 347] = {
+    pub const ALL: [Self; 390] = {
         use Block::*;
         [
             Air,
@@ -705,6 +748,49 @@ impl Block {
             GhastTear,
             ChorusFruit,
             PoppedChorusFruit,
+            BrewingStand,
+            Melon,
+            MelonStem0,
+            MelonStem1,
+            MelonStem2,
+            MelonStem3,
+            NetherWartStage0,
+            NetherWartStage1,
+            NetherWartStage2,
+            NetherWart,
+            MelonSeeds,
+            MelonSlice,
+            GlisteringMelon,
+            GoldenCarrot,
+            SpiderEye,
+            FermentedSpiderEye,
+            Sugar,
+            MagmaCream,
+            GlassBottle,
+            WaterBottle,
+            AwkwardPotion,
+            SpeedPotion,
+            StrengthPotion,
+            HealingPotion,
+            RegenerationPotion,
+            PoisonPotion,
+            FireResistancePotion,
+            NightVisionPotion,
+            WeaknessPotion,
+            SlownessPotion,
+            HarmingPotion,
+            InvisibilityPotion,
+            SplashSpeedPotion,
+            SplashStrengthPotion,
+            SplashHealingPotion,
+            SplashRegenerationPotion,
+            SplashPoisonPotion,
+            SplashFireResistancePotion,
+            SplashNightVisionPotion,
+            SplashWeaknessPotion,
+            SplashSlownessPotion,
+            SplashHarmingPotion,
+            SplashInvisibilityPotion,
         ]
     };
 
@@ -794,7 +880,7 @@ impl Block {
         self.is_breakable() && (self as u16) < Self::Planks as u16
             || matches!(
                 self,
-                Self::Gravel | Self::LapisOre | Self::RedstoneOre | Self::SugarCane
+                Self::Gravel | Self::LapisOre | Self::RedstoneOre | Self::SugarCane | Self::Melon
             )
     }
 
@@ -807,6 +893,8 @@ impl Block {
             Purpur => 1.5,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
+            Melon => 1.0,
+            BrewingStand => 0.5,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
             GoldBlock => 3.0,
             NetherBrick => 2.0,
@@ -859,7 +947,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::PoppedChorusFruit),
+            Some(&Block::SplashInvisibilityPotion),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

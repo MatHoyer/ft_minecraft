@@ -77,6 +77,9 @@ When you die, what you had stays there for 5 minutes.
 | Right button on grass or dirt, with a hoe | Make farmland, for seeds and carrots |
 | Hold the right button with a bow, then release | Shoot an arrow |
 | Right button with a bucket | Take water or lava, or pour it |
+| Right button with a glass bottle | Take water, for potions |
+| Right button on a brewing stand | Three bottles below, what goes in them above, blaze powder on the left. Nether wart first: it grows in fortresses |
+| Right button (hold) with a potion | Drink it. Those with gunpowder are thrown |
 | Right button on an anvil | Repair a tool with what it is made of, or put two of the same together |
 | Right button on an enchanting table | Make the tool in hand better |
 | Right button on a lever or a button | Send power through redstone |

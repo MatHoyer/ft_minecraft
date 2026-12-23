@@ -8,7 +8,10 @@ use protocol::{
 };
 use world::{Block, Power, Recipe};
 
-use crate::furnaces::{FUEL, INPUT, OUTPUT};
+use crate::{
+    furnaces::{FUEL, INPUT, OUTPUT},
+    stands,
+};
 
 pub const EMPTY: Stack = Stack::new(Block::Air, 0);
 
@@ -27,6 +30,7 @@ pub enum Window {
     /// The table there.
     Enchant(IVec3),
     Anvil,
+    Stand(IVec3),
 }
 
 pub struct Pockets {
@@ -276,6 +280,7 @@ impl Pockets {
                     Window::Furnace(_)
                     | Window::Chest(..)
                     | Window::Trade(_)
+                    | Window::Stand(_)
                     | Window::Enchant(_) => false,
                 }
             }
@@ -283,6 +288,10 @@ impl Pockets {
                 let carried = &self.slots[CARRIED_SLOT];
                 let fits = carried.count == 0 || armor_slot(carried.block) == Some(slot);
                 self.window == Window::Inventory && fits
+            }
+            CHEST_START.. if matches!(self.window, Window::Stand(_)) => {
+                let (slot, carried) = (slot - CHEST_START, &self.slots[CARRIED_SLOT]);
+                slot < stands::SLOTS && (carried.count == 0 || stands::fits(slot, carried.block))
             }
             CHEST_START.. => slot - CHEST_START < self.chest_slots(),
             FURNACE_START.. => {
@@ -341,6 +350,20 @@ impl Pockets {
                     in_furnace(FUEL)
                 } else {
                     return;
+                }
+            }
+            0..INVENTORY_SLOTS if matches!(self.window, Window::Stand(_)) => {
+                // Powder is fuel first.
+                let has_fuel = self.slots[CHEST_START + stands::FUEL].count > 0;
+                let mut slots = (0..stands::SLOTS).rev();
+                let place = slots.find(|slot| {
+                    let is_used = *slot == stands::FUEL && has_fuel;
+                    stands::fits(*slot, block) && !is_used
+                });
+                match place {
+                    None => return,
+                    Some(0..stands::INGREDIENT) => CHEST_START..CHEST_START + stands::INGREDIENT,
+                    Some(slot) => CHEST_START + slot..CHEST_START + slot + 1,
                 }
             }
             0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(..)) => {

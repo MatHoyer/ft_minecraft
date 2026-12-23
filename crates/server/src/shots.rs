@@ -38,6 +38,8 @@ pub enum ShotKind {
     Breath,
     /// An eye of ender: shows the way.
     Eye,
+    /// A potion, and what was added to it.
+    Splash(Block, u8),
 }
 
 pub struct Shot {
@@ -79,6 +81,7 @@ impl Shot {
     pub fn damage(&self) -> u8 {
         match self.kind {
             ShotKind::Ember | ShotKind::Pearl | ShotKind::Breath | ShotKind::Eye => 5,
+            ShotKind::Splash(..) => 0,
             ShotKind::Fireball => 6,
             ShotKind::Arrow => {
                 let bonus = match self.strength {
@@ -117,7 +120,11 @@ impl Shot {
         if self.age > FORGOTTEN {
             return End::Gone;
         }
-        if matches!(self.kind, ShotKind::Arrow | ShotKind::Pearl) {
+        let falls = matches!(
+            self.kind,
+            ShotKind::Arrow | ShotKind::Pearl | ShotKind::Splash(..)
+        );
+        if falls {
             self.velocity.y -= GRAVITY * seconds;
             self.velocity *= 1.0 - DRAG * seconds;
         }
@@ -156,6 +163,7 @@ impl Shot {
                 ShotKind::Eye => EntityKind::Item {
                     block: Block::EyeOfEnder,
                 },
+                ShotKind::Splash(block, _) => EntityKind::Item { block },
                 ShotKind::Breath => EntityKind::Breath {},
                 ShotKind::Ember => EntityKind::Fireball { big: false },
                 ShotKind::Fireball => EntityKind::Fireball { big: true },

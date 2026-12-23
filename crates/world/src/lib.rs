@@ -10,6 +10,7 @@ mod liquids;
 mod physics;
 mod pool;
 mod portal;
+mod potions;
 mod realm;
 mod recipes;
 mod redstone;
@@ -33,6 +34,7 @@ pub use liquids::{current, flow};
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
 pub use portal::{END_FRAMES, end_portal, is_portal_whole, open_portal, portal_blocks};
+pub use potions::{Effect, Effects, LONG, PLAIN, STRONG, brew};
 pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
 pub use redstone::{

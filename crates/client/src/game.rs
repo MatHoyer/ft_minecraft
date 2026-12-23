@@ -9,7 +9,7 @@ use protocol::{
     Stack, ToClient, ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::{Block, DAY_SECONDS, Hit, MORNING, Power, Realm};
+use world::{Block, DAY_SECONDS, Effects, Hit, MORNING, Power, Realm};
 
 use crate::{
     audio::Audio,
@@ -101,6 +101,7 @@ pub struct Game {
     /// Of the last villager we talked to.
     offers: Vec<Offer>,
     burning: bool,
+    effects: Effects,
     /// Seconds spent in a portal.
     portal: f64,
     /// Seconds spent chewing.
@@ -153,6 +154,7 @@ impl Game {
             experience: (0, 0),
             offers: Vec::new(),
             burning: false,
+            effects: Effects::default(),
             portal: 0.0,
             eating: 0.0,
             time: MORNING,
@@ -198,6 +200,7 @@ impl Game {
 
         self.time = (self.time + seconds) % DAY_SECONDS;
         self.hurt -= seconds;
+        self.effects.pass(seconds as f32);
         let feet = self.player.body.position.floor().as_ivec3();
         // Everything turns purple before we leave.
         self.portal = match self.terrain.world.block(feet).is_portal() {
@@ -308,10 +311,12 @@ impl Game {
             ToClient::Entities { entities } => self.creatures.receive(entities),
             ToClient::Inventory { slots } => self.inventory = slots,
             ToClient::Furnace { fire, done } => {
-                if let Some(pockets) = &mut self.pockets
-                    && matches!(pockets.window, hud::Window::Furnace { .. })
-                {
-                    pockets.window = hud::Window::Furnace { fire, done };
+                if let Some(pockets) = &mut self.pockets {
+                    pockets.window = match pockets.window {
+                        hud::Window::Furnace { .. } => hud::Window::Furnace { fire, done },
+                        hud::Window::Stand { .. } => hud::Window::Stand { fuel: fire, done },
+                        window => window,
+                    };
                 }
             }
             ToClient::Health { health } => {
@@ -326,6 +331,19 @@ impl Game {
             }
             ToClient::Breath { bubbles } => self.bubbles = bubbles,
             ToClient::Burn { burning } => self.burning = burning,
+            ToClient::Effects { effects } => {
+                self.effects = Effects::default();
+                for affected in effects {
+                    if let Some(effect) = world::Effect::ALL.get(affected.effect as usize) {
+                        self.effects.add(*effect, affected.level, affected.seconds);
+                    }
+                }
+                self.player.haste = self.effects.speed();
+            }
+            ToClient::Splash { position, potion } => {
+                let light = self.light_at(position.as_dvec3());
+                self.particles.burst(position, potion, light);
+            }
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
@@ -418,7 +436,7 @@ impl Game {
     fn eat(&mut self, seconds: f64) {
         let is_eating = self.held_button == Some(MouseButton::Right)
             && (self.food < MAX_HEALTH || self.in_hand().is_always_eaten())
-            && self.in_hand().food().is_some()
+            && self.in_hand().is_swallowed()
             && !self.can_plant()
             && self.pockets.is_none();
         if !is_eating {
@@ -442,6 +460,7 @@ impl Game {
     fn window_of(&self, block: IVec3) -> Option<hud::Window> {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
+            Block::BrewingStand => Some(hud::Window::Stand { fuel: 0, done: 0 }),
             kind if kind.base() == Block::Anvil => Some(hud::Window::Anvil { levels: 0 }),
             kind if kind.base() == Block::Chest => {
                 let (_, other) = world::chest_pair(&self.terrain.world, block);
@@ -453,13 +472,24 @@ impl Game {
         }
     }
 
+    /// In front of something that opens.
+    fn is_at_window(&self) -> bool {
+        let hit = self.pointed_block();
+        hit.is_some_and(|hit| self.window_of(hit.block).is_some())
+    }
+
+    pub fn has_night_vision(&self) -> bool {
+        self.effects.level(world::Effect::NightVision) > 0
+    }
+
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
         if button == MouseButton::Right && self.in_hand() == Block::Bow {
             return;
         }
         if button == MouseButton::Right
-            && matches!(self.in_hand(), Block::EnderPearl | Block::EyeOfEnder)
+            && (matches!(self.in_hand(), Block::EnderPearl | Block::EyeOfEnder)
+                || self.in_hand().is_splash() && !self.is_at_window())
         {
             self.swing = SWING_SECONDS;
             // Once per press.
@@ -473,7 +503,7 @@ impl Game {
             return self.shoot(1.0);
         }
         if button == MouseButton::Right
-            && self.in_hand() == Block::Bucket
+            && matches!(self.in_hand(), Block::Bucket | Block::GlassBottle)
             && let Some(hit) = self.pointed_source()
         {
             self.swing = SWING_SECONDS;
@@ -533,7 +563,7 @@ impl Game {
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
-            (MouseButton::Right, _) if self.in_hand().food().is_some() && !self.can_plant() => {}
+            (MouseButton::Right, _) if self.in_hand().is_swallowed() && !self.can_plant() => {}
             (MouseButton::Right, Some(hit))
                 if self.in_hand().is_hoe()
                     || matches!(self.in_hand(), Block::BoneMeal | Block::EndCrystal)
@@ -901,6 +931,7 @@ impl Game {
         hud::hunger(&mut ui, self.food);
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
+        hud::effects(&mut ui, &self.effects);
         hud::boss(&mut ui, self.boss);
         hud::experience(&mut ui, self.experience);
         if self.show_stats {
