@@ -14,6 +14,16 @@ To host, open the server, or use Docker:
 docker run -d -p 4242:4242 -v ft_minecraft:/save ghcr.io/mathoyer/ft_minecraft-server
 ```
 
+To choose who can join, put a password in a file named `password` in the folder of the world
+(`save`, or the volume of Docker): letters, digits and signs, without spaces. Friends type it in the menu.
+It works at once, without a restart. With Docker:
+
+```sh
+docker exec CONTAINER sh -c 'echo PASSWORD > /save/password'
+```
+
+It keeps strangers out, but nothing is encrypted on the way: don't use one that you use elsewhere.
+
 Friends outside of your network need port 4242 (TCP) to be open on your router.
 
 ## Run from the sources
@@ -38,7 +48,7 @@ can reach that port sees where everyone is.
 ## Commands
 
 For those who play on the computer that runs the world, and those whose names are in the
-`operators` file of its folder, one per line. There are no passwords: anyone can take any name.
+`operators` file of its folder, one per line. Anyone who can join can take any name.
 
 | Command | Action |
 |---|---|

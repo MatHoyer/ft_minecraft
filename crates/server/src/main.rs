@@ -23,6 +23,12 @@ fn main() -> ExitCode {
     match Server::start_with_map(&address(port), map_address.as_deref(), folder, seed) {
         Ok(server) => {
             log::info!("listening on port {}", server.address.port());
+            if !folder.join("password").exists() {
+                log::info!(
+                    "no `password` file in {}: anyone can join",
+                    folder.display()
+                );
+            }
             // Ctrl+C, or Docker stopping us.
             let (stop, stopped) = mpsc::channel();
             if let Err(error) = ctrlc::set_handler(move || _ = stop.send(())) {

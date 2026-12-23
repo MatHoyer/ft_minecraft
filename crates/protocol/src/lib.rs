@@ -48,7 +48,7 @@ pub const MAX_SERVER_MESSAGE: u32 = 4 * 1024 * 1024;
 
 wire! {
     pub enum ToServer {
-        /// Always first.
+        /// First, unless there is a password.
         Join { version: u32, name: String },
         Move { position: DVec3, yaw: f32, pitch: f32 },
         Break { block: IVec3 },
@@ -87,6 +87,8 @@ wire! {
         Land { blocks: f32 },
         /// To everyone, or a command after a `/`.
         Say { text: String },
+        /// Before joining, if the player typed one.
+        Password { text: String },
     }
 
     pub enum ToClient {

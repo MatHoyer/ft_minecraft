@@ -34,7 +34,7 @@ const MAX_FRAME_TIME: Duration = Duration::from_millis(100);
 /// Without an address, starts with the menu.
 pub fn run(address: Option<String>, name: String) -> Result<(), Box<dyn Error>> {
     let page = match address {
-        Some(address) => Page::play(Session::start(&address, &name)?),
+        Some(address) => Page::play(Session::start(&address, &name, "")?),
         None => Page::Menu(Menu::new(name.clone())),
     };
     let mut app = App {

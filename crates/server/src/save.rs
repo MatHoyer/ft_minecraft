@@ -156,12 +156,25 @@ impl Save {
     }
 
     /// Whether the `operators` file has their name, on its own line.
-    // shortcut: anyone can take any name, ask for a password when strangers play.
+    // shortcut: anyone who may join can take any name, give each player a password if that is abused.
     pub fn is_operator(&self, name: &str) -> bool {
         let names = fs::read_to_string(self.folder.join("operators")).unwrap_or_default();
         names
             .lines()
             .any(|line| line.trim().eq_ignore_ascii_case(name))
+    }
+
+    /// Whether it is what the `password` file has. Without one, everyone may join.
+    /// Read each time: changing it needs no restart.
+    pub fn is_password(&self, text: &str) -> bool {
+        match fs::read_to_string(self.folder.join("password")) {
+            Ok(wanted) => wanted.trim().is_empty() || wanted.trim() == text,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Err(error) => {
+                log::error!("cannot read the password, nobody can join: {error}");
+                false
+            }
+        }
     }
 
     /// `name` must be safe to use as a file name.

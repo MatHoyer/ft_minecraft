@@ -14,7 +14,8 @@ use crate::{connection::Connection, hud, ui::Ui};
 const SEED: u32 = 42;
 const NAME: usize = 0;
 const ADDRESS: usize = 1;
-const LONGEST: [usize; 2] = [16, 60];
+const PASSWORD: usize = 2;
+const LONGEST: [usize; 3] = [16, 60, 60];
 
 /// A connection, and the server behind it when playing alone. The order
 /// matters: we must leave before the server stops.
@@ -25,16 +26,20 @@ pub struct Session {
 
 impl Session {
     /// With an empty address, plays alone on a server inside the game.
-    pub fn start(address: &str, name: &str) -> Result<Self, String> {
+    pub fn start(address: &str, name: &str, password: &str) -> Result<Self, String> {
+        let mut password = password.to_string();
         let (server, address) = if address.is_empty() {
-            let server = Server::start("127.0.0.1:0", &data_folder().join("save"), SEED)
+            let folder = data_folder().join("save");
+            // Our own world, which we may also open to others with the server.
+            password = std::fs::read_to_string(folder.join("password")).unwrap_or_default();
+            let server = Server::start("127.0.0.1:0", &folder, SEED)
                 .map_err(|error| format!("Cannot open the world: {error}"))?;
             let address = server.address.to_string();
             (Some(server), address)
         } else {
             (None, with_port(address))
         };
-        let connection = Connection::join(&address, name)
+        let connection = Connection::join(&address, name, password.trim())
             .map_err(|error| format!("Cannot join {address}: {error}"))?;
         Ok(Self { connection, server })
     }
@@ -65,7 +70,7 @@ fn data_folder() -> PathBuf {
 }
 
 pub struct Menu {
-    fields: [String; 2],
+    fields: [String; 3],
     selected: usize,
     /// Joining can take a while: it is done in the background.
     joining: Option<Receiver<Result<Session, String>>>,
@@ -80,6 +85,8 @@ impl Menu {
             fields: [
                 lines.next().unwrap_or(name),
                 lines.next().unwrap_or_default(),
+                // Never written on the disk.
+                String::new(),
             ],
             selected: ADDRESS,
             joining: None,
@@ -99,7 +106,8 @@ impl Menu {
         let field = &mut self.fields[self.selected];
         match key {
             KeyCode::Enter | KeyCode::NumpadEnter => self.join(),
-            KeyCode::Tab | KeyCode::ArrowUp | KeyCode::ArrowDown => self.selected ^= 1,
+            KeyCode::Tab | KeyCode::ArrowDown => self.selected = (self.selected + 1) % 3,
+            KeyCode::ArrowUp => self.selected = (self.selected + 2) % 3,
             KeyCode::Backspace => _ = field.pop(),
             _ => {
                 let letters = text.unwrap_or("").chars().filter(char::is_ascii_graphic);
@@ -110,7 +118,7 @@ impl Menu {
     }
 
     fn join(&mut self) {
-        let [name, address] = self.fields.clone();
+        let [name, address, password] = self.fields.clone();
         let file = settings_file();
         let saved = std::fs::create_dir_all(data_folder())
             .and_then(|()| std::fs::write(file, format!("{name}\n{address}\n")));
@@ -120,7 +128,7 @@ impl Menu {
         self.message = "Joining...".into();
         let (sender, receiver) = mpsc::channel();
         self.joining = Some(receiver);
-        thread::spawn(move || _ = sender.send(Session::start(&address, &name)));
+        thread::spawn(move || _ = sender.send(Session::start(&address, &name, &password)));
     }
 
     /// Stops waiting. Returns false if there was nothing to stop.
@@ -144,7 +152,10 @@ impl Menu {
     pub fn ui(&self, (width, height): (u32, u32)) -> Ui {
         let mut ui = Ui::new(width, height);
         let line = |index: usize, label: &str, hint: &str| {
-            let text = &self.fields[index];
+            let text = match index {
+                PASSWORD => &"*".repeat(self.fields[index].len()),
+                _ => &self.fields[index],
+            };
             let cursor = if index == self.selected { "_" } else { "" };
             let hint = if text.is_empty() { hint } else { "" };
             format!("{label}: {text}{cursor} {hint}")
@@ -154,6 +165,7 @@ impl Menu {
             String::new(),
             line(NAME, "Name", ""),
             line(ADDRESS, "Server", "(empty: play alone)"),
+            line(PASSWORD, "Password", "(if the server has one)"),
             String::new(),
             "Enter: play   Tab: next line   Escape: quit".into(),
             String::new(),
@@ -188,12 +200,17 @@ mod tests {
             menu.key(KeyCode::KeyA, Some(letter));
         }
         menu.key(KeyCode::Backspace, Some("\u{8}"));
-        menu.key(KeyCode::Tab, Some("\t"));
+        menu.key(KeyCode::ArrowUp, None);
         for _ in 0..50 {
             menu.key(KeyCode::KeyA, Some("x"));
         }
         assert_eq!(menu.fields[ADDRESS], "a.b");
         assert_eq!(menu.fields[NAME], "x".repeat(16));
+        menu.key(KeyCode::ArrowUp, None);
+        menu.key(KeyCode::KeyA, Some("p"));
+        assert_eq!(menu.fields[PASSWORD], "p");
+        menu.key(KeyCode::Tab, Some("\t"));
+        assert_eq!(menu.selected, NAME);
     }
 
     #[test]
