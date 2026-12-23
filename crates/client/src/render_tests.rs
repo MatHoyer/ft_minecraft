@@ -929,6 +929,9 @@ fn shapes_are_drawn() {
     let slab = IVec3::new(2, 20, -4);
     boxes.outline(terrain.world.bounds(slab).corners(slab), corner);
     let mut ui = Ui::new(WIDTH, HEIGHT);
+    let long = "<Alice> this one is so long that it can't be on one line. ".repeat(4);
+    let lines = ["Bob joined", &long, "<Bob> nice house!"];
+    hud::chat(&mut ui, &lines, Some("/give oak log 20"));
     let items = [
         Block::StoneSlab,
         Block::PlankSlab,

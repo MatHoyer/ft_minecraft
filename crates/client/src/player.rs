@@ -25,6 +25,8 @@ pub struct Player {
     pub body: Body,
     pub camera: Camera,
     pub flying: bool,
+    /// Can fly.
+    pub creative: bool,
     /// Pressed forward twice.
     pub sprinting: bool,
     /// Not when hungry.
@@ -45,6 +47,7 @@ impl Player {
             body: Body::new(position, 0.3, 1.8),
             camera: Camera::new(position + DVec3::Y * EYE_HEIGHT),
             flying: false,
+            creative: false,
             sprinting: false,
             can_sprint: true,
             top: position.y,

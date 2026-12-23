@@ -41,6 +41,7 @@ pub struct SavedPlayer {
     pub food: (u8, f32),
     /// Their level, and the points toward the next one.
     pub experience: (u32, u32),
+    pub creative: bool,
 }
 
 impl Save {
@@ -141,6 +142,15 @@ impl Save {
         }
     }
 
+    /// Whether the `operators` file has their name, on its own line.
+    // shortcut: anyone can take any name, ask for a password when strangers play.
+    pub fn is_operator(&self, name: &str) -> bool {
+        let names = fs::read_to_string(self.folder.join("operators")).unwrap_or_default();
+        names
+            .lines()
+            .any(|line| line.trim().eq_ignore_ascii_case(name))
+    }
+
     /// `name` must be safe to use as a file name.
     pub fn save_player(&self, name: &str, player: &SavedPlayer) -> io::Result<()> {
         let mut bytes = Vec::new();
@@ -152,6 +162,7 @@ impl Save {
         player.food.1.write(&mut bytes);
         player.experience.0.write(&mut bytes);
         player.experience.1.write(&mut bytes);
+        player.creative.write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -272,6 +283,7 @@ impl Save {
                 Wire::read(&mut input).unwrap_or(0),
                 Wire::read(&mut input).unwrap_or(0),
             ),
+            creative: Wire::read(&mut input).unwrap_or(false),
         })
     }
 }

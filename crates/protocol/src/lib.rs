@@ -36,6 +36,8 @@ pub const SHOWN_SLOTS: usize = ARMOR_START + 4;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
+/// In letters, of what someone says at once.
+pub const LONGEST_TEXT: usize = 200;
 
 /// The longest valid messages, in bytes.
 pub const MAX_CLIENT_MESSAGE: u32 = 1024;
@@ -78,6 +80,8 @@ wire! {
         Wear { slot: u8 },
         /// Touched the ground after falling this many blocks.
         Land { blocks: f32 },
+        /// To everyone, or a command after a `/`.
+        Say { text: String },
     }
 
     pub enum ToClient {
@@ -113,6 +117,10 @@ wire! {
         Sound { noise: Noise, position: DVec3 },
         /// Something to show for a moment.
         Message { text: String },
+        /// By someone, or about them.
+        Said { line: String },
+        /// Whether they can fly, and nothing hurts nor runs out.
+        Mode { creative: bool },
         /// Seconds since the sun rose, now and then: clients count alone in between.
         Time { seconds: f64 },
         /// The biome the player is in now, for the music.

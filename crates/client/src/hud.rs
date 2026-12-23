@@ -7,7 +7,10 @@ use protocol::{
 
 use world::Block;
 
-use crate::ui::{Ui, WHITE, text_width};
+use crate::{
+    font,
+    ui::{Ui, WHITE, text_width},
+};
 
 const SLOT: f32 = 20.0;
 const DARK: [u8; 4] = [0, 0, 0, 130];
@@ -484,6 +487,24 @@ pub fn centered<'a>(ui: &mut Ui, top: f32, lines: impl IntoIterator<Item = &'a S
             let x = (ui.width - text_width(line)) / 2.0;
             ui.label(x.floor(), top + i as f32 * 10.0, line);
         }
+    }
+}
+
+/// What was said, the last at the bottom, and what we are writing.
+pub fn chat(ui: &mut Ui, lines: &[&str], typed: Option<&str>) {
+    const LINE: f32 = 10.0;
+    const LINES: usize = 10;
+    let per_line = ((ui.width - 8.0) / font::LETTER_WIDTH as f32).max(1.0) as usize;
+    let typed = typed.map(|typed| format!("> {typed}_"));
+    let mut rows = Vec::new();
+    for line in lines.iter().copied().chain(typed.as_deref()) {
+        let letters: Vec<char> = line.chars().collect();
+        let parts = letters.chunks(per_line);
+        rows.extend(parts.map(|part| part.iter().collect::<String>()));
+    }
+    let bottom = ui.height - SLOT - 40.0;
+    for (i, row) in rows.iter().rev().take(LINES).enumerate() {
+        ui.label(2.0, bottom - i as f32 * LINE, row);
     }
 }
 

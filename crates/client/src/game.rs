@@ -1,12 +1,12 @@
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     time::{Duration, Instant},
 };
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{
-    Click, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH, Stack,
-    ToClient, ToServer,
+    Click, HAND_SLOTS, INVENTORY_SLOTS, LONGEST_TEXT, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH,
+    Stack, ToClient, ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, DAY_SECONDS, Hit, MORNING, Power, Realm};
@@ -40,6 +40,8 @@ const SECONDS_PER_BITE: f64 = 0.32;
 /// With this much food or less, we can't sprint.
 const HUNGRY: u8 = 6;
 const SECONDS_OF_MESSAGE: f64 = 4.0;
+const TIME_OF_CHAT: Duration = Duration::from_secs(10);
+const MOST_LINES: usize = 50;
 /// Doors and beds are not drawn further than this.
 const MODEL_DISTANCE: f64 = 96.0;
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
@@ -50,6 +52,19 @@ struct Pockets {
     mouse: (f32, f32),
     window: hud::Window,
     is_shift_held: bool,
+}
+
+/// Our letters are the English ones.
+fn without_accent(letter: char) -> char {
+    match letter {
+        'à' | 'â' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'î' | 'ï' => 'i',
+        'ô' | 'ö' => 'o',
+        'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        letter => letter,
+    }
 }
 
 /// What happens on this computer. The server decides the rest.
@@ -71,6 +86,10 @@ pub struct Game {
     naming: f64,
     /// From the server, and for how many more seconds.
     message: (String, f64),
+    /// What everyone said, and when.
+    chat: VecDeque<(String, Instant)>,
+    /// What we are writing to them.
+    typed: Option<String>,
     health: u8,
     food: u8,
     /// Air left under water, out of 10.
@@ -125,6 +144,8 @@ impl Game {
             pockets: None,
             naming: 0.0,
             message: (String::new(), 0.0),
+            chat: VecDeque::new(),
+            typed: None,
             health: MAX_HEALTH,
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
@@ -309,6 +330,16 @@ impl Game {
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
             ToClient::Message { text } => self.message = (text, SECONDS_OF_MESSAGE),
+            ToClient::Said { line } => {
+                self.chat.push_back((line, Instant::now()));
+                if self.chat.len() > MOST_LINES {
+                    self.chat.pop_front();
+                }
+            }
+            ToClient::Mode { creative } => {
+                self.player.creative = creative;
+                self.player.flying &= creative;
+            }
             ToClient::Time { seconds } => self.time = seconds,
             ToClient::Offers { offers } => {
                 self.offers = offers;
@@ -567,7 +598,7 @@ impl Game {
     }
 
     pub fn mouse_button(&mut self, button: MouseButton, pressed: bool) {
-        if pressed {
+        if pressed && self.typed.is_none() {
             self.held_button = Some(button);
             self.until_action = 0.0;
         } else if self.held_button == Some(button) {
@@ -598,7 +629,11 @@ impl Game {
     fn seconds_to_dig(&self, block: Block) -> f64 {
         let held = self.inventory.get(self.selected);
         let efficiency = held.map_or(0, |held| held.level(Power::Efficiency));
-        block.seconds_to_dig(self.in_hand(), efficiency)
+        let seconds = block.seconds_to_dig(self.in_hand(), efficiency);
+        match self.player.creative && seconds.is_finite() {
+            true => 0.0,
+            false => seconds,
+        }
     }
 
     /// Air if our hand is empty.
@@ -693,13 +728,42 @@ impl Game {
             KeyCode::Digit9,
         ];
         match key {
-            KeyCode::KeyF => self.player.flying = !self.player.flying,
+            KeyCode::KeyF if self.player.creative => self.player.flying = !self.player.flying,
+            KeyCode::KeyF => self.message = ("Only in creative mode".into(), SECONDS_OF_MESSAGE),
             KeyCode::KeyQ => self.throw(),
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {
                 if let Some(slot) = DIGITS.iter().position(|digit| *digit == key) {
                     self.select(slot);
                 }
+            }
+        }
+    }
+
+    pub fn is_typing(&self) -> bool {
+        self.typed.is_some()
+    }
+
+    pub fn start_typing(&mut self, text: &str) {
+        self.release_everything();
+        self.typed = Some(text.into());
+    }
+
+    pub fn type_key(&mut self, key: KeyCode, text: Option<&str>) {
+        let Some(typed) = &mut self.typed else {
+            return;
+        };
+        match key {
+            KeyCode::Escape => self.typed = None,
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let text = self.typed.take().unwrap_or_default();
+                self.connection.send(ToServer::Say { text });
+            }
+            KeyCode::Backspace => _ = typed.pop(),
+            _ => {
+                let letters = text.unwrap_or("").chars().map(without_accent);
+                let letters = letters.filter(|letter| (' '..='~').contains(letter));
+                typed.extend(letters.take(LONGEST_TEXT.saturating_sub(typed.len())));
             }
         }
     }
@@ -818,6 +882,10 @@ impl Game {
             ];
             hud::lines(&mut ui, &lines);
         }
+        let is_shown = |said: &Instant| self.is_typing() || said.elapsed() < TIME_OF_CHAT;
+        let lines = self.chat.iter().filter(|(_, said)| is_shown(said));
+        let lines: Vec<&str> = lines.map(|(line, _)| line.as_str()).collect();
+        hud::chat(&mut ui, &lines, self.typed.as_deref());
         if self.held_keys.contains(&KeyCode::Tab) {
             hud::players(&mut ui, &self.names);
         }

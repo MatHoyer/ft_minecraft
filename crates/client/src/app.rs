@@ -261,6 +261,21 @@ impl ApplicationHandler for App {
                         }
                     }
                     (Page::Menu(menu), _) if pressed => menu.key(key, text.as_deref()),
+                    (Page::Game { game, .. }, _) if game.is_typing() => {
+                        if pressed {
+                            game.type_key(key, text.as_deref());
+                        }
+                    }
+                    (Page::Game { game, .. }, _)
+                        if pressed
+                            && !repeat
+                            && screen.mouse_captured
+                            && !game.has_pockets_open()
+                            && (key == KeyCode::KeyT || text.as_deref() == Some("/")) =>
+                    {
+                        // The key itself isn't part of it, but the start of a command is.
+                        game.start_typing(if key == KeyCode::KeyT { "" } else { "/" });
+                    }
                     (Page::Game { game, .. }, KeyCode::KeyE)
                         if pressed
                             && !repeat

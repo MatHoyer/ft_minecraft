@@ -77,6 +77,7 @@ Part 6, a richer world:
 23. [x] Redstone, and slimes for sticky pistons
 24. [x] Online map
 25. [x] Slabs, stairs, fences, gates, ladders, torches on walls
+26. [x] Chat, commands, creative mode, and things lost when dying
 
 ## Rules
 
