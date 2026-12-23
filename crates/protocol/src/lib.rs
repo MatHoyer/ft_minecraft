@@ -45,8 +45,10 @@ wire! {
         Break { block: IVec3 },
         /// Puts a block from an inventory slot there.
         Place { block: IVec3, slot: u8 },
-        /// Makes farmland with a hoe.
-        Till { block: IVec3 },
+        /// Uses what is in hand on a block: a hoe, bone meal.
+        UseOn { block: IVec3 },
+        /// An arrow with the bow in hand, drawn from 0 to 1, or an ender pearl.
+        Shoot { power: f32 },
         /// Takes another slot in hand.
         Hold { slot: u8 },
         /// In the inventory screen.
@@ -117,6 +119,11 @@ wire! {
         Oink { },
         Cluck { },
         Eat { },
+        Shoot { },
+        Thud { },
+        Rattle { },
+        Chirp { },
+        Warp { },
     }
 
     pub enum Species {
@@ -131,6 +138,10 @@ wire! {
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },
+        Skeleton { },
+        Spider { },
+        Enderman { angry: bool },
+        Arrow { },
         Item { block: Block },
         Animal { species: Species, shorn: bool, young: bool, loving: bool },
     }

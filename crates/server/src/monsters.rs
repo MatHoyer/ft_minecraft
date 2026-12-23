@@ -1,15 +1,16 @@
 use glam::DVec3;
-use protocol::{Entity, EntityKind};
-use world::{Body, Motion, World};
+use protocol::{Entity, EntityKind, Noise};
+use world::{Block, Body, Motion, World};
 
 const SIGHT: f64 = 16.0;
-/// Slower than a walking player: they are only dangerous to those who stop.
-const CHASE_SPEED: f64 = 3.0;
 const WANDER_SPEED: f64 = 1.0;
-const HEALTH: u8 = 20;
-const ZOMBIE_REACH: f64 = 1.3;
-const ZOMBIE_DAMAGE: u8 = 3;
 const SECONDS_BETWEEN_HITS: f64 = 1.2;
+const SECONDS_BETWEEN_ARROWS: f64 = 2.2;
+/// Skeletons stay between these distances.
+const SHOOTING: std::ops::Range<f64> = 4.0..12.0;
+const CLIMB_SPEED: f64 = 4.0;
+/// From here, spiders jump on their prey.
+const LEAP: std::ops::Range<f64> = 2.0..4.5;
 /// A creeper this close starts to swell, and calms down further than twice that.
 const CREEPER_REACH: f64 = 2.2;
 const FUSE_SECONDS: f64 = 1.5;
@@ -20,29 +21,90 @@ const FORGOTTEN: f64 = 90.0;
 pub enum MonsterKind {
     Zombie,
     Creeper,
+    Skeleton,
+    Spider,
+    Enderman,
+}
+
+struct Traits {
+    half_width: f64,
+    height: f64,
+    health: u8,
+    /// A player walks at 4.3.
+    speed: f64,
+    reach: f64,
+    damage: u8,
+}
+
+impl MonsterKind {
+    fn traits(self) -> Traits {
+        let (half_width, height, health, speed, reach, damage) = match self {
+            Self::Zombie => (0.3, 1.7, 20, 3.0, 1.3, 3),
+            Self::Creeper => (0.3, 1.7, 20, 3.0, CREEPER_REACH, 0),
+            Self::Skeleton => (0.3, 1.7, 20, 3.0, 0.0, 0),
+            Self::Spider => (0.6, 0.85, 16, 3.8, 1.6, 2),
+            Self::Enderman => (0.3, 2.8, 40, 5.5, 1.8, 7),
+        };
+        Traits {
+            half_width,
+            height,
+            health,
+            speed,
+            reach,
+            damage,
+        }
+    }
+
+    pub fn voice(self) -> Noise {
+        match self {
+            Self::Zombie => Noise::Groan {},
+            Self::Creeper => Noise::Hiss {},
+            Self::Skeleton => Noise::Rattle {},
+            Self::Spider => Noise::Chirp {},
+            Self::Enderman => Noise::Warp {},
+        }
+    }
+
+    /// What it leaves behind. `luck` is any number.
+    pub fn loot(self, luck: u32) -> [(Block, u32); 2] {
+        let (some, more) = (luck % 3, luck / 3 % 3);
+        match self {
+            // The only way to get the first carrot.
+            Self::Zombie => [
+                (Block::RottenFlesh, some),
+                (Block::Carrot, luck.is_multiple_of(40) as u32),
+            ],
+            Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
+            Self::Skeleton => [(Block::Bone, some), (Block::Arrow, more)],
+            Self::Spider => [(Block::String, some), (Block::Air, 0)],
+            Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
+        }
+    }
 }
 
 /// What a monster did during a tick.
 #[derive(Debug, PartialEq)]
 pub enum Deed {
     Nothing,
-    Groan,
-    Hiss,
+    Call,
     /// `player` is its place in the list of targets.
     Hit {
         player: usize,
         damage: u8,
     },
+    /// An arrow, at this place in the list of targets.
+    Shoot(usize),
     Explode,
+    /// Somewhere else, around.
+    Teleport,
     /// Too far from everyone.
     Leave,
-    /// A zombie leaves something behind.
     Die,
 }
 
 pub struct Monster {
     pub id: u32,
-    kind: MonsterKind,
+    pub kind: MonsterKind,
     pub body: Body,
     yaw: f32,
     pitch: f32,
@@ -53,8 +115,12 @@ pub struct Monster {
     /// Seconds spent swelling.
     fuse: f64,
     age: f64,
-    /// Seconds spent in the sun.
+    /// Seconds spent in the sun, or in water for those who hate it.
     burnt: f64,
+    /// Hunts, even when it usually leaves us alone.
+    pub is_angry: bool,
+    /// Wants to be somewhere else.
+    is_startled: bool,
 }
 
 impl Monster {
@@ -62,16 +128,18 @@ impl Monster {
         Self {
             id,
             kind,
-            body: Body::new(position, 0.3, 1.7),
+            body: Body::new(position, kind.traits().half_width, kind.traits().height),
             yaw: 0.0,
             pitch: 0.0,
-            health: HEALTH,
+            health: kind.traits().health,
             swings: 0,
             hurts: 0,
             until_hit: 0.0,
             fuse: 0.0,
             age: 0.0,
             burnt: 0.0,
+            is_angry: false,
+            is_startled: false,
         }
     }
 
@@ -80,9 +148,16 @@ impl Monster {
         self.hurts = self.hurts.wrapping_add(1);
         let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
         self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
+        self.is_angry = true;
+        self.is_startled = self.kind == MonsterKind::Enderman;
     }
 
-    pub fn tick(&mut self, world: &World, targets: &[DVec3], seconds: f64) -> Deed {
+    pub fn eyes(&self) -> DVec3 {
+        self.body.position + DVec3::Y * self.body.height * 0.9
+    }
+
+    /// `is_sunny`: the sun shines on it.
+    pub fn tick(&mut self, world: &World, targets: &[DVec3], is_sunny: bool, seconds: f64) -> Deed {
         let position = self.body.position;
         let closest = targets
             .iter()
@@ -92,17 +167,38 @@ impl Monster {
         let Some((player, target, distance)) = closest else {
             return Deed::Leave;
         };
-        if self.health == 0 && self.kind == MonsterKind::Zombie {
+        if self.health == 0 {
             return Deed::Die;
         }
-        if self.health == 0 || distance > FORGOTTEN {
+        if distance > FORGOTTEN {
             return Deed::Leave;
         }
 
+        if is_sunny || self.kind == MonsterKind::Enderman && self.body.in_water {
+            self.burn(seconds);
+        }
+        if std::mem::take(&mut self.is_startled) {
+            return Deed::Teleport;
+        }
         let before = self.age;
         self.age += seconds;
         self.until_hit -= seconds;
-        let sees = distance < SIGHT;
+        let traits = self.kind.traits();
+        let is_calm = match self.kind {
+            MonsterKind::Spider => is_sunny && !self.is_angry,
+            MonsterKind::Enderman => !self.is_angry,
+            _ => false,
+        };
+        // Those who are angry don't lose us so easily.
+        let sight = if self.is_angry { SIGHT * 2.0 } else { SIGHT };
+        self.is_angry &= distance < sight;
+        let sees = distance < sight && !is_calm;
+        let can_shoot = self.kind == MonsterKind::Skeleton && sees && {
+            let line = target + DVec3::Y * 1.4 - self.eyes();
+            let (direction, length) = (line.normalize_or_zero(), line.length());
+            let wall = world.trace(self.eyes(), direction, length, Block::is_solid);
+            wall.is_none()
+        };
         let swells = self.kind == MonsterKind::Creeper && self.fuse > 0.0;
         let walk = if swells {
             DVec3::ZERO
@@ -111,10 +207,14 @@ impl Monster {
             let flat = toward.with_y(0.0);
             self.pitch = (toward.y as f32).atan2(flat.length() as f32);
             // Close enough: don't walk into the player.
-            if flat.length() > 0.7 {
-                flat.normalize() * CHASE_SPEED
-            } else {
+            let forward = flat.normalize_or_zero() * traits.speed;
+            self.yaw = (toward.x as f32).atan2(-toward.z as f32);
+            if can_shoot && distance < SHOOTING.start {
+                -forward
+            } else if flat.length() < 0.7 || can_shoot && distance < SHOOTING.end {
                 DVec3::ZERO
+            } else {
+                forward
             }
         } else {
             // Another direction, or a pause, every 4 seconds.
@@ -126,7 +226,7 @@ impl Monster {
                 _ => DVec3::new(angle.cos(), 0.0, angle.sin()) * WANDER_SPEED,
             }
         };
-        if walk != DVec3::ZERO {
+        if walk != DVec3::ZERO && !sees {
             self.yaw = (walk.x as f32).atan2(-walk.z as f32);
         }
         let motion = Motion {
@@ -136,18 +236,30 @@ impl Monster {
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
+        let passes = |every: f64| (before / every) as u32 != (self.age / every) as u32;
+        if self.kind == MonsterKind::Spider && walk != DVec3::ZERO {
+            if self.body.blocked {
+                self.body.velocity.y = CLIMB_SPEED;
+            } else if sees && self.body.on_ground && LEAP.contains(&distance) && passes(1.0) {
+                self.body.velocity = walk * 1.8 + DVec3::Y * 6.0;
+            }
+        }
 
+        let is_ready = sees && self.until_hit <= 0.0;
         match self.kind {
-            MonsterKind::Zombie if distance < ZOMBIE_REACH && self.until_hit <= 0.0 => {
+            MonsterKind::Skeleton if can_shoot && is_ready => {
+                self.until_hit = SECONDS_BETWEEN_ARROWS;
+                Deed::Shoot(player)
+            }
+            MonsterKind::Zombie | MonsterKind::Spider | MonsterKind::Enderman
+                if is_ready && distance < traits.reach =>
+            {
                 self.until_hit = SECONDS_BETWEEN_HITS;
                 self.swings = self.swings.wrapping_add(1);
                 Deed::Hit {
                     player,
-                    damage: ZOMBIE_DAMAGE,
+                    damage: traits.damage,
                 }
-            }
-            MonsterKind::Zombie if sees && (before / 5.0) as u32 != (self.age / 5.0) as u32 => {
-                Deed::Groan
             }
             MonsterKind::Creeper if distance < CREEPER_REACH || swells => {
                 let starts = self.fuse == 0.0;
@@ -158,18 +270,28 @@ impl Monster {
                 } else if self.fuse > FUSE_SECONDS {
                     Deed::Explode
                 } else if starts {
-                    Deed::Hiss
+                    Deed::Call
                 } else {
                     Deed::Nothing
                 }
+            }
+            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Spider
+                if sees && passes(5.0) =>
+            {
+                Deed::Call
             }
             _ => Deed::Nothing,
         }
     }
 
-    /// In the light of the day, zombies lose a heart per second.
-    pub fn burn(&mut self, seconds: f64) {
-        if self.kind != MonsterKind::Zombie || self.body.in_water {
+    /// A heart per second: the undead in the sun, endermen in water.
+    fn burn(&mut self, seconds: f64) {
+        let is_hurt = match self.kind {
+            MonsterKind::Zombie | MonsterKind::Skeleton => !self.body.in_water,
+            MonsterKind::Enderman => self.body.in_water,
+            MonsterKind::Creeper | MonsterKind::Spider => false,
+        };
+        if !is_hurt {
             return;
         }
         self.burnt += seconds;
@@ -177,6 +299,7 @@ impl Monster {
             self.burnt = 0.0;
             self.health = self.health.saturating_sub(2);
             self.hurts = self.hurts.wrapping_add(1);
+            self.is_startled = self.kind == MonsterKind::Enderman;
         }
     }
 
@@ -187,6 +310,11 @@ impl Monster {
                 MonsterKind::Zombie => EntityKind::Zombie {},
                 MonsterKind::Creeper => EntityKind::Creeper {
                     swelling: self.fuse > 0.0,
+                },
+                MonsterKind::Skeleton => EntityKind::Skeleton {},
+                MonsterKind::Spider => EntityKind::Spider {},
+                MonsterKind::Enderman => EntityKind::Enderman {
+                    angry: self.is_angry,
                 },
             },
             position: self.body.position,
@@ -203,7 +331,7 @@ mod tests {
     use super::*;
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
-    use world::{Block, Chunk};
+    use world::Chunk;
 
     /// Ground at y = 32, with a step to climb at x = 16.
     fn world() -> World {
@@ -228,7 +356,7 @@ mod tests {
         let mut zombie = zombie(10.5);
         let target = DVec3::new(20.5, 33.0, 16.5);
         let hits = (0..300)
-            .map(|_| zombie.tick(&world, &[DVec3::splat(500.0), target], 0.05))
+            .map(|_| zombie.tick(&world, &[DVec3::splat(500.0), target], false, 0.05))
             .filter(|deed| matches!(deed, Deed::Hit { player: 1, .. }))
             .count();
         assert!((8..=11).contains(&hits), "{hits}");
@@ -241,14 +369,14 @@ mod tests {
         let mut zombie = zombie(10.5);
         let far = DVec3::new(50.0, 32.0, 16.5);
         for _ in 0..40 {
-            assert_eq!(zombie.tick(&world, &[far], 0.05), Deed::Nothing);
+            assert_eq!(zombie.tick(&world, &[far], false, 0.05), Deed::Nothing);
         }
         assert!(zombie.body.position.x < 14.0);
         for _ in 0..5 {
-            assert_ne!(zombie.tick(&world, &[far], 0.05), Deed::Leave);
+            assert_ne!(zombie.tick(&world, &[far], false, 0.05), Deed::Leave);
             zombie.hurt(4, far);
         }
-        assert_eq!(zombie.tick(&world, &[far], 0.05), Deed::Die);
+        assert_eq!(zombie.tick(&world, &[far], false, 0.05), Deed::Die);
     }
 
     #[test]
@@ -256,11 +384,73 @@ mod tests {
         let world = world();
         let start = DVec3::new(8.5, 32.0, 16.5);
         let mut creeper = Monster::new(1, MonsterKind::Creeper, start);
-        assert_eq!(creeper.tick(&world, &[start + DVec3::X], 0.05), Deed::Hiss);
+        assert_eq!(
+            creeper.tick(&world, &[start + DVec3::X], false, 0.05),
+            Deed::Call
+        );
         for _ in 0..60 {
-            let deed = creeper.tick(&world, &[start + DVec3::X * 10.0], 0.05);
+            let deed = creeper.tick(&world, &[start + DVec3::X * 10.0], false, 0.05);
             assert_eq!(deed, Deed::Nothing);
         }
         assert_eq!(creeper.fuse, 0.0);
+    }
+
+    #[test]
+    fn skeletons_shoot_from_afar_and_only_what_they_see() {
+        let mut world = world();
+        let start = DVec3::new(3.5, 32.0, 16.5);
+        let target = DVec3::new(12.5, 32.0, 16.5);
+        let mut skeleton = Monster::new(1, MonsterKind::Skeleton, start);
+        let shots = |world: &World, skeleton: &mut Monster| {
+            (0..100)
+                .filter(|_| skeleton.tick(world, &[target], false, 0.05) == Deed::Shoot(0))
+                .count()
+        };
+        assert!((2..4).contains(&shots(&world, &mut skeleton)));
+        assert!(
+            skeleton.body.position.distance(start) < 0.5,
+            "it came closer"
+        );
+        for i in 0..32 * 8 {
+            world.set_block(IVec3::new(8, 32 + i / 32, i % 32), Block::Stone);
+        }
+        assert_eq!(shots(&world, &mut skeleton), 0, "through a wall");
+    }
+
+    #[test]
+    fn spiders_climb_and_sleep_in_the_sun() {
+        let mut world = world();
+        for i in 0..32 * 4 {
+            world.set_block(IVec3::new(8, 32 + i / 32, i % 32), Block::Stone);
+        }
+        let start = DVec3::new(4.5, 32.0, 16.5);
+        let target = DVec3::new(12.5, 32.0, 16.5);
+        let mut spider = Monster::new(1, MonsterKind::Spider, start);
+        let hits = |spider: &mut Monster, is_sunny| {
+            (0..200)
+                .filter(|_| {
+                    let deed = spider.tick(&world, &[target], is_sunny, 0.05);
+                    matches!(deed, Deed::Hit { .. })
+                })
+                .count()
+        };
+        assert_eq!(hits(&mut spider, true), 0);
+        assert!(hits(&mut spider, false) > 2, "{}", spider.body.position);
+    }
+
+    #[test]
+    fn endermen_only_mind_those_who_bother_them() {
+        let world = world();
+        let start = DVec3::new(8.5, 32.0, 16.5);
+        let mut enderman = Monster::new(1, MonsterKind::Enderman, start);
+        let target = [start + DVec3::X];
+        assert_eq!(enderman.tick(&world, &target, true, 0.05), Deed::Nothing);
+        enderman.hurt(4, start);
+        assert_eq!(enderman.tick(&world, &target, true, 0.05), Deed::Teleport);
+        let hits = (0..60).filter(|_| {
+            let near = [enderman.body.position + DVec3::X];
+            matches!(enderman.tick(&world, &near, true, 0.05), Deed::Hit { .. })
+        });
+        assert!(hits.count() > 1);
     }
 }

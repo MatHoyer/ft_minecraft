@@ -2,9 +2,12 @@ use std::collections::HashMap;
 
 use glam::{DVec3, Vec3};
 use protocol::{Entity, EntityKind, Species};
+use world::Body;
 
 /// How fast what we show catches up with what the server says.
 const CATCH_UP: f64 = 14.0;
+/// Arrows are too fast for that.
+const ARROW_CATCH_UP: f64 = 40.0;
 const SWING_SECONDS: f32 = 0.3;
 const HURT_SECONDS: f32 = 0.35;
 /// Legs move this much more for each block walked.
@@ -56,7 +59,11 @@ impl Creature {
     }
 
     fn update(&mut self, seconds: f64) {
-        let part = 1.0 - (-CATCH_UP * seconds).exp();
+        let speed = match self.kind {
+            EntityKind::Arrow {} => ARROW_CATCH_UP,
+            _ => CATCH_UP,
+        };
+        let part = 1.0 - (-speed * seconds).exp();
         let travel = (self.last.position - self.position) * part;
         self.position += travel;
         let turn = (self.last.yaw - self.yaw + std::f32::consts::PI)
@@ -85,7 +92,11 @@ impl Creature {
     /// Half width and height, for hitting it.
     fn size(&self) -> (f64, f64) {
         match self.kind {
-            EntityKind::Player { .. } | EntityKind::Zombie {} => (0.4, 1.8),
+            EntityKind::Player { .. } | EntityKind::Zombie {} | EntityKind::Skeleton {} => {
+                (0.4, 1.8)
+            }
+            EntityKind::Spider {} => (0.7, 0.9),
+            EntityKind::Enderman { .. } => (0.4, 2.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
                 species: Species::Chicken {},
@@ -96,7 +107,7 @@ impl Creature {
                 ..
             } => (0.5, 0.9),
             EntityKind::Animal { .. } => (0.5, 1.35),
-            EntityKind::Item { .. } => (0.0, 0.0),
+            EntityKind::Item { .. } | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }
 }
@@ -144,7 +155,7 @@ impl Creatures {
         self.0
             .values_mut()
             .filter_map(|creature| {
-                let has_feet = !matches!(creature.kind, EntityKind::Item { .. });
+                let has_feet = creature.size().1 > 0.0;
                 let stepped = std::mem::take(&mut creature.stepped);
                 (stepped && has_feet).then_some(creature.position)
             })
@@ -153,17 +164,13 @@ impl Creatures {
 
     /// The first one along a line, and its distance.
     pub fn pointed(&self, start: DVec3, look: Vec3, reach: f64) -> Option<(u32, f64)> {
-        let per_block = look.as_dvec3().recip();
         self.0
             .iter()
             .filter_map(|(id, creature)| {
                 let (half_width, height) = creature.size();
-                let side = DVec3::new(half_width, 0.0, half_width);
-                let near = (creature.position - side - start) * per_block;
-                let far = (creature.position + side + DVec3::Y * height - start) * per_block;
-                let enter = near.min(far).max_element().max(0.0);
-                let leave = near.max(far).min_element();
-                (height > 0.0 && enter <= leave && enter <= reach).then_some((*id, enter))
+                let body = Body::new(creature.position, half_width, height);
+                let enter = body.enter(start, look.as_dvec3())?;
+                (height > 0.0 && enter <= reach).then_some((*id, enter))
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }

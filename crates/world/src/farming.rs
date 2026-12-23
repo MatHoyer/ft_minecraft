@@ -76,13 +76,14 @@ impl Block {
         self.is_grass() || self.is_farmland() || self.is_crop()
     }
 
-    /// What falls when a plant breaks, instead of itself. `luck` is any number.
+    /// What falls when it breaks, if luck changes it, instead of itself. `luck` is any number.
     pub fn harvest(self, held: Self, luck: u32) -> Option<[(Self, u32); 2]> {
         use Block::*;
         let is_ripe = self.ripeness() == Some(1.0);
         Some(match self {
             TallGrass | DryGrass | Fern if held == Shears => return None,
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
+            Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
             _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],

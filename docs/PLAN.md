@@ -61,8 +61,8 @@ Part 4, survival:
 13. [x] Furnace, coal, ingots, light from torches
 14. [x] Day and night, beds, chests, doors
 15. [x] Animals, farming, food and hunger
-16. [ ] Bow, armor, skeletons, spiders, endermen, loot
-17. [ ] Flowing water and lava, buckets, obsidian
+16. [ ] Bow, skeletons, spiders, endermen, loot (done), armor and fall damage
+17. [ ] Flowing water and lava, falling sand, buckets, obsidian
 
 Part 5, the way to the dragon:
 

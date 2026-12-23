@@ -1,0 +1,175 @@
+//! What flies through the air: arrows and ender pearls.
+
+use glam::{DVec3, IVec3};
+use protocol::{Entity, EntityKind};
+use world::{Block, Body, World};
+
+const GRAVITY: f64 = 20.0;
+/// Share of the speed lost each second.
+const DRAG: f64 = 0.2;
+/// Of an arrow, with a bow drawn as far as possible.
+pub const FULL_SPEED: f64 = 60.0;
+const SECONDS_IN_WALL: f64 = 60.0;
+/// It must have left the hands of who shot it.
+const SECONDS_TO_LEAVE: f64 = 0.3;
+const FORGOTTEN: f64 = 20.0;
+
+#[derive(Debug, PartialEq)]
+pub enum End {
+    /// Still flying, or stuck in a wall.
+    None,
+    Wall,
+    /// The number of who was hit.
+    Hit(u32),
+    Gone,
+}
+
+pub struct Shot {
+    pub id: u32,
+    /// An arrow or an ender pearl.
+    pub item: Block,
+    pub position: DVec3,
+    pub velocity: DVec3,
+    /// The number of who shot it.
+    pub owner: u32,
+    /// Can be taken back.
+    pub is_free: bool,
+    age: f64,
+    /// What it is stuck in.
+    wall: Option<IVec3>,
+}
+
+impl Shot {
+    pub fn new(id: u32, item: Block, position: DVec3, velocity: DVec3, owner: u32) -> Self {
+        Self {
+            id,
+            item,
+            position,
+            velocity,
+            owner,
+            is_free: false,
+            age: 0.0,
+            wall: None,
+        }
+    }
+
+    pub fn is_stuck(&self) -> bool {
+        self.wall.is_some()
+    }
+
+    /// Faster arrows hurt more.
+    pub fn damage(&self) -> u8 {
+        (self.velocity.length() / 10.0).ceil() as u8
+    }
+
+    pub fn tick(&mut self, world: &World, bodies: &[(u32, Body)], seconds: f64) -> End {
+        self.age += seconds;
+        if let Some(wall) = self.wall {
+            if self.age > SECONDS_IN_WALL {
+                return End::Gone;
+            }
+            if world.is_solid(wall) {
+                return End::None;
+            }
+            // Somebody broke it: down again.
+            self.wall = None;
+            self.velocity = DVec3::ZERO;
+            self.age = SECONDS_TO_LEAVE;
+        }
+        if self.age > FORGOTTEN {
+            return End::Gone;
+        }
+        self.velocity.y -= GRAVITY * seconds;
+        self.velocity *= 1.0 - DRAG * seconds;
+        let travel = self.velocity * seconds;
+        let (length, direction) = (travel.length(), travel.normalize_or_zero());
+        let wall = world.trace(self.position, direction, length, Block::is_solid);
+        let free = wall.map_or(length, |hit| hit.distance);
+        let hit = bodies
+            .iter()
+            .filter(|(id, _)| *id != self.owner || self.age > SECONDS_TO_LEAVE)
+            .filter_map(|(id, body)| Some((*id, body.enter(self.position, direction)?)))
+            .filter(|(_, distance)| *distance <= free)
+            .min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((id, distance)) = hit {
+            self.position += direction * distance;
+            return End::Hit(id);
+        }
+        self.position += direction * free;
+        if let Some(hit) = wall {
+            self.wall = Some(hit.block);
+            self.age = 0.0;
+            return End::Wall;
+        }
+        End::None
+    }
+
+    pub fn entity(&self) -> Entity {
+        let flat = self.velocity.with_y(0.0).length();
+        Entity {
+            id: self.id,
+            kind: match self.item {
+                Block::Arrow => EntityKind::Arrow {},
+                block => EntityKind::Item { block },
+            },
+            position: self.position,
+            yaw: self.velocity.x.atan2(-self.velocity.z) as f32,
+            pitch: self.velocity.y.atan2(flat) as f32,
+            swings: 0,
+            hurts: 0,
+        }
+    }
+}
+
+/// The speed to give to reach a target: higher than it, because arrows fall.
+pub fn aim(from: DVec3, target: DVec3, speed: f64) -> DVec3 {
+    // The air slows it down.
+    let slowed = (1.0 - from.distance(target) * DRAG / speed).max(0.1);
+    let seconds = -slowed.ln() / DRAG;
+    let fall = GRAVITY * seconds * seconds / 2.0 * (1.0 + DRAG * seconds / 3.0);
+    let above = target + DVec3::Y * fall;
+    (above - from).normalize_or_zero() * speed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::IVec2;
+    use std::sync::Arc;
+    use world::Chunk;
+
+    #[test]
+    fn arrows_hit_the_first_thing_and_stay_in_walls() {
+        let mut world = World::default();
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        world.columns.insert(IVec2::ZERO, air);
+        let wall = IVec3::new(25, 40, 5);
+        for y in -2..3 {
+            world.set_block(wall + IVec3::Y * y, Block::Stone);
+        }
+        let from = DVec3::new(2.5, 40.5, 5.5);
+        let body = |x| Body::new(DVec3::new(x, 39.5, 5.5), 0.3, 2.8);
+        let bodies = [(1, body(2.5)), (2, body(20.5)), (3, body(15.5))];
+        let shoot = |bodies: &[(u32, Body)]| {
+            let speed = aim(from, DVec3::new(25.0, 40.5, 5.5), 32.0);
+            let mut arrow = Shot::new(9, Block::Arrow, from, speed, 1);
+            for _ in 0..40 {
+                match arrow.tick(&world, bodies, 0.05) {
+                    End::None => {}
+                    end => return (end, arrow),
+                }
+            }
+            panic!("it never stops");
+        };
+        assert_eq!(shoot(&bodies).0, End::Hit(3));
+        assert_eq!(shoot(&bodies[..2]).0, End::Hit(2));
+        let (end, mut arrow) = shoot(&bodies[..1]);
+        assert_eq!(end, End::Wall);
+        assert!((arrow.position.y - 40.5).abs() < 0.6, "{}", arrow.position);
+        assert_eq!(arrow.tick(&world, &bodies, 0.05), End::None);
+        assert!(arrow.is_stuck());
+        world.set_block(wall, Block::Air);
+        arrow.tick(&world, &[], 0.05);
+        assert!(!arrow.is_stuck());
+    }
+}

@@ -20,15 +20,17 @@ impl Block {
     pub fn is_item(self) -> bool {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
             || (Self::Shears as u8..=Self::Carrot as u8).contains(&(self as u8))
+            || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
     /// How many fit in a slot.
     pub fn most_in_slot(self) -> u32 {
-        if self.tool().is_some() || self == Self::Shears {
-            1
-        } else {
-            64
+        match self {
+            Self::Shears | Self::Bow => 1,
+            Self::EnderPearl => 16,
+            _ if self.tool().is_some() => 1,
+            _ => 64,
         }
     }
 
@@ -70,7 +72,7 @@ impl Block {
                 Some(Tool::Axe)
             }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
-            | Snow | Farmland | WetFarmland => Some(Tool::Shovel),
+            | Snow | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             _ => None,
         }
     }
