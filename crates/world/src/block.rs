@@ -978,11 +978,31 @@ pub enum Block {
     Crossbow,
     LoadedCrossbow,
     Trident,
+    IronDoor,
+    ClosedIronDoorTop,
+    OpenIronDoorTop,
+    Jukebox,
+    JukeboxMeadow,
+    JukeboxWaltz,
+    JukeboxFair,
+    JukeboxNight,
+    DiscMeadow,
+    DiscWaltz,
+    DiscFair,
+    DiscNight,
+    ClosedIronDoor,
+    ClosedIronDoorEast,
+    ClosedIronDoorNorth,
+    ClosedIronDoorWest,
+    OpenIronDoor,
+    OpenIronDoorEast,
+    OpenIronDoorNorth,
+    OpenIronDoorWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 972] = {
+    pub const ALL: [Self; 992] = {
         use Block::*;
         [
             Air,
@@ -1957,6 +1977,26 @@ impl Block {
             Crossbow,
             LoadedCrossbow,
             Trident,
+            IronDoor,
+            ClosedIronDoorTop,
+            OpenIronDoorTop,
+            Jukebox,
+            JukeboxMeadow,
+            JukeboxWaltz,
+            JukeboxFair,
+            JukeboxNight,
+            DiscMeadow,
+            DiscWaltz,
+            DiscFair,
+            DiscNight,
+            ClosedIronDoor,
+            ClosedIronDoorEast,
+            ClosedIronDoorNorth,
+            ClosedIronDoorWest,
+            OpenIronDoor,
+            OpenIronDoorEast,
+            OpenIronDoorNorth,
+            OpenIronDoorWest,
         ]
     };
 
@@ -1976,11 +2016,7 @@ impl Block {
 
     /// Looks like an image in hands, not like a cube.
     pub fn is_flat(self) -> bool {
-        self.is_item()
-            || self.needs_floor()
-            || self.is_shaped()
-            || self.is_bed()
-            || self == Self::Door
+        self.is_item() || self.needs_floor() || self.is_shaped() || self.is_bed() || self.is_door()
     }
 
     pub fn is_grass(self) -> bool {
@@ -2014,8 +2050,9 @@ impl Block {
                 | Self::OpenDoorNorth
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
+                | Self::OpenIronDoorTop
         ) && (!self.needs_floor() || self.layers() > 1)
-            && self.flat() != Self::OpenGate
+            && !matches!(self.flat(), Self::OpenGate | Self::OpenIronDoor)
             && self.wall().is_none()
             && !self.is_liquid()
             && !self.is_portal()
@@ -2107,7 +2144,7 @@ impl Block {
             Ice | PackedIce => 0.5,
             GlassPane => 0.3,
             Trapdoor => 3.0,
-            IronTrapdoor => 5.0,
+            IronTrapdoor | IronDoor => 5.0,
             Chain | IronBars => 5.0,
             Lantern => 3.5,
             EmeraldBlock | RedstoneBlock | CoalBlock => 5.0,
@@ -2135,7 +2172,7 @@ impl Block {
             RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace | Dispenser | Dropper => 3.5,
             Smoker | LitSmoker | BlastFurnace | LitBlastFurnace => 3.5,
-            Campfire => 2.0,
+            Campfire | Jukebox => 2.0,
             NoteBlock => 0.8,
             CraftingTable | Chest | Barrel => 2.5,
             Door => 3.0,
@@ -2179,7 +2216,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Trident), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::OpenIronDoorWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

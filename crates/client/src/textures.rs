@@ -1388,6 +1388,16 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(rough(shade([154, 110, 156], light), x, y, 0.14))
         }
+        Jukebox => {
+            let is_edge = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_slot = side == Side::Top && (3..13).contains(&x) && matches!(y, 7 | 8);
+            opaque(match () {
+                _ if is_slot => [38, 28, 26],
+                _ if is_edge => rough([104, 72, 50], x, y, 0.14),
+                _ if side == Side::Top => rough([132, 92, 64], x, y / 4, 0.12),
+                _ => rough([122, 80, 58], x / 4, y, 0.16),
+            })
+        }
         NoteBlock => {
             let is_edge = x == 0 || x == 15 || y == 0 || y == 15;
             // A quaver.
@@ -1489,10 +1499,14 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             opaque(rough(shade(color, 0.97 + bump * 0.3), x, y, 0.12))
         }
         // In hand, then the lower and the upper half.
-        Door => {
-            let wood = rough([168, 130, 84], x / 4, y, 0.14);
+        Door | IronDoor => {
+            let [red, green, blue] = match block {
+                Door => [168, 130, 84],
+                _ => [206, 206, 208],
+            };
+            let wood = rough([red, green, blue], x / 4, y, 0.14);
             let (x, y) = match side {
-                Side::Around if !(4..12).contains(&x) => return [168, 130, 84, 0],
+                Side::Around if !(4..12).contains(&x) => return [red, green, blue, 0],
                 Side::Around => ((x - 4) * 2, y * 2 % 16),
                 _ => (x, y),
             };
@@ -1776,6 +1790,23 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             };
         }
         Block::Compass | Block::Clock => return paint_dial(block, 0.0, x, y),
+        _ if let Some(disc) = block.disc() => {
+            let away = glam::Vec2::new(x as f32 - 7.5, (y as f32 - 7.5) * 1.25).length();
+            let label = [
+                [132, 184, 104],
+                [226, 160, 176],
+                [232, 190, 96],
+                [112, 128, 204],
+            ][disc];
+            return match away {
+                7.6.. => [0; 4],
+                ..0.8 => [40, 40, 46, 255],
+                ..2.9 => opaque(rough(label, x, y, 0.1)),
+                // The light on the grooves.
+                _ if (x - 7) * (y - 7) > 3 && away > 4.0 => opaque([84, 84, 94]),
+                _ => opaque(rough([54, 54, 62], x, y, 0.12)),
+            };
+        }
         Block::Map => {
             let edge = x.min(15 - x).min(y.min(15 - y));
             let land = soft(x + 3, y, 71) + soft(x, y + 5, 72);

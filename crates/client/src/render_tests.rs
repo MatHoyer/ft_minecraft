@@ -652,6 +652,7 @@ fn torches_light_a_closed_room() {
     for (x, door, top, turn) in [
         (2, Block::ClosedDoor, Block::ClosedDoorTop, 0),
         (4, Block::OpenDoor, Block::OpenDoorTop, 0),
+        (0, Block::ClosedIronDoor, Block::ClosedIronDoorTop, 0),
     ] {
         furniture(door, turn, x, 20, -7);
         furniture(top, turn, x, 21, -7);
@@ -990,6 +991,10 @@ fn a_wither_is_drawn() {
         Block::LoadedCrossbow,
         Block::Trident,
         Block::Beacon,
+        Block::DiscMeadow,
+        Block::DiscWaltz,
+        Block::IronDoor,
+        Block::Jukebox,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
     hud::boss(&mut ui, 200, true);
@@ -1821,6 +1826,7 @@ fn redstone_is_drawn() {
         (-6, 20, -4, Block::Dropper),
         (-7, 20, -4, Block::DispenserUp),
         (-8, 20, -4, Block::NoteBlock),
+        (-9, 20, -4, Block::JukeboxFair),
         (-6, 20, -8, Block::StickyPiston),
         (-6, 20, -7, Block::PistonHead),
         (-6, 20, -6, Block::Planks),

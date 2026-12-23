@@ -400,6 +400,9 @@ impl Game {
                 if !block.is_sign() {
                     self.signs.remove(&position);
                 }
+                if before.played() != block.played() {
+                    self.audio.play_disc(position, block.played());
+                }
                 self.terrain.set_block(position, block);
             }
             ToClient::Entities { entities } => self.creatures.receive(entities),

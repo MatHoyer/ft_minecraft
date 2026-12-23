@@ -138,6 +138,7 @@ Part 6, a richer world:
 84. [x] Fish, squids and the drowned
 85. [x] Crossbows and tridents
 86. [x] Monsters in armor, and small zombies
+87. [x] Jukeboxes, discs and iron doors
 
 ## Rules
 

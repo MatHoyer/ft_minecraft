@@ -14,6 +14,7 @@ mod golems;
 mod guards;
 mod hoppers;
 mod horses;
+mod jukeboxes;
 mod names;
 mod outer_end;
 mod potions;
@@ -567,6 +568,8 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if kind.base() == Block::Jukebox {
+                    self.use_jukebox(index, block);
                 } else if kind.note().is_some() {
                     self.set_block(block, kind.next_note());
                     self.play_note(block);
@@ -1205,6 +1208,10 @@ impl Game {
                 (position, Block::ClosedDoor.facing_to(side)),
                 (position + IVec3::Y, Block::ClosedDoorTop),
             ],
+            Block::IronDoor => vec![
+                (position, Block::ClosedIronDoor.facing_to(side)),
+                (position + IVec3::Y, Block::ClosedIronDoorTop),
+            ],
             _ if let Some((foot, head)) = block.bed_halves() => vec![
                 (position, foot.facing_to(-side)),
                 (position - side, head.facing_to(-side)),
@@ -1242,7 +1249,7 @@ impl Game {
             return;
         }
         let placed = parts[0].1;
-        let needs_floor = placed.needs_floor() && block != Block::SugarCane || block == Block::Door;
+        let needs_floor = placed.needs_floor() && block != Block::SugarCane || block.is_door();
         let is_fed = block == Block::Fire && world::fuel_around(&self.world, position) > 0;
         let is_held =
             (!needs_floor || is_fed || self.world.holds(placed, position) || below.is_ground())
@@ -1648,6 +1655,9 @@ impl Game {
             && self.world.block(half).base() == before.base()
         {
             self.set_block(half, Block::Air);
+        }
+        if let Some(disc) = before.played() {
+            self.empty(position, vec![Stack::new(world::DISCS[disc][0], 1)]);
         }
         if !block.is_furnace()
             && let Some(furnace) = self.furnaces.remove(&position)
@@ -2773,7 +2783,13 @@ impl Game {
                     if shot.kind == ShotKind::Trident {
                         damage += self.pierce_wet(&shot, id);
                     }
+                    let creeper = self.creeper_shot_by_skeleton(id, shot.owner);
                     self.strike(id, damage, from);
+                    let is_dead = |m: &Monster| m.id == id && m.health() == 0;
+                    if let Some(place) = creeper.filter(|_| self.monsters.iter().any(is_dead)) {
+                        let disc = self.random_disc();
+                        self.drop(disc, 1, place);
+                    }
                     self.push_back(id, from, shot.punch);
                     if shot.burns {
                         self.ignite(id, SECONDS_OF_FIRE + 1.0);
@@ -3709,6 +3725,8 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (Saddle, 1),
         (NameTag, 1),
         (GoldenApple, 1),
+        // Any of them.
+        (DiscMeadow, 1),
     ];
     let all = match Realm::at(chest.x) {
         Realm::Nether => &fortress[..],
@@ -3720,6 +3738,10 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
     };
     let (block, most) = all[luck as usize % all.len()];
     let count = 1 + (luck >> 6) % most;
+    let block = match block.disc() {
+        Some(_) => world::DISCS[(luck >> 6) as usize % world::DISCS.len()][0],
+        None => block,
+    };
     Stack::new(block, count)
 }
 

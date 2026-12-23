@@ -149,6 +149,7 @@ impl Block {
                     | Self::Comparator
                     | Self::RedstoneRepeater
                     | Self::NoteBlock
+                    | Self::Jukebox
                     | Self::Campfire
             )
     }
@@ -534,6 +535,8 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
             | Block::Beacon
             | Block::Sign
             | Block::Door
+            | Block::IronDoor
+            | Block::Jukebox
             | Block::EnchantingTable
             | Block::Spawner
             | Block::Ladder
