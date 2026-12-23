@@ -874,7 +874,7 @@ fn a_hut_is_drawn() {
 #[test]
 #[ignore = "needs a graphics card"]
 fn landmarks_are_drawn() {
-    use worldgen::LandmarkKind::{Igloo, Pyramid, Wreck};
+    use worldgen::LandmarkKind::{Igloo, Pyramid, Temple, Wreck};
     let (device, queue) = open_gpu();
     let generator = Generator::new(42);
     let all: Vec<_> = world::columns_around(60)
@@ -885,6 +885,7 @@ fn landmarks_are_drawn() {
         (Pyramid, "pyramid", 24, 12, 9.0, -0.25),
         (Igloo, "igloo", 11, 5, 4.0, -0.25),
         (Wreck, "wreck", 9, 11, 7.0, -0.4),
+        (Temple, "temple", 14, 5, 5.0, -0.1),
     ] {
         let mark = all.iter().find(|mark| mark.kind == kind).expect(name);
         let mut renderer = new_renderer(&device, &queue);
@@ -1364,6 +1365,12 @@ fn minecarts_are_drawn() {
         let species = Species::Horse {
             coat: i as u8,
             saddled: i == 1,
+            armor: match i {
+                0 => Block::GoldHorseArmor,
+                1 => Block::DiamondHorseArmor,
+                2 => Block::IronHorseArmor,
+                _ => Block::Air,
+            },
         };
         let kind = EntityKind::Animal {
             species,
@@ -1386,7 +1393,8 @@ fn minecarts_are_drawn() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
     let mut ui = Ui::new(WIDTH, HEIGHT);
-    hud::inventory(&mut ui, &[Stack::new(Block::Saddle, 1)], 0);
+    let things = [Block::Saddle, Block::DiamondHorseArmor].map(|block| Stack::new(block, 1));
+    hud::inventory(&mut ui, &things, 0);
     render_with(
         &device,
         &queue,

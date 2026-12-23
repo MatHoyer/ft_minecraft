@@ -30,6 +30,20 @@ impl Game {
             player.take_from_hand();
             self.mount(index, place);
             self.make_noise(Noise::Place {}, position);
+        } else if held.horse_armor().is_some()
+            && horse.is_tame()
+            && !horse.is_young()
+            && horse.barding == Block::Air
+        {
+            horse.barding = held;
+            player.take_from_hand();
+            self.make_noise(Noise::Place {}, position);
+        } else if held == Block::Shears && horse.barding != Block::Air && horse.rider.is_none() {
+            // First, like in the order it was put on.
+            let armor = std::mem::replace(&mut horse.barding, Block::Air);
+            self.drop(armor, 1, position);
+            self.use_tool(index, 1);
+            self.make_noise(Noise::Break {}, position);
         } else if held == Block::Shears && horse.is_saddled && horse.rider.is_none() {
             horse.is_saddled = false;
             self.drop(Block::Saddle, 1, position);
@@ -210,11 +224,33 @@ mod tests {
         assert_eq!(game.animals[0].yaw, 1.0);
         assert!(game.players[0].seat.is_some());
 
+        // Its armor, on and off.
+        game.act(0, ToServer::Leave {});
+        game.players[0]
+            .pockets
+            .give(Stack::new(Block::DiamondHorseArmor, 1));
+        game.players[0].body.position = game.animals[0].body.position + DVec3::X;
+        game.act(0, ToServer::Use { target: 50 });
+        assert_eq!(game.animals[0].barding, Block::DiamondHorseArmor);
+        assert_eq!(game.players[0].in_hand(), Block::Air);
+        let mut hit = |armor| {
+            let horse = &mut game.animals[0];
+            (horse.health, horse.barding) = (20, armor);
+            horse.hurt(10, DVec3::ZERO);
+            20 - horse.health
+        };
+        assert_eq!((hit(Block::Air), hit(Block::DiamondHorseArmor)), (10, 6));
+
         let mut bytes = Vec::new();
         game.animals[0].write(&mut bytes);
         let saved = Animal::read(51, &mut &bytes[..]).unwrap();
         assert!(saved.is_saddled && saved.is_tame() && saved.rider.is_none());
+        assert_eq!(saved.barding, Block::DiamondHorseArmor);
         assert_eq!(saved.gallop(), game.animals[0].gallop());
+        game.players[0].pockets.give(Stack::new(Block::Shears, 1));
+        game.act(0, ToServer::Use { target: 50 });
+        assert_eq!(game.animals[0].barding, Block::Air);
+        assert!(game.animals[0].is_saddled);
 
         // Without it, they fall on their feet.
         game.animals.clear();

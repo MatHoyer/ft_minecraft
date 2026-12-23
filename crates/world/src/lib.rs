@@ -29,7 +29,7 @@ use std::{collections::HashMap, sync::Arc};
 
 use glam::{IVec2, IVec3, Vec3Swizzles};
 
-pub use armor::{fall_damage, soften};
+pub use armor::{HORSE_ARMORS, fall_damage, soften};
 pub use beacon::{BEACON_EFFECTS, BEACON_PRICES, beacon_level};
 pub use block::Block;
 pub use chunk::Chunk;

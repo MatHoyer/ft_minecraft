@@ -29,6 +29,21 @@ pub fn soften(damage: u8, points: u8) -> u8 {
     (damage as f32 * part).round().max(1.0) as u8
 }
 
+/// What horses can wear.
+pub const HORSE_ARMORS: [Block; 3] = [
+    Block::IronHorseArmor,
+    Block::GoldHorseArmor,
+    Block::DiamondHorseArmor,
+];
+
+impl Block {
+    /// Its place in `HORSE_ARMORS`, and how many points it gives, see `soften`.
+    pub fn horse_armor(self) -> Option<(usize, u8)> {
+        let place = HORSE_ARMORS.iter().position(|armor| *armor == self)?;
+        Some((place, [5, 7, 11][place]))
+    }
+}
+
 /// From falling this many blocks.
 pub fn fall_damage(blocks: f32) -> u8 {
     (blocks - 3.0).ceil().clamp(0.0, 255.0) as u8
