@@ -186,7 +186,7 @@ impl Village {
         draft.fill(middle - inside + up, middle + inside + up * 3, Block::Air);
         let mut put = |position: IVec3, block: Block| draft.fill(position, position, block);
         for window in [along, -along, -front] {
-            put(middle + window * HALF + up * 2, Block::Glass);
+            put(middle + window * HALF + up * 2, Block::GlassPane);
         }
         let door = middle + front * HALF + up;
         put(door, Block::ClosedDoor.facing_to(front));

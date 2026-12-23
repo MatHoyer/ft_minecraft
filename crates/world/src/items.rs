@@ -88,8 +88,9 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
-            Cake | Glass | Ice | PackedIce | InfestedStoneBrick | Fire | Spawner | Bedrock
-            | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal | EndGateway => Air,
+            Cake | Glass | GlassPane | Ice | PackedIce | InfestedStoneBrick | Fire | Spawner
+            | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal
+            | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
@@ -120,8 +121,8 @@ impl Block {
             | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock | EnchantingTable
             | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil | DamagedAnvil
             | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | Ice
-            | PackedIce | PoweredRail | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock
-            | Observer => Some(Tool::Pickaxe),
+            | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars | NetherQuartzOre
+            | QuartzBlock | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -190,7 +191,7 @@ impl Block {
             ChippedAnvil | DamagedAnvil => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
-            CoalBlock | RedstoneBlock => Some(WoodPickaxe),
+            CoalBlock | RedstoneBlock | IronBars => Some(WoodPickaxe),
             IronBlock | LapisBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock | EmeraldBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {

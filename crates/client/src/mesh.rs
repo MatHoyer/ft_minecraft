@@ -230,7 +230,10 @@ fn add_shaped(
             let neighbour = beside(face.out);
             // Slabs next to each other hide their sides.
             let is_same = parts.len() == 1 && neighbour == block && face.out.y == 0;
-            if is_at_border && (neighbour.is_opaque() || is_same) {
+            // Panes only reach the border to join something.
+            let is_pane = matches!(block, Block::GlassPane | Block::IronBars);
+            let is_joined = is_pane && (face.out.y == 0 || neighbour == block);
+            if is_at_border && (neighbour.is_opaque() || is_same || is_joined) {
                 continue;
             }
             let front = if is_at_border {
@@ -249,6 +252,8 @@ fn add_shaped(
                 | Block::Hopper
                 | Block::EndRod => IVec3::Y,
                 Block::CocoaBeans if face.out.y == 0 => block.facing(),
+                // The thin side.
+                _ if is_pane && (part.max - part.min).dot(face.right.abs()) < 3 => IVec3::Y,
                 _ => face.out,
             };
             let (texture, layer_and_face) = pack(block_layer(material, side), index as u8);

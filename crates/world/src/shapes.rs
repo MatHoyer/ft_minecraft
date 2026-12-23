@@ -99,6 +99,7 @@ enum Shape {
     Carpet,
     Hopper,
     Skull,
+    Pane,
     /// From 0 to 2.
     Cocoa(i32),
     /// Of snow, from 1 to 7.
@@ -120,6 +121,7 @@ impl Block {
         }
         match flat {
             Self::Fence => Some(Shape::Fence),
+            Self::GlassPane | Self::IronBars => Some(Shape::Pane),
             Self::FenceGate => Some(Shape::Gate { is_open: false }),
             Self::OpenGate => Some(Shape::Gate { is_open: true }),
             Self::Ladder => Some(Shape::Ladder),
@@ -263,6 +265,11 @@ fn rails(block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
     })
 }
 
+/// Panes go to other panes, and to what is whole.
+fn joins_panes(beside: Block) -> bool {
+    beside.is_opaque() || beside == Block::Glass || beside.shape() == Some(Shape::Pane)
+}
+
 /// What is seen of a shaped block. `beside` gives its neighbours.
 pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
     let half = |is_top: bool| match is_top {
@@ -361,6 +368,23 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
                 part([4, 4, 4], [12, 10, 12]),
                 spout,
             ]
+        }
+        Some(Shape::Pane) => {
+            // One piece from side to side: nothing is seen in the middle of a window.
+            let goes = FACINGS.map(|side| joins_panes(beside(side)));
+            let mut parts = Vec::new();
+            for (i, side) in [IVec3::Z, IVec3::X].into_iter().enumerate() {
+                match (goes[i], goes[i + 2]) {
+                    (true, true) => parts.push(part([7, 0, 0], [9, 16, 16]).facing(side)),
+                    (true, false) => parts.push(part([7, 0, 7], [9, 16, 16]).facing(side)),
+                    (false, true) => parts.push(part([7, 0, 7], [9, 16, 16]).facing(-side)),
+                    (false, false) => {}
+                }
+            }
+            if parts.is_empty() {
+                parts.push(part([7, 0, 7], [9, 16, 9]));
+            }
+            parts
         }
         Some(Shape::Fence) => {
             let mut parts = vec![part([6, 0, 6], [10, 16, 10])];
@@ -483,6 +507,25 @@ pub(crate) fn enter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn panes_go_to_what_is_beside_them() {
+        let with = |sides: &[IVec3], block| {
+            shown_parts(Block::GlassPane, |side| match sides.contains(&side) {
+                true => block,
+                false => Block::Air,
+            })
+        };
+        assert_eq!(with(&[], Block::Air), [part([7, 0, 7], [9, 16, 9])]);
+        for block in [Block::Stone, Block::Glass, Block::IronBars] {
+            let line = with(&[IVec3::X, IVec3::NEG_X], block);
+            assert_eq!(line, [part([0, 0, 7], [16, 16, 9])]);
+        }
+        let corner = with(&[IVec3::X, IVec3::NEG_Z], Block::GlassPane);
+        let arms = [part([7, 0, 0], [9, 16, 9]), part([7, 0, 7], [16, 16, 9])];
+        assert_eq!(corner, arms);
+        assert_eq!(with(&[IVec3::X], Block::Torch).len(), 1, "alone");
+    }
 
     #[test]
     fn shapes_turn_join_and_keep_their_material() {

@@ -432,6 +432,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             (is_board || is_post) as u8 * 255,
         ];
     }
+    if matches!(block, GlassPane | IronBars) {
+        let is_bar = x % 5 == 2 || x % 5 == 3 && y % 15 == 0 || matches!(y, 0 | 15);
+        return match (block, side) {
+            (GlassPane, Side::Around) => paint_block(Glass, side, x, y),
+            (GlassPane, _) => opaque([206, 228, 232]),
+            (_, Side::Around) if !is_bar => [0; 4],
+            _ => opaque(rough([172, 174, 180], x, y, 0.16)),
+        };
+    }
     if block.is_cocoa() {
         let color = match block {
             _ if side == Side::Around && y < 4 => [116, 128, 66],
