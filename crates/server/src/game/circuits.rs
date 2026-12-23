@@ -135,6 +135,7 @@ impl Game {
                 }
             } else if block == Block::Tnt
                 || block.is_piston()
+                || block.is_trapdoor()
                 || matches!(block.base(), Block::Door | Block::FenceGate)
             {
                 machines.push((place, block));

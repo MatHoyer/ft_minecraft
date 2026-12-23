@@ -126,6 +126,7 @@ Part 6, a richer world:
 72. [x] Snowy forests, ice
 73. [x] Strays, husks and cave spiders
 74. [x] Glass panes, iron bars
+75. [x] Trapdoors
 
 ## Rules
 

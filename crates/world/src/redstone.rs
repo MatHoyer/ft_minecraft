@@ -143,6 +143,7 @@ impl Block {
                     | Self::Lever
                     | Self::StoneButton
                     | Self::FenceGate
+                    | Self::Trapdoor
                     | Self::Sign
                     | Self::Cake
                     | Self::Comparator
