@@ -844,6 +844,13 @@ fn redstone_is_drawn() {
         (0, 20, -5, Block::RedstoneTorch),
         (1, 20, -5, Block::OffRedstoneTorch),
         (3, 20, -5, Block::PistonUp),
+        (8, 20, -4, Block::Stone),
+        (8, 21, -4, Block::Stone),
+        (8, 20, -3, Block::WallLever),
+        (8, 21, -3, Block::OnWallLever),
+        (7, 20, -4, Block::WallStoneButton.facing_to(IVec3::NEG_X)),
+        (7, 21, -4, Block::WallRedstoneTorch.facing_to(IVec3::NEG_X)),
+        (9, 21, -4, Block::OffWallRedstoneTorch.facing_to(IVec3::X)),
         (5, 20, -6, side),
         (4, 20, -6, Block::PistonHead.facing_to(IVec3::NEG_X)),
         (7, 20, -6, Block::Piston),
@@ -859,7 +866,11 @@ fn redstone_is_drawn() {
     build(&mut terrain, &device, &mut renderer, camera.position);
     let mut boxes = Boxes::default();
     for (place, block) in terrain.models() {
-        assert!(block.is_circuit());
+        if !block.is_circuit() {
+            let turn = block.turn().unwrap_or(0);
+            boxes.furniture(block, turn, place, camera.chunk_corner(), Light::DAY);
+            continue;
+        }
         boxes.circuit(&terrain.world, place, camera.chunk_corner(), Light::DAY);
     }
     let mut ui = Ui::new(WIDTH, HEIGHT);
@@ -931,6 +942,13 @@ fn shapes_are_drawn() {
         (3, 20, -4, Block::StoneSlabTop),
         (1, 20, -6, stairs.facing_to(IVec3::X)),
         (2, 20, -6, stairs.facing_to(IVec3::NEG_X).raised()),
+        (-8, 20, -4, stairs.facing_to(IVec3::NEG_X)),
+        (-8, 20, -5, stairs.facing_to(IVec3::NEG_X)),
+        (-8, 20, -3, stairs.facing_to(IVec3::Z)),
+        (-7, 20, -3, stairs.facing_to(IVec3::Z)),
+        (-10, 20, -3, stairs.facing_to(IVec3::NEG_Z)),
+        (-11, 20, -3, stairs.facing_to(IVec3::X)),
+        (-11, 20, -2, stairs.facing_to(IVec3::X)),
         (4, 20, -6, Block::Sandstone),
         (4, 21, -6, Block::Sandstone),
         (4, 20, -5, Block::Ladder),

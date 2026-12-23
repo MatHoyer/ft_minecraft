@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 24] = {
+const TURNED: [[Block; 4]; 30] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -81,6 +81,37 @@ const TURNED: [[Block; 4]; 24] = {
         [OpenGate, OpenGateEast, OpenGateNorth, OpenGateWest],
         [Ladder, LadderEast, LadderNorth, LadderWest],
         [WallTorch, WallTorchEast, WallTorchNorth, WallTorchWest],
+        [WallLever, WallLeverEast, WallLeverNorth, WallLeverWest],
+        [
+            OnWallLever,
+            OnWallLeverEast,
+            OnWallLeverNorth,
+            OnWallLeverWest,
+        ],
+        [
+            WallStoneButton,
+            WallStoneButtonEast,
+            WallStoneButtonNorth,
+            WallStoneButtonWest,
+        ],
+        [
+            OnWallStoneButton,
+            OnWallStoneButtonEast,
+            OnWallStoneButtonNorth,
+            OnWallStoneButtonWest,
+        ],
+        [
+            WallRedstoneTorch,
+            WallRedstoneTorchEast,
+            WallRedstoneTorchNorth,
+            WallRedstoneTorchWest,
+        ],
+        [
+            OffWallRedstoneTorch,
+            OffWallRedstoneTorchEast,
+            OffWallRedstoneTorchNorth,
+            OffWallRedstoneTorchWest,
+        ],
     ]
 };
 
@@ -149,9 +180,9 @@ impl Block {
             ClosedDoor | OpenDoor | ClosedDoorTop | OpenDoorTop => Door,
             BedFoot | BedHead => Bed,
             LitRedstone => Redstone,
-            OffRedstoneTorch => RedstoneTorch,
-            OnLever => Lever,
-            OnStoneButton => StoneButton,
+            OffRedstoneTorch | WallRedstoneTorch | OffWallRedstoneTorch => RedstoneTorch,
+            OnLever | WallLever | OnWallLever => Lever,
+            OnStoneButton | WallStoneButton | OnWallStoneButton => StoneButton,
             OnStonePressurePlate => StonePressurePlate,
             LitRedstoneLamp => RedstoneLamp,
             OnRepeater => RedstoneRepeater,
@@ -206,7 +237,7 @@ impl Block {
     pub fn is_model(self) -> bool {
         self.is_on_floor()
             || self.is_portal()
-            || self.flat() == Self::WallTorch
+            || self.is_hung()
             || self.is_piston()
             || self.is_piston_head()
             || matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal)

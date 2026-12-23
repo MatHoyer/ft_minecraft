@@ -1,5 +1,6 @@
 mod chat;
 mod circuits;
+mod fires;
 mod trees;
 
 use std::collections::{HashMap, HashSet};
@@ -34,6 +35,7 @@ use crate::{
 };
 
 use circuits::Circuits;
+use fires::Fires;
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
 const MAX_WAITING_COLUMNS: usize = 24;
@@ -88,6 +90,7 @@ pub struct Game {
     /// or sand may move there.
     stirred: HashMap<IVec3, f64>,
     circuits: Circuits,
+    fires: Fires,
     /// Leaves without a trunk, and for how many seconds more.
     withering: HashMap<IVec3, f64>,
     animals: Vec<Animal>,
@@ -147,6 +150,7 @@ impl Game {
             falling: Vec::new(),
             stirred: HashMap::new(),
             circuits: Circuits::default(),
+            fires: Fires::default(),
             withering: HashMap::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
@@ -754,7 +758,9 @@ impl Game {
         let joined = self.world.block(position).joined(block);
         let parts = match block {
             _ if let Some(whole) = joined => vec![(position, whole)],
-            Block::Torch if is_on_wall => vec![(position, Block::WallTorch.facing_to(out))],
+            _ if is_on_wall && let Some(hung) = block.hung() => {
+                vec![(position, hung.facing_to(out))]
+            }
             Block::Ladder => vec![(position, block.facing_to(out))],
             _ if block.is_shaped() => {
                 let turned = block.facing_to(-side);
@@ -788,8 +794,9 @@ impl Game {
         }
         let placed = parts[0].1;
         let needs_floor = placed.needs_floor() && block != Block::SugarCane || block == Block::Door;
-        let is_held =
-            (!needs_floor || below.is_ground()) && (placed.wall().is_none() || is_on_wall);
+        let is_fed = block == Block::Fire && world::fuel_around(&self.world, position) > 0;
+        let is_held = (!needs_floor || is_fed || below.is_ground())
+            && (placed.wall().is_none() || is_on_wall);
         if player.can_reach(position) && has_room && is_held {
             for (place, block) in parts {
                 self.set_block(place, block);
@@ -1193,6 +1200,7 @@ impl Game {
             log::error!("cannot save a block: {error}");
         }
         self.circuits.changed.insert(position);
+        self.fires.changed(position, block);
         self.stirred.entry(position).or_insert(0.0);
         for side in [IVec3::X, IVec3::Y, IVec3::Z] {
             self.stirred.entry(position + side).or_insert(0.0);
@@ -1243,7 +1251,7 @@ impl Game {
                 continue;
             }
             // Washed away.
-            if before.needs_floor() && next.is_water() {
+            if before.is_fragile() && next.is_water() {
                 self.break_block(position, &EMPTY);
             }
             self.set_block(position, next);
@@ -1285,7 +1293,7 @@ impl Game {
                 falling::End::Landed(place) => {
                     let there = self.world.block(place);
                     if there.is_passable() {
-                        if there.needs_floor() {
+                        if there.is_fragile() {
                             self.break_block(place, &EMPTY);
                         }
                         self.set_block(place, block);
@@ -2405,6 +2413,7 @@ impl Game {
         self.endure(seconds);
         self.move_animals(seconds);
         self.grow();
+        self.tick_fires(seconds);
         self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
         self.tick_spawners(seconds);
@@ -3515,6 +3524,45 @@ mod tests {
         assert_eq!((fallen(Block::Diamond), fallen(Block::IronHelmet)), (3, 1));
         assert!(game.items[0].body.position.distance(place) < 2.0);
         assert_eq!(game.orbs.iter().map(|orb| orb.points).sum::<u32>(), 28);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn fire_eats_wood_but_not_stone_and_ends() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_fire_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let planks: Vec<_> = (0..64)
+            .map(|i| IVec3::new(10 + i % 4, 33 + i / 16, 10 + i / 4 % 4))
+            .collect();
+        for place in &planks {
+            game.set_block(*place, Block::Planks);
+        }
+        let mut left = planks.clone();
+        // A lone flame may go out before the wood catches: light it again.
+        for _ in 0..30 {
+            if left.len() < 32 {
+                break;
+            }
+            let mut around = left
+                .iter()
+                .flat_map(|p| world::AROUND.map(|side| *p + side));
+            let start = around.find(|p| game.world.block(*p) == Block::Air);
+            game.set_block(start.unwrap(), Block::Fire);
+            for _ in 0..20 * 60 * 10 {
+                game.tick_fires(0.05);
+            }
+            left.retain(|p| game.world.block(*p) == Block::Planks);
+        }
+        assert!(left.len() < 32, "{} left", left.len());
+        let all = (0..32 * 32 * 20).map(|i| IVec3::new(i % 32, 31 + i / 1024, i / 32 % 32));
+        assert!(
+            !all.clone().any(|p| game.world.block(p) == Block::Fire),
+            "it ends"
+        );
+        assert!(all.take(1024).all(|p| game.world.block(p) == Block::Stone));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

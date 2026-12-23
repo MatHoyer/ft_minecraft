@@ -176,7 +176,7 @@ impl Game {
         };
         let facing = self.world.block(piston).facing();
         let end = piston + facing * (line.len() as i32 + 1);
-        if self.world.block(end).needs_floor() {
+        if self.world.block(end).is_fragile() {
             self.break_block(end, &EMPTY);
         }
         for place in line.iter().rev() {

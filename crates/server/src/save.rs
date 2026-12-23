@@ -122,7 +122,8 @@ impl Save {
         let edits = self.edits.get(&column).into_iter().flatten();
         edits
             .filter(|(_, block)| {
-                matches!(block, Block::OnStoneButton | Block::OnStonePressurePlate)
+                block.is_on()
+                    && matches!(block.base(), Block::StoneButton | Block::StonePressurePlate)
             })
             .map(|(position, _)| *position)
             .collect()
