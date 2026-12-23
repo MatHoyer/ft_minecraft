@@ -20,7 +20,7 @@ fn vertex(
         view.to_screen * vec4(position, 1.0),
         position - view.camera,
         f32(max(uv_lamp_face_sky.w, uv_lamp_face_sky.y)) / 255.0,
-        u32(uv_lamp_face_sky.z == 0u),
+        u32((uv_lamp_face_sky.z & 7u) == 0u),
     );
 }
 

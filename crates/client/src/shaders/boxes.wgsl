@@ -29,19 +29,19 @@ fn vertex(
 
 @fragment
 fn fragment(corner: Corner) -> Surface {
-    let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture & 255u);
+    let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture & 0xffffu);
     if color.a < 0.5 {
         discard;
     }
     return Surface(
-        vec4(color.rgb * corner.tint_and_sky.rgb, f32(corner.texture >> 8u) / 255.0),
+        vec4(color.rgb * corner.tint_and_sky.rgb, f32(corner.texture >> 16u) / 255.0),
         vec4(normalize(corner.normal) * 0.5 + 0.5, corner.tint_and_sky.w),
     );
 }
 
 @fragment
 fn fragment_shadow(corner: Corner) {
-    if textureSample(block_textures, block_sampler, corner.uv, corner.texture & 255u).a < 0.5 {
+    if textureSample(block_textures, block_sampler, corner.uv, corner.texture & 0xffffu).a < 0.5 {
         discard;
     }
 }

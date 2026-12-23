@@ -4,7 +4,7 @@
 @group(1) @binding(1) var block_sampler: sampler;
 
 /// Drawn with the font instead of a block texture.
-const FONT = 255u;
+const FONT = 0xffffu;
 
 struct Corner {
     @builtin(position) position: vec4<f32>,

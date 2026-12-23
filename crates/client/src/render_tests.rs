@@ -2,7 +2,7 @@
 //! Set SAVE_FRAMES to a folder to look at the images.
 
 use std::{
-    sync::Arc,
+    sync::{Arc, LazyLock},
     time::{Duration, Instant},
 };
 
@@ -39,10 +39,12 @@ impl Image {
 }
 
 pub fn open_gpu() -> (wgpu::Device, wgpu::Queue) {
-    let instance =
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
-    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
-    pollster::block_on(adapter.request_device(&Default::default())).unwrap()
+    // Only one: Vulkan sometimes crashes when many tests make theirs at once.
+    static INSTANCE: LazyLock<wgpu::Instance> = LazyLock::new(|| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env())
+    });
+    let adapter = pollster::block_on(INSTANCE.request_adapter(&Default::default())).unwrap();
+    pollster::block_on(adapter.request_device(&crate::gpu::device_needs())).unwrap()
 }
 
 pub fn new_renderer(device: &wgpu::Device, queue: &wgpu::Queue) -> Renderer {

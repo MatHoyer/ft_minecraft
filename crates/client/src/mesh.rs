@@ -9,20 +9,25 @@ use crate::{lamp_light::LampLight, sky_light::SkyLight, textures::block_layer};
 pub struct Vertex {
     /// Inside the chunk, from 0 to CHUNK_SIZE.
     pub position: [u8; 3],
-    /// Layer of the texture array.
-    pub texture: u8,
+    /// Layer of the texture array, without what doesn't fit: see `face`.
+    texture: u8,
     /// 0 or 1 to the right, plus 2 at the bottom, plus 4 for each 60th of a
     /// block it is lowered: the surface of liquids.
     pub uv: u8,
     /// The light of torches, up to 255.
     pub lamp: u8,
-    /// Index in FACES, or PLANT.
-    pub face: u8,
+    /// Index in FACES, or PLANT, then the rest of the layer from the 4th bit.
+    face: u8,
     /// How much of the sky's light gets there, up to 255. Low in caves.
     pub sky: u8,
 }
 
 const PLANT: u8 = 6;
+
+fn pack(layer: u16, face: u8) -> (u8, u8) {
+    (layer as u8, face | (layer >> 8 << 3) as u8)
+}
+
 /// See `Vertex::uv`.
 const LOWERINGS: f32 = 60.0;
 
@@ -138,6 +143,7 @@ pub fn chunk_mesh(
                         continue;
                     }
                     exposed = true;
+                    let (texture, face_and_layer) = pack(block_layer(block, face.out), index as u8);
                     let vertices = if is_water {
                         &mut mesh.water
                     } else {
@@ -153,7 +159,7 @@ pub fn chunk_mesh(
                         };
                         vertices.push(Vertex {
                             position: (local + (from_center + 1) / 2).to_array().map(|n| n as u8),
-                            texture: block_layer(block, face.out),
+                            texture,
                             uv: u as u8 | (1 - v as u8) << 1 | lowered << 2,
                             lamp: match block.is_lava() {
                                 true => 255,
@@ -163,7 +169,7 @@ pub fn chunk_mesh(
                                     face.up * (2 * v - 1),
                                 ),
                             },
-                            face: index as u8,
+                            face: face_and_layer,
                             sky: light_at(local + face.out),
                         });
                     }
@@ -177,7 +183,7 @@ pub fn chunk_mesh(
 
 /// Two crossed images, each visible from both sides.
 fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8, lamp: u8) {
-    let texture = block_layer(block, IVec3::X);
+    let (texture, face) = pack(block_layer(block, IVec3::X), PLANT);
     for (from, to) in [
         ((0, 0), (1, 1)),
         ((1, 1), (0, 0)),
@@ -191,7 +197,7 @@ fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8, la
                 texture,
                 uv: u | (1 - v as u8) << 1,
                 lamp,
-                face: PLANT,
+                face,
                 sky,
             });
         }
@@ -220,6 +226,13 @@ mod tests {
     fn mesh(world: &World, position: IVec3) -> Mesh {
         let light = SkyLight::new(world, position.xz());
         chunk_mesh(world, position, &light, &LampLight::default())
+    }
+
+    #[test]
+    fn faces_and_layers_share_their_bits() {
+        assert_eq!(pack(255, PLANT), (255, 6));
+        assert_eq!(pack(256, 0), (0, 0b1000));
+        assert_eq!(pack(2047, PLANT), (255, 0b111110));
     }
 
     #[test]
@@ -265,7 +278,7 @@ mod tests {
             world.set_block(IVec3::new(x, 5, 5), block);
         }
         let vertices = mesh(&world, IVec3::ZERO).water;
-        let top = vertices.iter().filter(|v| v.face == 0);
+        let top = vertices.iter().filter(|v| v.face & 7 == 0);
         let mut heights: Vec<(u8, u8)> = top.map(|v| (v.position[0], v.uv >> 2)).collect();
         heights.sort_unstable();
         heights.dedup();

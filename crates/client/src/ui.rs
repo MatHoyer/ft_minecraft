@@ -8,7 +8,7 @@ use crate::{
     textures::{BlockTextures, block_layer},
 };
 
-const FONT: u32 = 255;
+const FONT: u32 = 0xffff;
 pub const WHITE: [u8; 4] = [255; 4];
 
 #[repr(C)]

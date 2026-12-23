@@ -100,13 +100,34 @@ impl Wire for bool {
     }
 }
 
+/// Comes before the numbers that need two bytes. The others only take one, as
+/// when all of them did: worlds from that time can be read.
+const TWO_BYTES: u8 = u8::MAX;
+
+fn write_number(number: u16, out: &mut Vec<u8>) {
+    match u8::try_from(number) {
+        Ok(small) if small != TWO_BYTES => out.push(small),
+        _ => {
+            out.push(TWO_BYTES);
+            number.write(out);
+        }
+    }
+}
+
+fn read_number(input: &mut &[u8]) -> Option<u16> {
+    match u8::read(input)? {
+        TWO_BYTES => u16::read(input),
+        small => Some(small.into()),
+    }
+}
+
 impl Wire for Block {
     fn write(&self, out: &mut Vec<u8>) {
-        out.push(*self as u8);
+        write_number(*self as u16, out);
     }
 
     fn read(input: &mut &[u8]) -> Option<Self> {
-        Block::from_number(u8::read(input)?)
+        Block::from_number(read_number(input)?)
     }
 }
 
@@ -234,4 +255,20 @@ pub fn receive<T: Wire>(stream: &mut impl Read, max_length: u32) -> io::Result<T
     T::read(&mut input)
         .filter(|_| input.is_empty())
         .ok_or_else(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_numbers_take_one_byte_and_all_come_back() {
+        for (number, size) in [(0, 1), (254, 1), (255, 3), (256, 3), (u16::MAX, 3)] {
+            let mut bytes = Vec::new();
+            write_number(number, &mut bytes);
+            assert_eq!(bytes.len(), size, "{number}");
+            assert_eq!(read_number(&mut bytes.as_slice()), Some(number));
+        }
+        assert_eq!(read_number(&mut [TWO_BYTES, 1].as_slice()), None);
+    }
 }

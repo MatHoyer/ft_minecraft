@@ -20,7 +20,7 @@ struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
-    /// The layer, and the light of torches in the next 8 bits.
+    /// The layer in 16 bits, then the light of torches in 8.
     texture: u32,
     /// The color, and the light of the sky.
     tint_and_sky: [u8; 4],
@@ -48,8 +48,8 @@ impl Boxes {
 /// Which image goes on a box: one in front, one everywhere else.
 #[derive(Clone, Copy)]
 struct Look {
-    front: u8,
-    rest: u8,
+    front: u16,
+    rest: u16,
     tint: Tint,
     light: Light,
 }
@@ -60,7 +60,7 @@ impl Boxes {
         transform: Mat4,
         min: Vec3,
         max: Vec3,
-        layer: impl Fn(IVec3) -> u8,
+        layer: impl Fn(IVec3) -> u16,
         look: Look,
     ) {
         let center = (min + max) / 2.0;
@@ -79,7 +79,7 @@ impl Boxes {
                         .normalize_or_zero()
                         .to_array(),
                     uv: [u, 1.0 - v],
-                    texture: layer(face.out) as u32 | (look.light.lamp as u32) << 8,
+                    texture: layer(face.out) as u32 | (look.light.lamp as u32) << 16,
                     tint_and_sky: [r, g, b, look.light.sky],
                 }
             };
