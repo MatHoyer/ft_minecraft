@@ -567,6 +567,8 @@ impl Game {
             (MouseButton::Right, Some(hit))
                 if self.in_hand().is_hoe()
                     || matches!(self.in_hand(), Block::BoneMeal | Block::EndCrystal)
+                    || self.in_hand() == Block::Shears
+                        && self.terrain.world.block(hit.block) == Block::Pumpkin
                     || self.in_hand() == Block::FlintAndSteel
                         && self.terrain.world.block(hit.block) == Block::Tnt =>
             {

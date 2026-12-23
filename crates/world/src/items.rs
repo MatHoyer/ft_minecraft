@@ -24,6 +24,7 @@ impl Block {
             || self.armor().is_some()
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
+            || self == Self::PumpkinSeeds
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
             || (Self::EndCrystal as u16..=Self::PoppedChorusFruit as u16).contains(&(self as u16))
@@ -89,7 +90,8 @@ impl Block {
                 Some(Tool::Pickaxe)
             }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
-            | Bookshelf | ChorusPlant | ChorusFlower | Melon => Some(Tool::Axe),
+            | Bookshelf | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
+            | JackOLantern => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             _ => None,

@@ -177,6 +177,7 @@ wire! {
         Pig { },
         Chicken { },
         Villager { job: u8 },
+        Golem { },
     }
 
     pub enum EntityKind {

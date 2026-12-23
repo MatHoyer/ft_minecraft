@@ -5,10 +5,14 @@ use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind, Noise, Offer, Species, Wire};
 use world::{Block, Body, Motion, World};
 
+use worldgen::JOBS;
+
 use crate::trades;
 
 const WALK_SPEED: f64 = 1.0;
 const FLEE_SPEED: f64 = 3.6;
+/// Of golems after a monster.
+const GUARD_SPEED: f64 = 3.8;
 const SECONDS_OF_FEAR: f64 = 5.0;
 /// Sheep eat some grass this often, which gives them wool again.
 const SECONDS_BETWEEN_MEALS: f64 = 50.0;
@@ -37,10 +41,12 @@ pub enum AnimalKind {
     Butcher,
     Fletcher,
     Cleric,
+    /// Guards them.
+    Golem,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -50,17 +56,25 @@ impl AnimalKind {
         Self::Butcher,
         Self::Fletcher,
         Self::Cleric,
+        Self::Golem,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
 
     pub fn with_job(job: u8) -> Self {
-        Self::ALL[Self::HERDS + job as usize % (Self::ALL.len() - Self::HERDS)]
+        Self::ALL[Self::HERDS + job as usize % JOBS as usize]
     }
 
     /// Only villagers have one.
     pub fn job(self) -> Option<u8> {
-        (self as u8).checked_sub(Self::HERDS as u8)
+        (self as u8)
+            .checked_sub(Self::HERDS as u8)
+            .filter(|job| *job < JOBS)
+    }
+
+    /// Stays around its home.
+    pub fn has_home(self) -> bool {
+        self.job().is_some() || self == Self::Golem
     }
 
     fn health(self) -> u8 {
@@ -69,6 +83,7 @@ impl AnimalKind {
             Self::Cow | Self::Pig => 10,
             Self::Chicken => 4,
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
+            Self::Golem => 100,
         }
     }
 
@@ -81,6 +96,7 @@ impl AnimalKind {
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
                 Block::Emerald
             }
+            Self::Golem => Block::IronIngot,
         }
     }
 
@@ -94,6 +110,7 @@ impl AnimalKind {
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
                 (0.3, 1.9)
             }
+            Self::Golem => (0.6, 2.7),
         }
     }
 }
@@ -131,6 +148,12 @@ pub struct Animal {
     /// How many times each of their trades was done.
     // shortcut: forgotten when the server stops, save them if people abuse it.
     trades: [u8; 4],
+    /// Of golems: the number of the player they are after, where what they
+    /// run to is, and the seconds before they can hit again.
+    pub enemy: Option<u32>,
+    pub prey: Option<DVec3>,
+    pub until_hit: f64,
+    pub swings: u8,
 }
 
 impl Animal {
@@ -154,12 +177,20 @@ impl Animal {
             age: (id % 40) as f64,
             home: position,
             trades: [0; 4],
+            enemy: None,
+            prey: None,
+            until_hit: 0.0,
+            swings: 0,
         }
     }
 
     pub fn hurt(&mut self, damage: u8, from: DVec3) {
         self.health = self.health.saturating_sub(damage);
         self.hurts = self.hurts.wrapping_add(1);
+        if self.kind == AnimalKind::Golem {
+            // Too heavy, and afraid of nothing.
+            return;
+        }
         self.fear = SECONDS_OF_FEAR;
         self.danger = from;
         let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
@@ -174,6 +205,11 @@ impl Animal {
     pub fn feed(&mut self, food: Block) -> bool {
         if food != self.kind.food() || self.kind.job().is_some() {
             return false;
+        }
+        if self.kind == AnimalKind::Golem {
+            let is_hurt = self.health < self.kind.health();
+            self.health = (self.health + 25).min(self.kind.health());
+            return is_hurt;
         }
         if self.is_young() {
             self.youth *= 0.9;
@@ -242,6 +278,7 @@ impl Animal {
             AnimalKind::Cow => [(Block::RawBeef, many), (Block::Leather, few)],
             AnimalKind::Pig => [(Block::RawPork, many), (Block::Air, 0)],
             AnimalKind::Chicken => [(Block::RawChicken, 1), (Block::Feather, few)],
+            AnimalKind::Golem => [(Block::IronIngot, 2 + many), (Block::RedFlower, few)],
             _ => [(Block::Air, 0); 2],
         }
     }
@@ -252,6 +289,7 @@ impl Animal {
             AnimalKind::Cow => Noise::Moo {},
             AnimalKind::Pig => Noise::Oink {},
             AnimalKind::Chicken => Noise::Cluck {},
+            AnimalKind::Golem => Noise::Thud {},
             _ => Noise::Hum {},
         }
     }
@@ -269,6 +307,13 @@ impl Animal {
             // Not in a straight line.
             let angle = (self.age * 1.5).sin() * 0.6;
             glam::DQuat::from_rotation_y(angle) * away.normalize_or(DVec3::X) * FLEE_SPEED
+        } else if let Some(prey) = self.prey {
+            let toward = (prey - self.body.position).with_y(0.0);
+            self.yaw = (toward.x as f32).atan2(-toward.z as f32);
+            match toward.length() > 1.6 {
+                true => toward.normalize() * GUARD_SPEED,
+                false => DVec3::ZERO,
+            }
         } else if let Some(goal) = goal {
             let toward = (goal - self.body.position).with_y(0.0);
             // Not into it.
@@ -332,6 +377,7 @@ impl Animal {
                     AnimalKind::Cow => Species::Cow {},
                     AnimalKind::Pig => Species::Pig {},
                     AnimalKind::Chicken => Species::Chicken {},
+                    AnimalKind::Golem => Species::Golem {},
                     kind => Species::Villager {
                         job: kind.job().unwrap_or(0),
                     },
@@ -343,7 +389,7 @@ impl Animal {
             position: self.body.position,
             yaw: self.yaw,
             pitch: 0.0,
-            swings: 0,
+            swings: self.swings,
             hurts: self.hurts,
             burning: self.body.in_lava,
         }
@@ -356,7 +402,7 @@ impl Animal {
         self.is_shorn.write(out);
         self.until_young.write(out);
         self.youth.write(out);
-        if self.kind.job().is_some() {
+        if self.kind.has_home() {
             self.home.write(out);
         }
     }
@@ -368,7 +414,7 @@ impl Animal {
         animal.is_shorn = Wire::read(input)?;
         animal.until_young = Wire::read(input)?;
         animal.youth = Wire::read(input)?;
-        if kind.job().is_some() {
+        if kind.has_home() {
             animal.home = Wire::read(input)?;
         }
         Some(animal)

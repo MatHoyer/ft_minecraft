@@ -133,6 +133,17 @@ impl Generator {
         villagers.filter(is_here).collect()
     }
 
+    /// Where the golem of a village starts, if it is in this column.
+    pub fn golem(&self, column: IVec2) -> Option<IVec3> {
+        if Realm::at(column.x * CHUNK_SIZE) != Realm::Overworld {
+            return None;
+        }
+        // Beside the well.
+        let place = Village::near(self, column)?.center + IVec3::new(4, 1, 4);
+        let home = IVec2::new(place.x, place.z).div_euclid(IVec2::splat(CHUNK_SIZE));
+        (home == column).then_some(place)
+    }
+
     /// The monster spawners around a column.
     pub fn spawners(&self, column: IVec2) -> Vec<IVec3> {
         match Realm::at(column.x * CHUNK_SIZE) {

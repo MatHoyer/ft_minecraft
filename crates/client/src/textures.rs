@@ -111,6 +111,8 @@ pub enum Skin {
     VillagerHead,
     /// White: tinted for each job.
     Robe,
+    GolemFace,
+    GolemHide,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -119,7 +121,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 46] = [
+    const ALL: [Self; 48] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -162,6 +164,8 @@ impl Skin {
         Self::VillagerFace,
         Self::VillagerHead,
         Self::Robe,
+        Self::GolemFace,
+        Self::GolemHide,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -767,6 +771,27 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(rough(shade(color, furrow), x, y, 0.25))
         }
+        Pumpkin | CarvedPumpkin | JackOLantern => {
+            let is_top = block == Pumpkin && side != Side::Around;
+            let rib = if x % 5 == 0 { 0.82 } else { 1.0 };
+            let light = rib * (1.04 - (x * 2 - 15).abs() as f32 * 0.012);
+            let is_eye =
+                matches!(y, 4..8) && (x * 2 - 15).abs() > 5 - (y - 4) && matches!(x, 2..7 | 9..14);
+            let is_mouth = matches!(y, 10..13) && (2..14).contains(&x) && !(y == 10 && x % 4 < 2);
+            let is_carved = block != Pumpkin && side == Side::Around;
+            if is_carved && (is_eye || is_mouth) {
+                let is_lit = block == JackOLantern;
+                return opaque(if is_lit {
+                    [255, 216, 110]
+                } else {
+                    [66, 38, 22]
+                });
+            }
+            if is_top && (6..10).contains(&x) && (6..10).contains(&y) {
+                return opaque(rough([112, 104, 56], x, y, 0.2));
+            }
+            opaque(rough(shade([216, 132, 46], light), x, y, 0.14))
+        }
         Melon => {
             let is_stripe = match side {
                 Side::Around => (x + (soft(x, y, 53) * 2.0) as i32) % 5 < 2,
@@ -789,7 +814,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let [r, g, b] = rough(color, x, y, 0.3);
             [r, g, b, if is_there { 255 } else { 0 }]
         }
-        MelonStem0 | MelonStem1 | MelonStem2 | MelonStem3 => {
+        _ if block.is_stem() => {
             let ripe = block.ripeness().unwrap_or(0.0);
             let up = 15 - y;
             let sway = ((up as f32 * 0.7).sin() * 1.5) as i32;
@@ -1018,10 +1043,14 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = rough([156, 38, 44], x, y, 0.35);
             return if is_there { opaque(color) } else { [0; 4] };
         }
-        Block::MelonSeeds => {
+        Block::MelonSeeds | Block::PumpkinSeeds => {
             let spots = [(4, 6), (8, 4), (11, 8), (6, 10), (9, 12), (12, 12)];
             let is_seed = spots.iter().any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
-            return if is_seed { [58, 46, 38, 255] } else { [0; 4] };
+            let color = match block {
+                Block::MelonSeeds => [58, 46, 38],
+                _ => [226, 214, 170],
+            };
+            return if is_seed { opaque(color) } else { [0; 4] };
         }
         Block::MelonSlice | Block::GlisteringMelon => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 6).pow(2);
@@ -1702,6 +1731,21 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
         Skin::Robe => {
             let fold = if x % 5 == 2 { 0.84 } else { 1.0 };
             rough(shade([236; 3], fold), x, y, 0.12)
+        }
+        Skin::GolemFace => match (x, y) {
+            (2..=13, 5) => [120, 108, 98],
+            (3..=4 | 11..=12, 7) => [172, 50, 42],
+            _ => rough([206, 196, 184], x, y, 0.1),
+        },
+        Skin::GolemHide => {
+            // Some moss, and cracks.
+            let is_vine = random(x / 2, y / 5, 57) > 0.93 && (x + y) % 3 != 0;
+            let is_crack = random(x, y / 3, 58) > 0.97;
+            match (is_vine, is_crack) {
+                (true, _) => rough([118, 146, 92], x, y, 0.2),
+                (_, true) => [164, 154, 144],
+                _ => rough([204, 194, 182], x, y, 0.12),
+            }
         }
         Skin::Armor => rough([236; 3], x, y, 0.16),
         Skin::Bones => rough([206, 206, 200], x, y, 0.14),

@@ -394,11 +394,25 @@ pub enum Block {
     SplashSlownessPotion,
     SplashHarmingPotion,
     SplashInvisibilityPotion,
+    Pumpkin,
+    PumpkinStem0,
+    PumpkinStem1,
+    PumpkinStem2,
+    PumpkinStem3,
+    PumpkinSeeds,
+    CarvedPumpkin,
+    CarvedPumpkinEast,
+    CarvedPumpkinNorth,
+    CarvedPumpkinWest,
+    JackOLantern,
+    JackOLanternEast,
+    JackOLanternNorth,
+    JackOLanternWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 390] = {
+    pub const ALL: [Self; 404] = {
         use Block::*;
         [
             Air,
@@ -791,6 +805,20 @@ impl Block {
             SplashSlownessPotion,
             SplashHarmingPotion,
             SplashInvisibilityPotion,
+            Pumpkin,
+            PumpkinStem0,
+            PumpkinStem1,
+            PumpkinStem2,
+            PumpkinStem3,
+            PumpkinSeeds,
+            CarvedPumpkin,
+            CarvedPumpkinEast,
+            CarvedPumpkinNorth,
+            CarvedPumpkinWest,
+            JackOLantern,
+            JackOLanternEast,
+            JackOLanternNorth,
+            JackOLanternWest,
         ]
     };
 
@@ -880,7 +908,12 @@ impl Block {
         self.is_breakable() && (self as u16) < Self::Planks as u16
             || matches!(
                 self,
-                Self::Gravel | Self::LapisOre | Self::RedstoneOre | Self::SugarCane | Self::Melon
+                Self::Gravel
+                    | Self::LapisOre
+                    | Self::RedstoneOre
+                    | Self::SugarCane
+                    | Self::Melon
+                    | Self::Pumpkin
             )
     }
 
@@ -893,7 +926,7 @@ impl Block {
             Purpur => 1.5,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
-            Melon => 1.0,
+            Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
             BrewingStand => 0.5,
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
             GoldBlock => 3.0,
@@ -947,7 +980,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::SplashInvisibilityPotion),
+            Some(&Block::JackOLanternWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

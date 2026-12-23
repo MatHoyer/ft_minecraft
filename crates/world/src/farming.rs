@@ -5,7 +5,7 @@ use glam::IVec3;
 use crate::{Block, Tool, World};
 
 /// From just planted to ripe.
-const CROPS: [&[Block]; 4] = {
+const CROPS: [&[Block]; 5] = {
     use Block::*;
     [
         &[
@@ -21,6 +21,7 @@ const CROPS: [&[Block]; 4] = {
         &[CarrotStage0, CarrotStage1, CarrotStage2, CarrotStage3],
         &[MelonStem0, MelonStem1, MelonStem2, MelonStem3],
         &[NetherWartStage0, NetherWartStage1, NetherWartStage2],
+        &[PumpkinStem0, PumpkinStem1, PumpkinStem2, PumpkinStem3],
     ]
 };
 
@@ -53,6 +54,19 @@ impl Block {
         self.crop().map_or(0, |(stages, _)| stages.len())
     }
 
+    /// What a ripe stem makes, beside it.
+    pub fn fruit(self) -> Option<Self> {
+        match self {
+            Self::MelonStem3 => Some(Self::Melon),
+            Self::PumpkinStem3 => Some(Self::Pumpkin),
+            _ => None,
+        }
+    }
+
+    pub fn is_stem(self) -> bool {
+        CROPS[2].contains(&self) || CROPS[4].contains(&self)
+    }
+
     pub fn is_wart(self) -> bool {
         CROPS[3].contains(&self)
     }
@@ -71,6 +85,7 @@ impl Block {
             Self::Seeds => Some(Self::WheatStage0),
             Self::Carrot => Some(Self::CarrotStage0),
             Self::MelonSeeds => Some(Self::MelonStem0),
+            Self::PumpkinSeeds => Some(Self::PumpkinStem0),
             Self::NetherWart => Some(Self::NetherWartStage0),
             _ => None,
         }
@@ -130,6 +145,7 @@ impl Block {
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
             Melon => [(MelonSlice, 3 + luck % 5), (Air, 0)],
             _ if CROPS[2].contains(&self) => [(MelonSeeds, 1 + luck % 2), (Air, 0)],
+            _ if CROPS[4].contains(&self) => [(PumpkinSeeds, 1 + luck % 2), (Air, 0)],
             NetherWartStage2 => [(NetherWart, 2 + luck % 3), (Air, 0)],
             _ if self.is_wart() => [(NetherWart, 1), (Air, 0)],
             _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],
