@@ -51,6 +51,8 @@ pub struct Monster {
     /// Seconds spent swelling.
     fuse: f64,
     age: f64,
+    /// Seconds spent in the sun.
+    burnt: f64,
 }
 
 impl Monster {
@@ -67,6 +69,7 @@ impl Monster {
             until_hit: 0.0,
             fuse: 0.0,
             age: 0.0,
+            burnt: 0.0,
         }
     }
 
@@ -156,6 +159,19 @@ impl Monster {
                 }
             }
             _ => Deed::Nothing,
+        }
+    }
+
+    /// In the light of the day, zombies lose a heart per second.
+    pub fn burn(&mut self, seconds: f64) {
+        if self.kind != MonsterKind::Zombie || self.body.in_water {
+            return;
+        }
+        self.burnt += seconds;
+        if self.burnt >= 1.0 {
+            self.burnt = 0.0;
+            self.health = self.health.saturating_sub(2);
+            self.hurts = self.hurts.wrapping_add(1);
         }
     }
 

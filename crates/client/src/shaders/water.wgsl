@@ -45,7 +45,7 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let direction = corner.place / distance;
     // From below, only a shiny ceiling.
     if view.under_water != 0u {
-        let color = add_fog(vec3(0.35, 0.55, 0.7) * corner.sky, corner.place);
+        let color = add_fog(vec3(0.35, 0.55, 0.7) * corner.sky * day_or_night(), corner.place);
         return vec4(color, 0.55);
     }
     var normal = vec3(0.0, 1.0, 0.0);
@@ -70,8 +70,9 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
     let reflectance = 0.03 + 0.97 * pow(1.0 - max(dot(-direction, normal), 0.0), 5.0);
     let mirror = reflect(direction, normal);
     let reflected = sky_color(vec3(mirror.x, abs(mirror.y), mirror.z));
-    let sparkle = pow(max(dot(mirror, SUN_DIRECTION), 0.0), 300.0) * 2.0 * sun;
-    let body = vec3(0.02, 0.14, 0.24) * (0.55 + 0.45 * sun) * corner.sky;
+    let sparkle = pow(max(dot(mirror, view.light_direction), 0.0), 300.0) * 2.0 * sun
+        * view.light_color.r;
+    let body = vec3(0.02, 0.14, 0.24) * (0.55 + 0.45 * sun) * corner.sky * day_or_night();
 
     let alpha = clamp(max(murk * 0.94, reflectance) + sparkle, 0.0, 1.0);
     let color = mix(body, reflected * corner.sky, reflectance) + sparkle;

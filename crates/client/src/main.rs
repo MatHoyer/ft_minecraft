@@ -20,6 +20,7 @@ mod player;
 #[cfg(test)]
 mod render_tests;
 mod renderer;
+mod sky;
 mod sky_light;
 mod synth;
 mod terrain;

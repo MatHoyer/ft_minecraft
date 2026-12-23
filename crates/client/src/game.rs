@@ -6,7 +6,7 @@ use std::{
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{Click, HAND_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::{Block, Hit};
+use world::{Block, DAY_SECONDS, Hit, MORNING};
 
 use crate::{
     audio::Audio,
@@ -59,6 +59,8 @@ pub struct Game {
     /// Seconds left to show the name of what we hold.
     naming: f64,
     health: u8,
+    /// Seconds since the sun rose.
+    pub time: f64,
     /// Seconds left of the red flash after being hit.
     hurt: f64,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
@@ -96,6 +98,7 @@ impl Game {
             pockets: None,
             naming: 0.0,
             health: MAX_HEALTH,
+            time: MORNING,
             hurt: 0.0,
             held_keys: HashSet::new(),
             held_button: None,
@@ -132,6 +135,7 @@ impl Game {
         self.terrain
             .update(device, chunks, self.player.body.position);
 
+        self.time = (self.time + seconds) % DAY_SECONDS;
         self.hurt -= seconds;
         self.naming -= seconds;
         self.swing -= seconds;
@@ -223,6 +227,7 @@ impl Game {
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
+            ToClient::Time { seconds } => self.time = seconds,
             ToClient::Biome { number } => self.audio.enter_biome(number),
             ToClient::Sound { noise, position } => {
                 let effect = match noise {
@@ -494,11 +499,12 @@ impl Game {
     /// For things that move: dark with a roof above, bright otherwise.
     fn light_at(&self, position: DVec3) -> Light {
         let block = position.floor().as_ivec3();
-        let is_covered = (1..40)
-            .map(|y| block + IVec3::Y * y)
-            .any(|above| self.terrain.world.block(above).is_opaque());
         Light {
-            sky: if is_covered { 90 } else { 255 },
+            sky: if self.terrain.world.sees_sky(block) {
+                255
+            } else {
+                90
+            },
             lamp: self.terrain.lamp_at(block),
         }
     }

@@ -7,7 +7,7 @@ use std::{
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{Stack, Wire};
-use world::{Block, Column, split};
+use world::{Block, Column, DAY_SECONDS, MORNING, split};
 
 use crate::furnaces::Furnace;
 
@@ -121,6 +121,19 @@ impl Save {
         let bytes = fs::read(self.folder.join("furnaces")).unwrap_or_default();
         let mut input = bytes.as_slice();
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Furnace::read(&mut input)?))).collect()
+    }
+
+    pub fn save_time(&self, seconds: f64) -> io::Result<()> {
+        replace_file(&self.folder.join("time"), seconds.to_string().as_bytes())
+    }
+
+    /// Worlds from before days existed don't have it.
+    pub fn load_time(&self) -> f64 {
+        fs::read_to_string(self.folder.join("time"))
+            .ok()
+            .and_then(|text| text.parse().ok())
+            .filter(|time| (0.0..DAY_SECONDS).contains(time))
+            .unwrap_or(MORNING)
     }
 
     pub fn load_player(&self, name: &str) -> Option<SavedPlayer> {
