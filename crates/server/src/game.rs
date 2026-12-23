@@ -22,6 +22,7 @@ mod sea;
 mod shields;
 mod signs;
 mod trees;
+mod tridents;
 mod weather;
 mod withers;
 mod wolves;
@@ -2599,6 +2600,9 @@ impl Game {
                 }
                 self.use_tool(index, 1);
             }
+            Block::Crossbow => self.load_crossbow(index),
+            Block::LoadedCrossbow => self.shoot_crossbow(index),
+            Block::Trident => self.throw_trident(index, power),
             Block::FishingRod => self.fish(index),
             Block::EyeOfEnder if Realm::at(eyes.x as i32) == Realm::Overworld => {
                 player.take_from_hand();
@@ -2655,6 +2659,10 @@ impl Game {
             .collect();
         let mut kept = Vec::new();
         for mut shot in std::mem::take(&mut self.shots) {
+            if shot.returns {
+                kept.extend(self.bring_back(shot, seconds));
+                continue;
+            }
             self.guide(&mut shot, seconds);
             let end = shot.tick(&self.world, &bodies, seconds);
             match end {
@@ -2666,7 +2674,7 @@ impl Game {
                         self.drop(Block::EyeOfEnder, 1, shot.position);
                     }
                 }
-                End::Gone => {}
+                End::Gone => self.drop_shot(&mut shot),
                 End::Wall
                     if shot.kind == ShotKind::Pearl
                         && let Some(gateway) =
@@ -2743,6 +2751,7 @@ impl Game {
                         continue;
                     }
                     if monster.is_some_and(Monster::stops_arrows) {
+                        kept.extend(self.land_trident(shot, false));
                         continue;
                     }
                     let from = shot.position - shot.velocity;
@@ -2752,7 +2761,11 @@ impl Game {
                         monster.hunter = monster.hunter.or(Some(0));
                     }
                     self.rouse(shot.owner, id);
-                    self.strike(id, shot.damage(), from);
+                    let mut damage = shot.damage();
+                    if shot.kind == ShotKind::Trident {
+                        damage += self.pierce_wet(&shot, id);
+                    }
+                    self.strike(id, damage, from);
                     self.push_back(id, from, shot.punch);
                     if shot.burns {
                         self.ignite(id, SECONDS_OF_FIRE + 1.0);
@@ -2765,10 +2778,20 @@ impl Game {
                     if let Some(player) = self.players.iter_mut().find(|p| p.id == id && burns) {
                         player.fire = player.fire.max(5.0);
                     }
+                    if shot.pierces > 0 {
+                        shot.pierces -= 1;
+                        shot.passed = id;
+                        kept.push(shot);
+                    } else {
+                        kept.extend(self.land_trident(shot, false));
+                    }
                 }
                 End::Wall => {
                     self.make_noise(Noise::Thud {}, shot.position);
-                    kept.push(shot);
+                    match shot.kind {
+                        ShotKind::Trident => kept.extend(self.land_trident(shot, true)),
+                        _ => kept.push(shot),
+                    }
                 }
                 End::None if shot.is_stuck() && shot.is_free => {
                     if !self.take_back(&shot) {
@@ -2790,8 +2813,9 @@ impl Game {
         let Some(player) = self.players.iter_mut().find(near) else {
             return false;
         };
-        let (block, count) = (Block::Arrow, 1);
-        if player.pockets.give(Stack::new(block, count)).count > 0 {
+        let arrow = || Stack::new(Block::Arrow, 1);
+        let thing = shot.thing.clone().unwrap_or_else(arrow);
+        if player.pockets.give(thing).count > 0 {
             return false;
         }
         player.send_inventory();

@@ -63,7 +63,7 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             // Their front is on another image.
             Block::DispenserUp | Block::DispenserDown => block,
             Block::DropperUp | Block::DropperDown => block,
-            Block::BarrelUp | Block::BarrelDown => block,
+            Block::BarrelUp | Block::BarrelDown | Block::LoadedCrossbow => block,
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -2049,6 +2049,36 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             return match (is_wood, is_string) {
                 (true, _) => opaque(rough([138, 100, 62], x, y, 0.2)),
                 (_, true) => [226, 226, 226, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::Crossbow | Block::LoadedCrossbow => {
+            let is_loaded = block == Block::LoadedCrossbow;
+            let wide = aside.abs();
+            let bend = 23 - wide.pow(2) / 22;
+            let is_arm = (bend - 1..=bend + 1).contains(&along) && wide < 13;
+            // Pulled back until it is shot.
+            let string = if is_loaded { 9 + wide * 2 / 3 } else { 17 };
+            let is_string = (string - along).abs() < 1 && wide < 12;
+            return match () {
+                _ if is_loaded && wide < 2 && along > 10 => [214, 214, 208, 255],
+                _ if is_arm => opaque(rough([122, 124, 130], x, y, 0.15)),
+                _ if wide < 2 && (3..25).contains(&along) => {
+                    opaque(rough([132, 96, 60], x, y, 0.2))
+                }
+                _ if is_string => [226, 226, 226, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::Trident => {
+            let wide = aside.abs();
+            let is_prong = matches!(wide, 0 | 1 | 5 | 6) && (21..28).contains(&along);
+            let is_bar = wide < 7 && (19..22).contains(&along);
+            return match () {
+                _ if is_prong => opaque(rough([150, 206, 196], x, y, 0.12)),
+                _ if is_bar || wide < 2 && (2..20).contains(&along) => {
+                    opaque(rough([82, 142, 136], x, y, 0.16))
+                }
                 _ => [0; 4],
             };
         }

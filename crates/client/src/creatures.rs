@@ -176,6 +176,7 @@ impl Creature {
             | EntityKind::Breath {}
             | EntityKind::Cloud {}
             | EntityKind::Bobber { .. }
+            | EntityKind::Trident {}
             | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }

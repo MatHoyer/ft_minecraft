@@ -136,6 +136,7 @@ Part 6, a richer world:
 82. [x] Dispensers, droppers and note blocks
 83. [x] Barrels, smokers, blast furnaces and campfires
 84. [x] Fish, squids and the drowned
+85. [x] Crossbows and tridents
 
 ## Rules
 

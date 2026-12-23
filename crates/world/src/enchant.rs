@@ -34,6 +34,14 @@ pub enum Power {
     /// For fishing: faster, and better.
     Lure,
     SeaLuck,
+    /// Of crossbows: faster to load, three arrows, and through people.
+    QuickCharge,
+    Multishot,
+    Piercing,
+    /// Of tridents: hurts more in water, comes back, and calls lightning.
+    Impaling,
+    Loyalty,
+    Channeling,
 }
 
 impl Power {
@@ -58,15 +66,23 @@ impl Power {
             Self::Mending => "Mending",
             Self::Lure => "Lure",
             Self::SeaLuck => "Luck of the Sea",
+            Self::QuickCharge => "Quick Charge",
+            Self::Multishot => "Multishot",
+            Self::Piercing => "Piercing",
+            Self::Impaling => "Impaling",
+            Self::Loyalty => "Loyalty",
+            Self::Channeling => "Channeling",
         }
     }
 
     pub fn most(self) -> u8 {
         match self {
-            Self::Sharpness | Self::Efficiency | Self::Strength => 5,
-            Self::Protection | Self::FeatherFalling => 4,
+            Self::Sharpness | Self::Efficiency | Self::Strength | Self::Impaling => 5,
+            Self::Protection | Self::FeatherFalling | Self::Piercing => 4,
             Self::Looting | Self::Fortune | Self::Respiration | Self::Unbreaking => 3,
             Self::Thorns | Self::Lure | Self::SeaLuck => 3,
+            Self::QuickCharge | Self::Loyalty => 3,
+            Self::Multishot | Self::Channeling => 1,
             Self::Knockback | Self::Punch | Self::FireAspect => 2,
             Self::SilkTouch | Self::Infinity | Self::Flame | Self::Mending => 1,
         }
@@ -82,6 +98,8 @@ impl Block {
         match self {
             Self::Shears => Some(238),
             Self::Bow => Some(384),
+            Self::Crossbow | Self::LoadedCrossbow => Some(465),
+            Self::Trident => Some(250),
             Self::Shield => Some(336),
             Self::Elytra => Some(432),
             Self::FlintAndSteel | Self::FishingRod => Some(64),
@@ -133,6 +151,16 @@ impl Block {
                 Some(Punch),
                 Some(Flame),
             ],
+            _ if self.base() == Self::Crossbow => [
+                Some(QuickCharge),
+                Some(Piercing),
+                None,
+                Some(Multishot),
+                None,
+            ],
+            _ if self == Self::Trident => {
+                [Some(Impaling), Some(Loyalty), None, Some(Channeling), None]
+            }
             _ if self == Self::FishingRod => [Some(Lure), Some(SeaLuck), None, None, None],
             _ => return NONE,
         };

@@ -298,6 +298,7 @@ wire! {
         Frame { held: Block, turn: u8 },
         ArmorStand { held: Block, armor: Armor },
         Drowned { },
+        Trident { },
     }
 }
 

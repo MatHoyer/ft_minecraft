@@ -54,6 +54,9 @@ impl Block {
                     | Self::ArmorStand
                     | Self::Compass
                     | Self::Clock
+                    | Self::Crossbow
+                    | Self::LoadedCrossbow
+                    | Self::Trident
                     | Self::Map
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
@@ -74,6 +77,7 @@ impl Block {
             | Self::MilkBucket
             | Self::Cake => 1,
             Self::Shield | Self::Saddle => 1,
+            Self::Crossbow | Self::LoadedCrossbow | Self::Trident => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,
             Self::Egg | Self::Snowball => 16,
@@ -245,6 +249,7 @@ impl Block {
         match self.tool() {
             Some((Tool::Sword, level)) => 5 + level * 2 - 1,
             Some((Tool::Axe, level)) => 4 + level,
+            _ if self == Self::Trident => 9,
             _ => 4,
         }
     }
