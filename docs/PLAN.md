@@ -58,7 +58,7 @@ Part 4, survival:
 
 11. [x] Tools, a real inventory, throwing things to friends
 12. [x] Crafting grid, crafting table, shaped recipes, digging times
-13. [ ] Furnace, coal, ingots, light from torches
+13. [x] Furnace, coal, ingots, light from torches
 14. [ ] Day and night, beds, chests, doors
 15. [ ] Animals, farming, food and hunger
 16. [ ] Bow, armor, skeletons, spiders, endermen, loot

@@ -7,6 +7,7 @@ use world::Block;
 use crate::{
     creatures::Creature,
     gpu::{self, PipelineOptions, SURFACE_TARGETS},
+    lamp_light::Light,
     mesh::FACES,
     particles::Particle,
     textures::{Skin, block_layer, item_pixels},
@@ -19,6 +20,7 @@ struct Vertex {
     position: [f32; 3],
     normal: [f32; 3],
     uv: [f32; 2],
+    /// The layer, and the light of torches in the next 8 bits.
     texture: u32,
     /// The color, and the light of the sky.
     tint_and_sky: [u8; 4],
@@ -49,7 +51,7 @@ struct Look {
     front: u8,
     rest: u8,
     tint: Tint,
-    sky: u8,
+    light: Light,
 }
 
 impl Boxes {
@@ -77,8 +79,8 @@ impl Boxes {
                         .normalize_or_zero()
                         .to_array(),
                     uv: [u, 1.0 - v],
-                    texture: layer(face.out) as u32,
-                    tint_and_sky: [r, g, b, look.sky],
+                    texture: layer(face.out) as u32 | (look.light.lamp as u32) << 8,
+                    tint_and_sky: [r, g, b, look.light.sky],
                 }
             };
             let [a, b, c, d] = [
@@ -104,14 +106,14 @@ impl Boxes {
     }
 
     /// A small cube for each pixel, so that tools have a thickness.
-    fn item(&mut self, transform: Mat4, item: Block, size: f32, sky: u8) {
+    fn item(&mut self, transform: Mat4, item: Block, size: f32, light: Light) {
         let pixel = size / 16.0;
         let layer = block_layer(item, IVec3::X);
         let look = Look {
             front: layer,
             rest: layer,
             tint: NO_TINT,
-            sky,
+            light,
         };
         for (x, y) in item_pixels(item) {
             let (x, y) = (x as f32, y as f32);
@@ -124,22 +126,16 @@ impl Boxes {
         }
     }
 
-    fn block(&mut self, transform: Mat4, block: Block, size: f32, sky: u8) {
-        if block.is_item() {
-            return self.item(transform, block, size, sky);
+    fn block(&mut self, transform: Mat4, block: Block, size: f32, light: Light) {
+        if block.is_flat() {
+            return self.item(transform, block, size, light);
         }
         let half = Vec3::splat(size / 2.0);
         let look = Look {
             front: 0,
             rest: 0,
             tint: NO_TINT,
-            sky,
-        };
-        // A plant looks better as a thin card.
-        let half = if block.is_plant() {
-            half.with_z(0.01)
-        } else {
-            half
+            light,
         };
         self.add(transform, -half, half, |out| block_layer(block, out), look);
     }
@@ -152,7 +148,7 @@ impl Boxes {
             front: Skin::White.layer(),
             rest: Skin::White.layer(),
             tint: [0; 3],
-            sky: 255,
+            light: Light::DAY,
         };
         for axis in 0..3 {
             for (a, b) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
@@ -172,7 +168,7 @@ impl Boxes {
     }
 
     /// Cracks over a block. `broken` goes from 0 to 1.
-    pub fn cracks(&mut self, block: IVec3, camera_chunk_corner: DVec3, broken: f64, sky: u8) {
+    pub fn cracks(&mut self, block: IVec3, camera_chunk_corner: DVec3, broken: f64, light: Light) {
         const ABOVE: f32 = 0.003;
         let stage = (broken * Skin::CRACKS.len() as f64) as usize;
         let layer = Skin::CRACKS[stage.min(Skin::CRACKS.len() - 1)].layer();
@@ -181,7 +177,7 @@ impl Boxes {
             front: layer,
             rest: layer,
             tint: NO_TINT,
-            sky,
+            light,
         };
         self.part(
             Mat4::from_translation(corner),
@@ -194,29 +190,43 @@ impl Boxes {
     pub fn particle(&mut self, particle: &Particle, camera_chunk_corner: DVec3) {
         let place = (particle.position - camera_chunk_corner).as_vec3();
         let transform = Mat4::from_translation(place);
-        self.block(transform, particle.block, particle.size, particle.sky);
+        let look = Look {
+            front: 0,
+            rest: 0,
+            tint: NO_TINT,
+            light: particle.light,
+        };
+        let half = Vec3::splat(particle.size / 2.0);
+        // Those of plants look better as thin cards.
+        let half = if particle.block.is_plant() {
+            half.with_z(0.01)
+        } else {
+            half
+        };
+        let layer = |out| block_layer(particle.block, out);
+        self.add(transform, -half, half, layer, look);
     }
 
     /// Our own arm, or what it holds. `swing` goes from 0 to 1 during a hit.
-    pub fn hand(&mut self, from_camera: Mat4, held: Option<Block>, swing: f32, sky: u8) {
+    pub fn hand(&mut self, from_camera: Mat4, held: Option<Block>, swing: f32, light: Light) {
         let hit = (swing * std::f32::consts::PI).sin();
         let place = from_camera
             * Mat4::from_translation(Vec3::new(0.42 - hit * 0.2, -0.36 + hit * 0.12, -0.75))
             * Mat4::from_rotation_x(-hit * 1.1);
         match held {
             // Tools point forward.
-            Some(block) if block.is_item() => {
+            Some(block) if block.is_flat() => {
                 let turn = Mat4::from_rotation_y(1.2) * Mat4::from_rotation_z(0.1);
                 let grip = Mat4::from_translation(Vec3::new(0.12, 0.14, 0.0));
-                self.item(place * turn * grip, block, 0.55, sky);
+                self.item(place * turn * grip, block, 0.55, light);
             }
-            Some(block) => self.block(place * Mat4::from_rotation_y(0.7), block, 0.28, sky),
+            Some(block) => self.block(place * Mat4::from_rotation_y(0.7), block, 0.28, light),
             None => {
                 let look = Look {
                     front: Skin::Arm.layer(),
                     rest: Skin::Arm.layer(),
                     tint: NO_TINT,
-                    sky,
+                    light,
                 };
                 self.part(
                     place * Mat4::from_rotation_y(0.35) * Mat4::from_rotation_x(0.5),
@@ -228,7 +238,7 @@ impl Boxes {
         }
     }
 
-    pub fn creature(&mut self, creature: &Creature, camera_chunk_corner: DVec3, sky: u8) {
+    pub fn creature(&mut self, creature: &Creature, camera_chunk_corner: DVec3, light: Light) {
         let position = (creature.position - camera_chunk_corner).as_vec3();
         let feet = Mat4::from_translation(position) * Mat4::from_rotation_y(-creature.yaw);
         let tint = if creature.is_hurt() {
@@ -240,7 +250,7 @@ impl Boxes {
             front: front.layer(),
             rest: rest.layer(),
             tint,
-            sky,
+            light,
         };
         // Legs and arms swing back and forth while walking.
         let step = creature.step.sin() * creature.step_size;
@@ -260,7 +270,7 @@ impl Boxes {
                 let turn = Mat4::from_rotation_y(creature.age);
                 let height = 0.25 + (creature.age * 2.0).sin() * 0.05;
                 let place = Mat4::from_translation(position + Vec3::Y * height) * turn;
-                self.block(place, *block, 0.25, sky);
+                self.block(place, *block, 0.25, light);
             }
             EntityKind::Creeper { swelling } => {
                 let skin = Skin::CreeperBody;
@@ -324,12 +334,12 @@ impl Boxes {
                         * Mat4::from_rotation_x(right)
                         * Mat4::from_translation(Vec3::new(0.0, -0.62, -0.05))
                         * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
-                    if held.is_item() {
+                    if held.is_flat() {
                         let grip = Mat4::from_translation(Vec3::new(0.2, 0.2, 0.0));
-                        self.item(hand * grip, held, 0.8, sky);
+                        self.item(hand * grip, held, 0.8, light);
                     } else {
                         let ahead = Mat4::from_translation(Vec3::X * 0.18);
-                        self.block(hand * ahead, held, 0.25, sky);
+                        self.block(hand * ahead, held, 0.25, light);
                     }
                 }
                 self.part(

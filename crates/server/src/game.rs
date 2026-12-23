@@ -6,10 +6,12 @@ use world::{Block, Column, Pool, VIEW_COLUMNS, World, background_threads, column
 use worldgen::Generator;
 
 use crate::{
+    furnaces::Furnace,
     items::Item,
     monsters::{Deed, Monster, MonsterKind},
     network::{Event, Outbox},
     player::Player,
+    pockets::Window,
     save::{Save, SavedPlayer},
 };
 
@@ -43,6 +45,7 @@ pub struct Game {
     players: Vec<Player>,
     items: Vec<Item>,
     monsters: Vec<Monster>,
+    furnaces: HashMap<IVec3, Furnace>,
     next_id: u32,
     since_save: f64,
 }
@@ -61,6 +64,7 @@ impl Game {
             players: Vec::new(),
             items: Vec::new(),
             monsters: Vec::new(),
+            furnaces: save.load_furnaces(),
             next_id: FIRST_ENTITY_ID,
             since_save: 0.0,
             save,
@@ -160,14 +164,26 @@ impl Game {
             ToServer::Hold { slot } => player.hold(slot),
             ToServer::Click { slot, click } => {
                 let thrown = player.pockets.click(slot, &click);
-                player.send_inventory();
+                if let Window::Furnace(position) = player.pockets.window
+                    && let Some(furnace) = self.furnaces.get_mut(&position)
+                {
+                    furnace.slots = player.pockets.furnace();
+                    self.show_furnace(position);
+                }
+                self.players[index].send_inventory();
                 self.throw(index, thrown);
             }
-            ToServer::OpenTable { block } => {
-                if player.can_reach(block) && self.world.block(block) == Block::CraftingTable {
-                    player.pockets.open_table();
+            ToServer::Open { block } if player.can_reach(block) => {
+                let kind = self.world.block(block);
+                if kind == Block::CraftingTable {
+                    player.pockets.window = Window::Table;
+                } else if kind.is_furnace() {
+                    player.pockets.window = Window::Furnace(block);
+                    self.furnaces.entry(block).or_default();
+                    self.show_furnace(block);
                 }
             }
+            ToServer::Open { .. } => {}
             ToServer::Close {} => self.close_pockets(index),
             ToServer::Drop { slot } => {
                 if let Some(block) = player.pockets.block(slot) {
@@ -222,8 +238,9 @@ impl Game {
             .any(|side| self.world.block(position + side) == Block::Water);
         self.set_block(position, if floods { Block::Water } else { Block::Air });
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
-        if block.drops_with(held) {
-            self.drop_item(block.drop(), position);
+        if block.drops_with(held) && block.drop() != Block::Air {
+            let block = block.drop();
+            self.drop_item(Stack { block, count: 1 }, position);
         }
         // Plants can't float.
         if self.world.block(position + IVec3::Y).is_plant() {
@@ -231,11 +248,10 @@ impl Game {
         }
     }
 
-    fn drop_item(&mut self, block: Block, place: IVec3) {
+    fn drop_item(&mut self, stack: Stack, place: IVec3) {
         if self.items.len() < MAX_ITEMS {
             let id = self.new_id();
-            self.items
-                .push(Item::new(id, Stack { block, count: 1 }, place));
+            self.items.push(Item::new(id, stack, place));
         }
     }
 
@@ -268,10 +284,78 @@ impl Game {
         }
     }
 
+    /// Tells those who look into it.
+    fn show_furnace(&mut self, position: IVec3) {
+        let Some(furnace) = self.furnaces.get(&position) else {
+            return;
+        };
+        let (fire, done) = furnace.progress();
+        for player in &mut self.players {
+            if player.pockets.window == Window::Furnace(position) {
+                player.pockets.show_furnace(&furnace.slots);
+                player.send_inventory();
+                player.send(ToClient::Furnace { fire, done });
+            }
+        }
+    }
+
+    fn tick_furnaces(&mut self, seconds: f64) {
+        let mut changes = Vec::new();
+        for (position, furnace) in &mut self.furnaces {
+            // Far from everyone, time stops.
+            let block = self.world.block(*position);
+            if !block.is_furnace() {
+                continue;
+            }
+            let before = furnace.progress();
+            if furnace.tick(seconds as f32) || furnace.progress() != before {
+                changes.push(*position);
+            }
+            let wanted = if furnace.is_lit() {
+                Block::LitFurnace
+            } else {
+                Block::Furnace
+            };
+            if block != wanted {
+                changes.push(*position);
+            }
+        }
+        for position in changes {
+            self.show_furnace(position);
+            let is_lit = self.furnaces.get(&position).is_some_and(Furnace::is_lit);
+            let block = if is_lit {
+                Block::LitFurnace
+            } else {
+                Block::Furnace
+            };
+            if self.world.block(position) != block {
+                self.set_block(position, block);
+            }
+        }
+    }
+
+    /// Its content falls on the ground.
+    fn empty_furnace(&mut self, position: IVec3) {
+        let Some(furnace) = self.furnaces.remove(&position) else {
+            return;
+        };
+        for index in 0..self.players.len() {
+            if self.players[index].pockets.window == Window::Furnace(position) {
+                self.close_pockets(index);
+            }
+        }
+        for stack in furnace.slots.into_iter().filter(|stack| stack.count > 0) {
+            self.drop_item(stack, position);
+        }
+    }
+
     /// Changes the world for everyone, and forever.
     fn set_block(&mut self, position: IVec3, block: Block) -> bool {
         if !self.world.set_block(position, block) {
             return false;
+        }
+        if !block.is_furnace() {
+            self.empty_furnace(position);
         }
         if let Err(error) = self.save.record(position, block) {
             log::error!("cannot save a block: {error}");
@@ -406,7 +490,7 @@ impl Game {
             let angle = luck as f64 * 0.01;
             let distance = 16.0 + (luck % 16) as f64;
             let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            if let Some(place) = self.floor_near(place) {
+            if let Some(place) = self.floor_near(place).filter(|place| !self.is_lit(*place)) {
                 let kind = match luck % 5 {
                     0 | 1 => MonsterKind::Creeper,
                     _ => MonsterKind::Zombie,
@@ -414,6 +498,15 @@ impl Game {
                 self.monsters.push(Monster::new(id, kind, place));
             }
         }
+    }
+
+    /// Monsters stay away from torches.
+    fn is_lit(&self, position: DVec3) -> bool {
+        const NEAR: i32 = 8;
+        let (center, side) = (position.floor().as_ivec3(), 2 * NEAR + 1);
+        (0..side.pow(3))
+            .map(|i| IVec3::new(i % side, i / side % side, i / side / side) - NEAR)
+            .any(|offset| self.world.block(center + offset).light() > 0)
     }
 
     /// Dry ground with enough room above, as close as possible in height.
@@ -460,6 +553,7 @@ impl Game {
         self.items
             .retain_mut(|item| item.tick(&self.world, seconds));
         self.pick_up_items();
+        self.tick_furnaces(seconds);
         self.move_monsters(seconds);
         self.spawn_monsters(seconds);
         self.tell_biomes();
@@ -606,6 +700,9 @@ impl Game {
         self.players
             .iter()
             .for_each(|player| self.save_player(player));
+        if let Err(error) = self.save.save_furnaces(&self.furnaces) {
+            log::error!("cannot save the furnaces: {error}");
+        }
         if let Err(error) = self.save.flush() {
             log::error!("cannot save the world: {error}");
         }

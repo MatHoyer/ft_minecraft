@@ -338,6 +338,35 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(shade(wood, if is_border || is_line { 0.72 } else { 1.0 }))
         }
+        Furnace | LitFurnace => {
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let stone = rough(shade(STONE, if is_border { 0.8 } else { 0.95 }), x, y, 0.12);
+            let is_mouth =
+                (3..13).contains(&x) && (8..14).contains(&y) && !(y == 8 && (x == 3 || x == 12));
+            let is_slit = (4..12).contains(&x) && (y == 3 || y == 5);
+            // Flames of different heights.
+            let is_fire = block == LitFurnace && y > 9 + (random(x / 2, 0, 15) * 3.0) as i32;
+            opaque(match side {
+                // shortcut: a mouth on each side, until blocks can be turned.
+                Side::Around if is_mouth && is_fire && y > 12 => [250, 214, 120],
+                Side::Around if is_mouth && is_fire => [236, 150, 60],
+                Side::Around if is_mouth || is_slit => [52, 50, 52],
+                _ => stone,
+            })
+        }
+        Torch => match (x, y) {
+            (7 | 8, 5) => [255, 240, 176, 255],
+            (7 | 8, 6) => [248, 190, 92, 255],
+            (7, 7..) => [150, 116, 76, 255],
+            (8, 7..) => [124, 94, 62, 255],
+            _ => [150, 116, 76, 0],
+        },
+        Glass => {
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_shine =
+                (x + y == 8 || x + y == 9) && (2..7).contains(&x) || x + y == 21 && x > 9 && x < 13;
+            [206, 228, 232, if is_border || is_shine { 255 } else { 0 }]
+        }
         _ if block.is_item() => paint_item(block, x, y),
         _ => {
             // DeadBush.
@@ -351,16 +380,24 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     }
 }
 
-/// The pixels of an item that aren't empty.
+/// The pixels of a flat block or item that aren't empty.
 pub fn item_pixels(block: Block) -> impl Iterator<Item = (i32, i32)> {
     let size = SIZE as i32;
     (0..size * size)
         .map(move |i| (i % size, i / size))
-        .filter(move |(x, y)| paint_item(block, *x, *y)[3] > 0)
+        .filter(move |(x, y)| paint_block(block, Side::Around, *x, *y)[3] > 0)
 }
 
 /// Sticks and tools go from the bottom left to the top right.
 fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
+    match block {
+        Block::Coal => return lump([58, 58, 64], x, y),
+        Block::Charcoal => return lump([76, 66, 58], x, y),
+        Block::IronIngot => return ingot([212, 210, 208], x, y),
+        Block::GoldIngot => return ingot([236, 204, 96], x, y),
+        Block::Diamond => return gem([126, 208, 208], x, y),
+        _ => {}
+    }
     // From 0 to 30 along the handle, and how far from it, up being negative.
     let (along, aside) = (x + 15 - y, x - (15 - y));
     let is_handle = aside.abs() < 2 && (3..25).contains(&along);
@@ -400,6 +437,48 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         (_, true) => opaque(rough(shade([132, 100, 66], light), x, y, 0.12)),
         _ => [132, 100, 66, 0],
     }
+}
+
+fn lump(color: Color, x: i32, y: i32) -> [u8; 4] {
+    let distance = (x * 2 - 15).pow(2) + (y * 2 - 16).pow(2);
+    let edge = 90.0 + 50.0 * soft(x, y, 16);
+    let light = 1.25 - (x + y) as f32 * 0.03;
+    let [r, g, b] = rough(shade(color, light), x, y, 0.3);
+    [r, g, b, if (distance as f32) < edge { 255 } else { 0 }]
+}
+
+/// A bar seen from above: a light top, a darker front and end.
+fn ingot(color: Color, x: i32, y: i32) -> [u8; 4] {
+    // Leaning to the right, like the tools.
+    let row = y - 5;
+    let start = 5 - row;
+    let light = match (row, x - start) {
+        (0..=3, 0..=8) => 1.05,
+        (4..=6, _) if (2..=10).contains(&x) => 0.85,
+        (0..=6, _) if (9..=12).contains(&(x - start)) && x <= 14 - row.max(3) + 3 => 0.72,
+        _ => return [0; 4],
+    };
+    opaque(rough(shade(color, light), x, y, 0.08))
+}
+
+fn gem(color: Color, x: i32, y: i32) -> [u8; 4] {
+    let from_center = (x * 2 - 15).abs();
+    // Flat above, pointed below.
+    let half = if y < 6 {
+        7 + (y - 3) * 2
+    } else {
+        25 - y * 2 + 1
+    };
+    if !(3..14).contains(&y) || from_center > half {
+        return [0; 4];
+    }
+    let light = match (y < 6, x * 2 < 15 - half / 3, x * 2 > 15 + half / 3) {
+        (true, ..) => 1.15,
+        (_, true, _) => 1.02,
+        (_, _, true) => 0.8,
+        _ => 0.92,
+    };
+    opaque(shade(color, light))
 }
 
 fn blades(green: Color, x: i32, y: i32, tallest: i32) -> [u8; 4] {

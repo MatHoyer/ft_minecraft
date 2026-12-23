@@ -4,6 +4,7 @@ mod items;
 mod physics;
 mod pool;
 mod recipes;
+mod smelting;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -15,6 +16,7 @@ pub use items::Tool;
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
 pub use recipes::{RECIPES, Recipe};
+pub use smelting::SECONDS_TO_SMELT;
 
 /// Chunks are cubes of this many blocks per side.
 pub const CHUNK_SIZE: i32 = 32;
@@ -69,8 +71,8 @@ impl World {
             .get(usize::try_from(position.y).ok()?)
     }
 
-    /// A cheap copy of a column and the 4 around it, for a background job.
-    /// None if one of them is not loaded.
+    /// A cheap copy of a column and those around it, for a background job.
+    /// None if one of the 4 sides is not loaded. The corners can be missing.
     pub fn neighbourhood(&self, center: IVec2) -> Option<World> {
         let columns = [IVec2::ZERO, IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
             .into_iter()
@@ -78,8 +80,15 @@ impl World {
                 let position = center + offset;
                 Some((position, self.columns.get(&position)?.clone()))
             })
-            .collect::<Option<_>>()?;
-        Some(World { columns })
+            .collect::<Option<HashMap<_, _>>>()?;
+        let mut world = World { columns };
+        for corner in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let position = center + IVec2::from(corner);
+            if let Some(column) = self.columns.get(&position) {
+                world.columns.insert(position, column.clone());
+            }
+        }
+        Some(world)
     }
 }
 

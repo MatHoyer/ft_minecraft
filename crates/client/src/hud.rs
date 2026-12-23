@@ -1,6 +1,9 @@
 //! What is drawn over the world.
 
-use protocol::{CARRIED_SLOT, GRID_START, HAND_SLOTS, MAX_HEALTH, OUTSIDE, RESULT_SLOT, Stack};
+use protocol::{
+    CARRIED_SLOT, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH, OUTSIDE, RESULT_SLOT,
+    SHOWN_SLOTS, Stack,
+};
 
 use crate::ui::{Ui, WHITE, text_width};
 
@@ -14,18 +17,41 @@ pub fn crosshair(ui: &mut Ui) {
     ui.rectangle(x, y + 1.0, 1.0, 4.0, [255, 255, 255, 200]);
 }
 
+/// The screens with the inventory in them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Window {
+    /// With a small crafting grid.
+    Inventory,
+    /// With a big one.
+    Table,
+    /// The fire left and the work done, up to 255.
+    Furnace { fire: u8, done: u8 },
+}
+
+const FUEL_SLOT: usize = FURNACE_START + 1;
+const OUTPUT_SLOT: usize = FURNACE_START + 2;
 const PANEL_WIDTH: f32 = HAND_SLOTS as f32 * SLOT + 15.0;
 const PANEL_HEIGHT: f32 = 7.0 * SLOT + 40.0;
 
 /// The corner of the inventory screen, and of each slot in it.
-fn places(ui: &Ui, has_table: bool) -> (f32, f32, Vec<(usize, f32, f32)>) {
+fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let left = ((ui.width - PANEL_WIDTH) / 2.0).floor();
     let top = ((ui.height - PANEL_HEIGHT) / 2.0).floor();
-    let size = if has_table { 3 } else { 2 };
+    let size = match window {
+        Window::Inventory => 2,
+        Window::Table => 3,
+        Window::Furnace { .. } => 0,
+    };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
     let place = |slot: usize| {
         let (column, row) = match slot {
+            FURNACE_START.. if size > 0 => return None,
+            FURNACE_START => (3.0, 0.0),
+            FUEL_SLOT => (3.0, 2.0),
+            OUTPUT_SLOT => (6.5, 1.0),
+            CARRIED_SLOT => return None,
+            RESULT_SLOT if size == 0 => return None,
             RESULT_SLOT => (6.5, 1.0),
             GRID_START.. => {
                 let cell = slot - GRID_START;
@@ -46,12 +72,12 @@ fn places(ui: &Ui, has_table: bool) -> (f32, f32, Vec<(usize, f32, f32)>) {
         let x = left + 8.0 + column * SLOT + shift;
         Some((slot, x.floor(), (top + 17.0 + row * SLOT + shift).floor()))
     };
-    (left, top, (0..=RESULT_SLOT).filter_map(place).collect())
+    (left, top, (0..SHOWN_SLOTS).filter_map(place).collect())
 }
 
 /// The slot under the mouse. OUTSIDE next to the screen, None between slots.
-pub fn slot_at(ui: &Ui, has_table: bool, (x, y): (f32, f32)) -> Option<u8> {
-    let (left, top, places) = places(ui, has_table);
+pub fn slot_at(ui: &Ui, window: Window, (x, y): (f32, f32)) -> Option<u8> {
+    let (left, top, places) = places(ui, window);
     let is_inside =
         (left..left + PANEL_WIDTH).contains(&x) && (top..top + PANEL_HEIGHT).contains(&y);
     if !is_inside {
@@ -63,19 +89,35 @@ pub fn slot_at(ui: &Ui, has_table: bool, (x, y): (f32, f32)) -> Option<u8> {
         .map(|(slot, ..)| slot as u8)
 }
 
-/// The inventory screen, with a small or a big crafting grid.
-pub fn pockets(ui: &mut Ui, slots: &[Stack], has_table: bool, mouse: (f32, f32)) {
-    let (left, top, places) = places(ui, has_table);
-    let hovered = slot_at(ui, has_table, mouse);
+pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) {
+    let (left, top, places) = places(ui, window);
+    let hovered = slot_at(ui, window, mouse);
     ui.rectangle(0.0, 0.0, ui.width, ui.height, [0, 0, 0, 90]);
     ui.rectangle(left, top, PANEL_WIDTH, PANEL_HEIGHT, [34, 36, 40, 235]);
-    let title = if has_table {
-        "Crafting table"
-    } else {
-        "Crafting"
+    let title = match window {
+        Window::Inventory => "Crafting",
+        Window::Table => "Crafting table",
+        Window::Furnace { .. } => "Furnace",
     };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
-    ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
+    if let Window::Furnace { fire, done } = window {
+        let (x, y) = (left + 8.0, top + 17.0);
+        // The fire goes down, the work goes right.
+        let height = (fire as f32 / 255.0 * 14.0).ceil();
+        ui.rectangle(x + 3.0 * SLOT + 6.0, y + SLOT + 2.0, 7.0, 14.0, DARK);
+        ui.rectangle(
+            x + 3.0 * SLOT + 6.0,
+            y + SLOT + 16.0 - height,
+            7.0,
+            height,
+            [236, 150, 60, 255],
+        );
+        let width = (done as f32 / 255.0 * 40.0).floor();
+        ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, 40.0, 5.0, DARK);
+        ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, width, 5.0, WHITE);
+    } else {
+        ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
+    }
     ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
     for (slot, x, y) in places {
         let color = if hovered == Some(slot as u8) {
@@ -102,7 +144,7 @@ fn stack(ui: &mut Ui, x: f32, y: f32, slot: &Stack) {
     if slot.count == 0 {
         return;
     }
-    if slot.block.is_item() {
+    if slot.block.is_flat() {
         ui.icon(x + 1.5, y + 1.5, 16.0, slot.block);
     } else {
         ui.icon(x + 3.5, y + 2.0, 12.0, slot.block);
@@ -196,15 +238,20 @@ mod tests {
     fn every_slot_can_be_clicked() {
         for size in [(1280, 720), (1920, 1080), (2560, 1440)] {
             let ui = Ui::new(size.0, size.1);
-            for (has_table, cells) in [(false, 4), (true, 9)] {
-                let (_, _, places) = places(&ui, has_table);
-                assert_eq!(places.len(), GRID_START + cells + 1);
+            let furnace = Window::Furnace { fire: 0, done: 0 };
+            for (window, more) in [
+                (Window::Inventory, 4 + 1),
+                (Window::Table, 9 + 1),
+                (furnace, 3),
+            ] {
+                let (_, _, places) = places(&ui, window);
+                assert_eq!(places.len(), GRID_START + more);
                 for (slot, x, y) in places {
                     assert!(x > 0.0 && x + SLOT < ui.width && y > 0.0 && y + SLOT < ui.height);
-                    let found = slot_at(&ui, has_table, (x + 9.0, y + 9.0));
+                    let found = slot_at(&ui, window, (x + 9.0, y + 9.0));
                     assert_eq!(found, Some(slot as u8));
                 }
-                assert_eq!(slot_at(&ui, has_table, (0.0, 0.0)), Some(OUTSIDE));
+                assert_eq!(slot_at(&ui, window, (0.0, 0.0)), Some(OUTSIDE));
             }
         }
     }

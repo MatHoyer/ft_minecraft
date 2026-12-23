@@ -60,11 +60,20 @@ pub enum Block {
     DiamondSword,
     Cobblestone,
     CraftingTable,
+    Furnace,
+    LitFurnace,
+    Torch,
+    Glass,
+    Coal,
+    Charcoal,
+    IronIngot,
+    GoldIngot,
+    Diamond,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 58] = {
+    pub const ALL: [Self; 67] = {
         use Block::*;
         [
             Air,
@@ -125,6 +134,15 @@ impl Block {
             DiamondSword,
             Cobblestone,
             CraftingTable,
+            Furnace,
+            LitFurnace,
+            Torch,
+            Glass,
+            Coal,
+            Charcoal,
+            IronIngot,
+            GoldIngot,
+            Diamond,
         ]
     };
 
@@ -133,9 +151,15 @@ impl Block {
         Self::ALL.get(number as usize).copied()
     }
 
-    /// Small plants: two crossed images that we walk through.
+    /// Small plants, and torches: two crossed images that we walk through.
     pub fn is_plant(self) -> bool {
         (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
+            || self == Self::Torch
+    }
+
+    /// Looks like an image in hands, not like a cube.
+    pub fn is_flat(self) -> bool {
+        self.is_item() || self.is_plant()
     }
 
     pub fn is_leaves(self) -> bool {
@@ -149,12 +173,12 @@ impl Block {
 
     /// Completely hides what is behind.
     pub fn is_opaque(self) -> bool {
-        self.is_solid() && !self.is_leaves()
+        self.is_solid() && !self.is_leaves() && self != Self::Glass
     }
 
     /// Can be replaced when placing another block there.
     pub fn is_replaceable(self) -> bool {
-        !self.is_solid()
+        !self.is_solid() && self != Self::Torch
     }
 
     /// Found in new worlds, not only made by players.
@@ -167,6 +191,7 @@ impl Block {
         use Block::*;
         match self {
             CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
+            Furnace | LitFurnace => 3.5,
             CraftingTable => 2.5,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
             Stone => 1.5,
@@ -174,6 +199,7 @@ impl Block {
             Sandstone => 0.8,
             Grass | JungleGrass | SwampGrass | SavannaGrass => 0.6,
             Cactus => 0.4,
+            Glass => 0.3,
             Snow => 0.2,
             _ if self.is_leaves() => 0.2,
             _ if self.is_solid() => 0.5,
@@ -196,11 +222,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::CraftingTable),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Diamond), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

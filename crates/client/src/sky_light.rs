@@ -3,16 +3,14 @@ use world::{CHUNK_SIZE, WORLD_HEIGHT, World};
 
 /// How far under the ground the light of the sky fades away.
 const FADE_BLOCKS: f32 = 14.0;
-const DARKEST: f32 = 0.06;
+const DARKEST: f32 = 0.1;
 /// The light also comes a bit from the sides.
 const SPREAD: i32 = 4;
 /// Faces look one block outside of their chunk.
 const SIZE: i32 = CHUNK_SIZE + 2;
 
 /// Tells how dark caves are, from the height of the ground above them.
-///
-/// shortcut: a guess from depth, not real light spreading. Replace it with a
-/// flood fill when lamps or torches exist.
+/// A guess, much cheaper than spreading it like the light of lamps.
 pub struct SkyLight {
     /// Height of the first block that sees the sky, and its average around.
     heights: Vec<(f32, f32)>,

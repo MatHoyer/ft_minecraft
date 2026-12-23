@@ -19,11 +19,13 @@ struct Corner {
     @location(1) @interpolate(flat) texture: u32,
     @location(2) @interpolate(flat) normal: vec3<f32>,
     @location(3) sky: f32,
+    @location(4) lamp: f32,
 }
 
 /// What the lighting needs to know about each pixel.
 struct Surface {
-    @location(0) color: vec4<f32>,
+    /// And the light of torches.
+    @location(0) color_and_lamp: vec4<f32>,
     /// The normal, squeezed between 0 and 1, and the light of the sky.
     @location(1) normal_and_sky: vec4<f32>,
 }
@@ -32,7 +34,7 @@ struct Surface {
 @vertex
 fn vertex(
     @location(0) position_and_texture: vec4<u32>,
-    @location(1) uv_face_sky: vec4<u32>,
+    @location(1) uv_lamp_face_sky: vec4<u32>,
     @location(2) chunk: vec3<i32>,
 ) -> Corner {
     // Subtracting integers is exact, however far from the origin we are.
@@ -41,10 +43,11 @@ fn vertex(
     var normals = NORMALS;
     return Corner(
         view.to_screen * vec4(position, 1.0),
-        vec2<f32>(uv_face_sky.xy),
+        vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, uv_lamp_face_sky.x >> 1u)),
         position_and_texture.w,
-        normals[uv_face_sky.z & 7u],
-        f32(uv_face_sky.w) / 255.0,
+        normals[uv_lamp_face_sky.z & 7u],
+        f32(uv_lamp_face_sky.w) / 255.0,
+        f32(uv_lamp_face_sky.y) / 255.0,
     );
 }
 
@@ -55,7 +58,7 @@ fn fragment(corner: Corner) -> Surface {
     if color.a < 0.5 {
         discard;
     }
-    return Surface(vec4(color.rgb, 1.0), vec4(corner.normal * 0.5 + 0.5, corner.sky));
+    return Surface(vec4(color.rgb, corner.lamp), vec4(corner.normal * 0.5 + 0.5, corner.sky));
 }
 
 /// Only the depth matters, but light goes through the holes in leaves.

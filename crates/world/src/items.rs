@@ -18,6 +18,7 @@ impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
+            || self as u8 >= Self::Coal as u8
     }
 
     /// How many fit in a slot.
@@ -25,11 +26,15 @@ impl Block {
         if self.tool().is_some() { 1 } else { 64 }
     }
 
-    /// What comes out when it breaks.
+    /// What comes out when it breaks. Air for nothing.
     pub fn drop(self) -> Self {
         use Block::*;
         match self {
             Stone => Cobblestone,
+            CoalOre => Coal,
+            DiamondOre => Diamond,
+            LitFurnace => Furnace,
+            Glass => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass => Dirt,
             _ => self,
         }
@@ -50,8 +55,8 @@ impl Block {
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
         match self {
-            Stone | Cobblestone | Sandstone | RedClay | OrangeClay | PaleClay | CoalOre
-            | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
+            Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
+            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow => Some(Tool::Shovel),
@@ -76,6 +81,7 @@ impl Block {
         use Block::*;
         match self {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
+            Furnace | LitFurnace => Some(WoodPickaxe),
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
             IronOre => Some(StonePickaxe),
             GoldOre | DiamondOre => Some(IronPickaxe),

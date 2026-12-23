@@ -15,6 +15,7 @@ use crate::{
     camera::Camera,
     creatures::Creatures,
     gpu,
+    lamp_light::{LampLight, Light},
     mesh::chunk_mesh,
     models::Boxes,
     particles::Particles,
@@ -148,7 +149,7 @@ fn block_is_visible_at_the_edge_of_the_world() {
 
     let mut renderer = new_renderer(&device, &queue);
     let light = SkyLight::new(&world, chunk_position.xz());
-    let mesh = chunk_mesh(&world, chunk_position, &light);
+    let mesh = chunk_mesh(&world, chunk_position, &light, &LampLight::default());
     renderer.chunks.insert(&device, chunk_position, &mesh);
     let image = render(
         &device,
@@ -368,18 +369,61 @@ fn creatures_and_broken_blocks_are_drawn() {
     }
     let mut boxes = Boxes::default();
     for creature in creatures.0.values() {
-        boxes.creature(creature, camera.chunk_corner(), 255);
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
     boxes.outline(ground + IVec3::new(0, 0, -2), camera.chunk_corner());
     let corner = camera.chunk_corner();
-    boxes.cracks(ground + IVec3::new(0, 0, -2), corner, 0.9, 255);
-    boxes.cracks(ground + IVec3::new(-1, 0, -2), corner, 0.3, 255);
+    boxes.cracks(ground + IVec3::new(0, 0, -2), corner, 0.9, Light::DAY);
+    boxes.cracks(ground + IVec3::new(-1, 0, -2), corner, 0.3, Light::DAY);
     let mut particles = Particles::default();
-    particles.burst(ground + IVec3::new(-1, 1, -3), Block::Dirt, 255);
+    particles.burst(ground + IVec3::new(-1, 1, -3), Block::Dirt, Light::DAY);
     for particle in &particles.all {
         boxes.particle(particle, corner);
     }
-    boxes.hand(camera.eyes_matrix(), Some(Block::Grass), 0.0, 255);
+    boxes.hand(camera.eyes_matrix(), Some(Block::Grass), 0.0, Light::DAY);
     render(&device, &queue, &mut renderer, &camera, &boxes, "creatures");
     assert_ne!(before.cubes, renderer.chunks.stats().cubes);
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn torches_light_a_closed_room() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let place = DVec3::new(0.5, 21.6, 0.5);
+    for offset in columns_around(world::VIEW_COLUMNS + 1) {
+        let stone = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Stone)));
+        terrain.insert(offset, stone);
+    }
+    for x in -6..7 {
+        for z in -12..3 {
+            for y in 20..25 {
+                terrain.set_block(IVec3::new(x, y, z), Block::Air);
+            }
+        }
+    }
+    let mut camera = Camera::new(place);
+    camera.turn(0.0, -0.1);
+    let mut brightness = |terrain: &mut Terrain, boxes: &Boxes, name| {
+        build(terrain, &device, &mut renderer, place);
+        let image = render(&device, &queue, &mut renderer, &camera, boxes, name);
+        image.pixel(WIDTH / 2, HEIGHT * 3 / 4)[0]
+    };
+    let dark = brightness(&mut terrain, &Boxes::default(), "dark");
+    for (x, z, block) in [
+        (-2, -4, Block::Torch),
+        (3, -9, Block::LitFurnace),
+        (1, -9, Block::Furnace),
+        (-1, -9, Block::Glass),
+        (-3, -9, Block::CraftingTable),
+    ] {
+        terrain.set_block(IVec3::new(x, 20, z), block);
+    }
+    let mut boxes = Boxes::default();
+    let light = Light { sky: 25, lamp: 180 };
+    boxes.hand(camera.eyes_matrix(), Some(Block::Torch), 0.0, light);
+    let lit = brightness(&mut terrain, &boxes, "torches");
+    assert!(lit > dark + 50, "{dark} without torches, {lit} with");
+    assert!(terrain.lamp_at(IVec3::new(0, 21, -1)) > 100);
 }
