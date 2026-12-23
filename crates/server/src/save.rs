@@ -11,6 +11,7 @@ use world::{Block, Column, DAY_SECONDS, Effect, Effects, MORNING, split};
 
 use crate::{
     animals::Animal,
+    boats::Boat,
     furnaces::Furnace,
     game::Boxes,
     hunger::{MOST, RESERVE},
@@ -264,6 +265,22 @@ impl Save {
         let one = || Some((Wire::read(&mut input)?, Wire::read(&mut input)?));
         let full = std::iter::from_fn(one).collect();
         Boxes { last, full }
+    }
+
+    pub fn save_boats(&self, boats: &[Boat]) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for boat in boats {
+            boat.body.position.write(&mut bytes);
+            boat.yaw.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("boats"), &bytes)
+    }
+
+    /// Where they are, and where they point.
+    pub fn load_boats(&self) -> Vec<(DVec3, f32)> {
+        let bytes = fs::read(self.folder.join("boats")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
     }
 
     pub fn save_portals(&self, portals: &Vec<IVec3>) -> io::Result<()> {

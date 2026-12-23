@@ -1,3 +1,4 @@
+mod boats;
 mod boxes;
 mod chat;
 mod circuits;
@@ -24,6 +25,7 @@ use worldgen::{ARRIVAL, Biome, City, Generator, Stronghold};
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
     atlas::Atlas,
+    boats::Boat,
     dragon::{Act as DragonAct, Cloud, Crystal, Dragon, MOST_HEALTH},
     falling::{self, Falling},
     furnaces::{Furnace, OUTPUT},
@@ -125,6 +127,7 @@ pub struct Game {
     /// Seconds before we look for those who are missing.
     until_guards: f64,
     crystals: Vec<Crystal>,
+    boats: Vec<Boat>,
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
     spawners: HashMap<IVec3, f64>,
@@ -163,6 +166,11 @@ impl Game {
         }
         let first_id = FIRST_ENTITY_ID + crystals.len() as u32;
         let (herds, animals) = save.load_animals(first_id);
+        let id_of_boat = first_id + animals.len() as u32;
+        let boats = (id_of_boat..).zip(save.load_boats());
+        let boats: Vec<Boat> = boats
+            .map(|(id, (position, yaw))| Boat::new(id, position, yaw))
+            .collect();
         Self {
             atlas: None,
             world: World::default(),
@@ -195,7 +203,8 @@ impl Game {
             crystals,
             clouds: Vec::new(),
             spawners: HashMap::new(),
-            next_id: first_id + animals.len() as u32,
+            next_id: id_of_boat + boats.len() as u32,
+            boats,
             animals,
             herds,
             random: save.seed,
@@ -327,7 +336,22 @@ impl Game {
                 position,
                 yaw,
                 pitch,
-            } => player.move_to(position, yaw, pitch),
+            } => {
+                // Only whoever rows moves the boat.
+                let is_passenger = player.seat.is_some()
+                    && !self
+                        .boats
+                        .iter()
+                        .any(|b| b.riders.first() == Some(&player.id));
+                let position = match is_passenger {
+                    true => player.body.position,
+                    false => position,
+                };
+                player.move_to(position, yaw, pitch);
+                self.follow_rower(index, None);
+            }
+            ToServer::Steer { yaw } => self.follow_rower(index, Some(yaw)),
+            ToServer::Leave {} => self.step_out(index),
             ToServer::Break { block } => {
                 let kind = self.world.block(block);
                 let is_hard = kind.seconds_to_break(player.in_hand()).is_infinite();
@@ -464,6 +488,10 @@ impl Game {
                 is_high,
             } => self.place(index, block, slot, against, is_high),
             ToServer::Use { target } => {
+                if self.board(index, target) {
+                    return;
+                }
+                let player = &mut self.players[index];
                 let eyes = player.eyes();
                 let Some(animal) = self.animals.iter_mut().find(|a| a.id == target) else {
                     return;
@@ -721,6 +749,11 @@ impl Game {
             }
         } else if held == Block::EndCrystal && matches!(block, Block::Obsidian | Block::Bedrock) {
             if !self.put_crystal(position) {
+                return;
+            }
+            self.players[index].take_from_hand();
+        } else if held == Block::Boat {
+            if !self.put_boat(index, position) {
                 return;
             }
             self.players[index].take_from_hand();
@@ -1498,7 +1531,12 @@ impl Game {
         let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
         let animals = self.animals.iter().map(|a| (a.id, a.body.position));
         let crystals = self.crystals.iter().map(|c| (c.id, c.position));
-        let mut all = players.chain(monsters).chain(animals).chain(crystals);
+        let boats = self.boats.iter().map(|b| (b.id, b.body.position));
+        let mut all = players
+            .chain(monsters)
+            .chain(animals)
+            .chain(crystals)
+            .chain(boats);
         let is_dragon = self.dragon.as_ref().is_some_and(|dragon| {
             dragon.id == target && from.distance(dragon.position) < REACH + 5.0
         });
@@ -1511,6 +1549,9 @@ impl Game {
             let is_guarded = |animal: &Animal| animal.id == target && animal.kind.has_home();
             if self.animals.iter().any(is_guarded) {
                 self.anger_golems(self.players[attacker].id, from);
+            }
+            if self.break_boat(target) {
+                return;
             }
             self.use_tool(attacker, uses);
             self.strike(target, damage, from);
@@ -1802,6 +1843,7 @@ impl Game {
     fn die(&mut self, index: usize) {
         let home = self.home(&self.players[index]);
         self.close_pockets(index);
+        self.leave_boat(index);
         let player = &mut self.players[index];
         let place = player.body.position;
         let things = player.pockets.empty();
@@ -2645,6 +2687,7 @@ impl Game {
         self.move_falling(seconds);
         self.endure(seconds);
         self.move_animals(seconds);
+        self.move_boats(seconds);
         self.grow();
         self.tick_fires(seconds);
         self.drop_leaves(seconds);
@@ -2716,6 +2759,7 @@ impl Game {
             .chain(self.animals.iter().map(Animal::entity))
             .chain(self.dragon.iter().map(Dragon::entity))
             .chain(self.crystals.iter().map(Crystal::entity))
+            .chain(self.boats.iter().map(Boat::entity))
             .chain(self.clouds.iter().map(Cloud::entity))
             .collect();
         for player in &mut self.players {
@@ -2777,6 +2821,7 @@ impl Game {
         for index in 0..self.players.len() {
             if self.players[index].gone {
                 self.close_pockets(index);
+                self.leave_boat(index);
             }
         }
         let gone: Vec<Player> = self.players.extract_if(.., |player| player.gone).collect();
@@ -2826,6 +2871,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_boxes(&self.boxes) {
             log::error!("cannot save the boxes: {error}");
+        }
+        if let Err(error) = self.save.save_boats(&self.boats) {
+            log::error!("cannot save the boats: {error}");
         }
         let placed = self.crystals.iter().filter(|c| c.pillar.is_none());
         let fight = Fight {

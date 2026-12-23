@@ -20,6 +20,21 @@ const SPRINT_FOV: f32 = 8.0;
 /// And closer while aiming.
 const DRAWN_FOV: f32 = -14.0;
 
+/// How fast a boat turns, in radians per second.
+const STEER_SPEED: f32 = 1.7;
+const BACKWARD: f64 = 0.35;
+/// Of someone sitting in a boat.
+const SEATED_EYES: f64 = 1.2;
+
+/// The boat we are in.
+pub struct Ride {
+    pub boat: u32,
+    /// We move it. If not, it is where the server says.
+    pub rows: bool,
+    pub hull: Body,
+    pub yaw: f32,
+}
+
 /// The person playing on this computer.
 pub struct Player {
     pub body: Body,
@@ -48,6 +63,7 @@ pub struct Player {
     bob: f64,
     /// How far the head still has to go up, after a step.
     climb: f64,
+    pub ride: Option<Ride>,
 }
 
 impl Player {
@@ -68,6 +84,7 @@ impl Player {
             drawn: 0.0,
             bob: 0.0,
             climb: 0.0,
+            ride: None,
         }
     }
 
@@ -75,6 +92,11 @@ impl Player {
     pub fn update(&mut self, world: &World, held_keys: &HashSet<KeyCode>, seconds: f64) -> f64 {
         let held = |key| held_keys.contains(&key);
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
+        if self.ride.is_some() {
+            let turn = axis(KeyCode::KeyD, KeyCode::KeyA) as f32;
+            self.row(world, turn, axis(KeyCode::KeyW, KeyCode::KeyS), seconds);
+            return 0.0;
+        }
         let wants = self.sprinting || held(KeyCode::ControlLeft);
         let sprints = wants && (self.can_sprint || self.flying);
         let speed = match (self.flying, sprints) {
@@ -144,6 +166,45 @@ impl Player {
         }
     }
 
+    fn row(&mut self, world: &World, turn: f32, ahead: f64, seconds: f64) {
+        let Some(ride) = &mut self.ride else {
+            return;
+        };
+        if ride.rows {
+            let turn = turn * STEER_SPEED * seconds as f32;
+            ride.yaw += turn;
+            self.camera.turn(turn, 0.0);
+            let (sin, cos) = (ride.yaw as f64).sin_cos();
+            let ahead = if ahead < 0.0 { -BACKWARD } else { ahead };
+            let push = DVec3::new(sin, 0.0, -cos) * ahead;
+            ride.hull.float(world, push, seconds);
+        }
+        self.body.position = ride.hull.position;
+        self.body.velocity = ride.hull.velocity;
+        self.body.in_water = ride.hull.in_water;
+        self.body.on_ground = false;
+        self.top = self.body.position.y;
+        let seat = protocol::seat(ride.yaw, ride.rows);
+        self.camera.position = self.body.position + seat + DVec3::Y * SEATED_EYES;
+    }
+
+    /// In a boat, or out of it.
+    pub fn sit(&mut self, ride: Option<Ride>) {
+        self.gliding = false;
+        self.flying = false;
+        self.body.velocity = DVec3::ZERO;
+        self.ride = ride;
+    }
+
+    /// The boat that someone else moves is there now.
+    pub fn follow(&mut self, position: DVec3, yaw: f32) {
+        if let Some(ride) = &mut self.ride {
+            self.camera.turn(yaw - ride.yaw, 0.0);
+            ride.yaw = yaw;
+            ride.hull.position = position;
+        }
+    }
+
     fn can_glide(&self) -> bool {
         let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
         self.has_wings && !self.body.on_ground && !is_held && !self.flying
@@ -174,6 +235,10 @@ impl Player {
     pub fn teleport(&mut self, position: DVec3) {
         self.body.position = position;
         self.body.velocity = DVec3::ZERO;
+        if let Some(ride) = &mut self.ride {
+            ride.hull.position = position;
+            ride.hull.velocity = DVec3::ZERO;
+        }
         self.gliding = false;
         self.top = position.y;
     }
@@ -191,6 +256,43 @@ mod tests {
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
     use world::{Block, Chunk};
+
+    #[test]
+    fn a_boat_takes_us_where_it_points() {
+        let mut world = World::default();
+        let lake = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        world.columns.insert(IVec2::ZERO, lake);
+        for i in 0..32 * 32 {
+            world.set_block(IVec3::new(i % 32, 9, i / 32), Block::Water);
+        }
+        let start = DVec3::new(6.0, 9.76, 16.0);
+        let ride = |rows| Ride {
+            boat: 1,
+            rows,
+            hull: Body::new(start, 0.69, 0.56),
+            yaw: std::f32::consts::FRAC_PI_2,
+        };
+        let mut player = Player::new(start);
+        player.sit(Some(ride(true)));
+        for _ in 0..120 {
+            let fallen = player.update(&world, &HashSet::from([KeyCode::KeyW]), 1.0 / 60.0);
+            assert_eq!(fallen, 0.0);
+        }
+        assert!(player.body.position.x > 12.0, "{}", player.body.position);
+        assert!((player.body.position.z - 16.0).abs() < 0.1);
+        let looked = player.camera.yaw;
+        player.update(&world, &HashSet::from([KeyCode::KeyD]), 0.1);
+        assert!(player.camera.yaw > looked, "we turn with the boat");
+
+        // The second one only follows.
+        player.sit(Some(ride(false)));
+        player.follow(start + DVec3::X, 2.0);
+        player.update(&world, &HashSet::from([KeyCode::KeyW]), 0.1);
+        assert_eq!(player.body.position, start + DVec3::X);
+        player.sit(None);
+        player.update(&world, &HashSet::from([KeyCode::KeyW]), 0.1);
+        assert_ne!(player.body.position, start + DVec3::X);
+    }
 
     #[test]
     fn wings_open_in_the_air_and_only_hurt_when_we_crash() {

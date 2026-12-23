@@ -72,7 +72,7 @@ When you die, what you had stays there for 5 minutes.
 | Mouse | Look around |
 | W A S D (by position: Z Q S D on AZERTY) | Move |
 | Space | Jump, swim up, fly up |
-| Left Shift | Dive, fly down |
+| Left Shift | Dive, fly down, get out of a boat |
 | Space in the air, with elytra on | Glide. Look down to go faster, up to climb. Right button with a firework rocket: go faster |
 | Left Ctrl, or forward twice | Sprint |
 | F | Fly, in creative mode |

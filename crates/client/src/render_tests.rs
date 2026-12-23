@@ -399,6 +399,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Player {
             hidden: false,
             gliding: false,
+            sitting: false,
             held: Block::IronPickaxe,
             armor: Armor {
                 helmet: Block::IronHelmet,
@@ -723,6 +724,71 @@ fn an_outer_island_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn boats_are_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    for square in columns_around(world::VIEW_COLUMNS + 1) {
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        terrain.insert(square, air);
+    }
+    for (x, z) in (-40..40).flat_map(|x| (-50..30).map(move |z| (x, z))) {
+        terrain.set_block(IVec3::new(x, 18, z), Block::Sand);
+        terrain.set_block(IVec3::new(x, 19, z), Block::Water);
+        terrain.set_block(IVec3::new(x, 20, z), Block::Water);
+    }
+    let mut camera = Camera::new(DVec3::new(0.5, 22.6, 1.0));
+    camera.turn(0.0, -0.4);
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let entity = |id, kind, position, yaw| Entity {
+        id,
+        kind,
+        position,
+        yaw,
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    let friend = |leggings| EntityKind::Player {
+        hidden: false,
+        gliding: false,
+        sitting: true,
+        held: Block::Air,
+        armor: Armor {
+            helmet: Block::Air,
+            chestplate: Block::Air,
+            leggings,
+            boots: leggings,
+        },
+    };
+    let full = (DVec3::new(-0.8, 20.76, -3.0), 1.9);
+    let mut creatures = Creatures::default();
+    creatures.receive(vec![
+        entity(1, EntityKind::Boat {}, full.0, full.1),
+        entity(
+            2,
+            friend(Block::Air),
+            full.0 + protocol::seat(full.1, true),
+            full.1,
+        ),
+        entity(
+            3,
+            friend(Block::IronLeggings),
+            full.0 + protocol::seat(full.1, false),
+            full.1,
+        ),
+        entity(4, EntityKind::Boat {}, DVec3::new(2.4, 20.76, -4.0), 0.5),
+    ]);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "boats");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_city_of_the_end_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
@@ -750,6 +816,7 @@ fn a_city_of_the_end_is_drawn() {
         kind: EntityKind::Player {
             hidden: false,
             gliding,
+            sitting: false,
             held: Block::FireworkRocket,
             armor: Armor {
                 helmet: Block::Air,

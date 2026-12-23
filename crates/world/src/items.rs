@@ -22,7 +22,7 @@ impl Block {
             || (Self::Shears as u16..=Self::Carrot as u16).contains(&(self as u16))
             || (Self::Bow as u16..=Self::EnderPearl as u16).contains(&(self as u16))
             || self.armor().is_some()
-            || self == Self::ShulkerShell
+            || matches!(self, Self::ShulkerShell | Self::Boat)
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
             || matches!(
@@ -40,7 +40,7 @@ impl Block {
     /// How many fit in a slot.
     pub fn most_in_slot(self) -> u32 {
         match self {
-            Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox => 1,
+            Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox | Self::Boat => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket => 16,
             _ if self.is_bottled() => 1,

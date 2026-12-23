@@ -111,6 +111,7 @@ impl Creature {
             EntityKind::Enderman { .. } => (0.4, 2.8),
             EntityKind::Dragon {} => (2.6, 3.2),
             EntityKind::Crystal {} => (1.0, 2.0),
+            EntityKind::Boat {} => (0.75, 0.6),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
                 species: Species::Chicken {},
@@ -208,6 +209,8 @@ impl Creatures {
                         | EntityKind::Slime { .. }
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
+                        | EntityKind::Boat {}
+                        | EntityKind::Player { sitting: true, .. }
                         | EntityKind::Orb {}
                         | EntityKind::Breath {}
                         | EntityKind::Cloud {}
@@ -220,10 +223,32 @@ impl Creatures {
             .collect()
     }
 
-    /// The first one along a line, and its distance.
-    pub fn pointed(&self, start: DVec3, look: Vec3, reach: f64) -> Option<(u32, f64)> {
+    /// We know better than the server where the boat that we row is, and who is in it.
+    pub fn move_boat(&mut self, id: u32, position: DVec3, yaw: f32) {
+        let Some(boat) = self.0.get_mut(&id) else {
+            return;
+        };
+        let known = boat.last.position;
+        (boat.position, boat.yaw) = (position, yaw);
+        for creature in self.0.values_mut() {
+            let is_sitting = matches!(creature.kind, EntityKind::Player { sitting: true, .. });
+            if is_sitting && creature.last.position.distance(known) < 1.0 {
+                creature.position = position + protocol::seat(yaw, false);
+            }
+        }
+    }
+
+    /// The first one along a line, and its distance. Not `ours`, the boat we are in.
+    pub fn pointed(
+        &self,
+        start: DVec3,
+        look: Vec3,
+        reach: f64,
+        ours: Option<u32>,
+    ) -> Option<(u32, f64)> {
         self.0
             .iter()
+            .filter(|(id, _)| Some(**id) != ours)
             .filter_map(|(id, creature)| {
                 let (half_width, height) = creature.size();
                 let body = Body::new(creature.position, half_width, height);
@@ -256,11 +281,11 @@ mod tests {
         let mut creatures = Creatures::default();
         creatures.receive(vec![zombie(1, 3.0), zombie(2, 2.0), zombie(3, -1.0)]);
         let eyes = DVec3::new(0.0, 1.6, 0.0);
-        let (id, distance) = creatures.pointed(eyes, Vec3::X, 5.0).unwrap();
+        let (id, distance) = creatures.pointed(eyes, Vec3::X, 5.0, None).unwrap();
         assert_eq!(id, 2);
         assert!((distance - 1.6).abs() < 1e-6);
-        assert!(creatures.pointed(eyes, Vec3::X, 1.0).is_none());
-        assert!(creatures.pointed(eyes, Vec3::Y, 5.0).is_none());
+        assert!(creatures.pointed(eyes, Vec3::X, 1.0, None).is_none());
+        assert!(creatures.pointed(eyes, Vec3::X, 1.7, Some(2)).is_none());
     }
 
     #[test]

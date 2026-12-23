@@ -1157,6 +1157,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = rough(shade([158, 114, 160], light), x, y, 0.12);
             return if is_shell { opaque(color) } else { [0; 4] };
         }
+        Block::Boat => {
+            let away = (x * 2 - 15).abs();
+            let is_hull = (7..13).contains(&y) && away <= 15 - (y - 8).max(0) * 2;
+            let is_inside = y == 7 && away < 12;
+            let light = match (is_inside, y % 2) {
+                (true, _) => 0.55,
+                (_, 0) => 0.86,
+                _ => 1.0,
+            };
+            let color = rough(shade([176, 136, 84], light), x, y, 0.12);
+            return if is_hull { opaque(color) } else { [0; 4] };
+        }
         Block::Elytra => {
             let away = (x * 2 - 15).abs() / 2;
             // Two wings that part toward the bottom.

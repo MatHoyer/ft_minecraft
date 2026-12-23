@@ -16,6 +16,11 @@ const CURRENT_SPEED: f64 = 1.4;
 const LAVA_SLOWDOWN: f64 = 0.35;
 /// Of soul sand.
 const SAND_SLOWDOWN: f64 = 0.5;
+/// Of boats, in blocks per second.
+const ROW_SPEED: f64 = 8.0;
+const DRAG_SPEED: f64 = 1.2;
+/// How deep the bottom of a boat is.
+const DRAFT: f64 = 0.12;
 /// Water slows walking down.
 const WATER_SLOWDOWN: f64 = 0.7;
 /// Bigger moves are cut into pieces, or they would jump over walls.
@@ -154,6 +159,41 @@ impl Body {
         }
         let mut travel = self.velocity * seconds;
         travel.y = travel_y.unwrap_or(travel.y);
+        self.travel(world, travel);
+    }
+
+    /// Moves a boat, `push` being from 0 to 1 long.
+    pub fn float(&mut self, world: &World, push: DVec3, seconds: f64) {
+        let here = self.position.floor().as_ivec3();
+        let water = world.block(here);
+        let above = world.block(here + IVec3::Y);
+        self.in_water = water.is_water();
+        self.in_lava = false;
+        let (wanted, hold) = if self.in_water {
+            let surface = match above.is_water() {
+                true => 2.0,
+                false => water.fullness() as f64,
+            };
+            let left = here.y as f64 + surface - DRAFT - self.position.y;
+            let rise = (left * 8.0).clamp(-2.0, 4.0);
+            self.velocity.y += (rise - self.velocity.y) * (1.0 - (-10.0 * seconds).exp());
+            let current = crate::current(world, here) * CURRENT_SPEED;
+            (push * ROW_SPEED + current, 1.2)
+        } else {
+            self.velocity.y = (self.velocity.y - GRAVITY * seconds).max(-MAX_FALL_SPEED);
+            match self.on_ground {
+                true => (push * DRAG_SPEED, 6.0),
+                false => (self.velocity, 0.0),
+            }
+        };
+        let grip = 1.0 - (-hold * seconds).exp();
+        self.velocity.x += (wanted.x - self.velocity.x) * grip;
+        self.velocity.z += (wanted.z - self.velocity.z) * grip;
+        self.travel(world, self.velocity * seconds);
+    }
+
+    /// Goes there, up to the first walls.
+    fn travel(&mut self, world: &World, travel: DVec3) {
         let pieces = (travel.abs().max_element() / MAX_STEP).ceil().max(1.0);
         self.on_ground = false;
         self.blocked = false;
@@ -426,6 +466,41 @@ mod tests {
             walk: DVec3::X * x,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn boats_float_are_rowed_and_stop_at_the_shore() {
+        let mut world = flat_world();
+        for i in 0..24 * 32 {
+            for y in [7, 8, 9] {
+                world.set_block(IVec3::new(i % 24, y, i / 24), Block::Water);
+            }
+        }
+        for per_second in [20.0, 60.0] {
+            // Dropped from above, and from under water.
+            for y in [14.0, 7.2] {
+                let mut boat = Body::new(DVec3::new(3.0, y, 16.0), 0.69, 0.56);
+                for _ in 0..(4.0 * per_second) as u32 {
+                    boat.float(&world, DVec3::ZERO, 1.0 / per_second);
+                }
+                assert!((boat.position.y - 9.76).abs() < 0.02, "{}", boat.position);
+                for _ in 0..(2.0 * per_second) as u32 {
+                    boat.float(&world, DVec3::X, 1.0 / per_second);
+                }
+                let far = boat.position.x - 3.0;
+                assert!((7.0..14.0).contains(&far), "{far}");
+                for _ in 0..(6.0 * per_second) as u32 {
+                    boat.float(&world, DVec3::X, 1.0 / per_second);
+                }
+                assert!((boat.position.x - 23.31).abs() < 0.01, "{}", boat.position);
+            }
+        }
+        // Hard to move on the ground.
+        let mut boat = Body::new(DVec3::new(26.0, 10.0, 16.0), 0.69, 0.56);
+        for _ in 0..60 {
+            boat.float(&world, DVec3::Z, 1.0 / 60.0);
+        }
+        assert!((16.3..17.3).contains(&boat.position.z), "{}", boat.position);
     }
 
     #[test]
