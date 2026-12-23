@@ -193,7 +193,7 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         Biome::Swamp => (0.2, &[TallGrass, Fern], &[BrownMushroom, BlueFlower]),
         Biome::SequoiaForest => (0.25, &[Fern], &[BrownMushroom, RedMushroom]),
         Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
-        Biome::Nether => return None,
+        Biome::Nether | Biome::End => return None,
     };
     if random.part() > density {
         return None;
@@ -236,7 +236,7 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
             Biome::Swamp => (0.35, swamp_oak),
             Biome::SequoiaForest => (0.7, sequoia),
             Biome::Mountains if surface.ground < 115 => (0.25, sequoia),
-            Biome::Mountains | Biome::Nether => continue,
+            Biome::Mountains | Biome::Nether | Biome::End => continue,
         };
         let is_wet = surface.ground <= SEA_LEVEL;
         if chance > share

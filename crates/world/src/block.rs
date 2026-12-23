@@ -194,11 +194,16 @@ pub enum Block {
     BlazeRod,
     BlazePowder,
     EyeOfEnder,
+    StoneBrick,
+    EndStone,
+    EndFrame,
+    FullEndFrame,
+    EndPortal,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 190] = {
+    pub const ALL: [Self; 195] = {
         use Block::*;
         [
             Air,
@@ -391,6 +396,11 @@ impl Block {
             BlazeRod,
             BlazePowder,
             EyeOfEnder,
+            StoneBrick,
+            EndStone,
+            EndFrame,
+            FullEndFrame,
+            EndPortal,
         ]
     };
 
@@ -436,6 +446,7 @@ impl Block {
         ) && !self.is_plant()
             && !self.is_liquid()
             && !self.is_portal()
+            && self != Self::EndPortal
     }
 
     /// Completely hides what is behind.
@@ -460,7 +471,8 @@ impl Block {
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
         match self.base() {
-            Bedrock => f64::INFINITY,
+            Bedrock | EndFrame | FullEndFrame => f64::INFINITY,
+            EndStone => 3.0,
             Obsidian => 50.0,
             Spawner => 5.0,
             NetherBrick => 2.0,
@@ -473,7 +485,7 @@ impl Block {
             Bed => 0.2,
             Tnt => 0.0,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
-            Stone => 1.5,
+            Stone | StoneBrick => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
             Sandstone | Wool => 0.8,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland | Gravel => {
@@ -490,12 +502,12 @@ impl Block {
 
     /// Explosions leave it there.
     pub fn is_blast_proof(self) -> bool {
-        matches!(self, Self::Obsidian | Self::Bedrock)
+        self == Self::Obsidian || self.hardness().is_infinite()
     }
 
     /// Can be pointed at, and broken unless it is bedrock.
     pub fn is_breakable(self) -> bool {
-        self != Self::Air && !self.is_liquid() && !self.is_portal()
+        self != Self::Air && !self.is_liquid() && !self.is_portal() && self != Self::EndPortal
     }
 }
 
@@ -508,11 +520,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::EyeOfEnder),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::EndPortal), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

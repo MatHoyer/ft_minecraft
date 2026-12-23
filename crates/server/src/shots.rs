@@ -13,6 +13,8 @@ const SECONDS_IN_WALL: f64 = 60.0;
 /// It must have left the hands of who shot it.
 const SECONDS_TO_LEAVE: f64 = 0.3;
 const FORGOTTEN: f64 = 20.0;
+/// For how long it moves.
+pub const SECONDS_OF_EYE: f64 = 2.0;
 
 #[derive(Debug, PartialEq)]
 pub enum End {
@@ -32,6 +34,8 @@ pub enum ShotKind {
     Ember,
     /// Of a ghast: explodes.
     Fireball,
+    /// An eye of ender: shows the way.
+    Eye,
 }
 
 pub struct Shot {
@@ -69,7 +73,7 @@ impl Shot {
     /// Faster arrows hurt more.
     pub fn damage(&self) -> u8 {
         match self.kind {
-            ShotKind::Ember | ShotKind::Pearl => 5,
+            ShotKind::Ember | ShotKind::Pearl | ShotKind::Eye => 5,
             ShotKind::Fireball => 6,
             ShotKind::Arrow => (self.velocity.length() / 10.0).ceil() as u8,
         }
@@ -77,6 +81,16 @@ impl Shot {
 
     pub fn tick(&mut self, world: &World, bodies: &[(u32, Body)], seconds: f64) -> End {
         self.age += seconds;
+        if self.kind == ShotKind::Eye {
+            // Through anything, then it waits a bit.
+            if self.age < SECONDS_OF_EYE {
+                self.position += self.velocity * seconds;
+            }
+            return match self.age < SECONDS_OF_EYE + 1.0 {
+                true => End::None,
+                false => End::Gone,
+            };
+        }
         if let Some(wall) = self.wall {
             if self.age > SECONDS_IN_WALL {
                 return End::Gone;
@@ -127,6 +141,9 @@ impl Shot {
                 ShotKind::Arrow => EntityKind::Arrow {},
                 ShotKind::Pearl => EntityKind::Item {
                     block: Block::EnderPearl,
+                },
+                ShotKind::Eye => EntityKind::Item {
+                    block: Block::EyeOfEnder,
                 },
                 ShotKind::Ember => EntityKind::Fireball { big: false },
                 ShotKind::Fireball => EntityKind::Fireball { big: true },

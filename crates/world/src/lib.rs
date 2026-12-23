@@ -27,7 +27,7 @@ pub use items::Tool;
 pub use liquids::{current, flow};
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
-pub use portal::{is_portal_whole, open_portal, portal_blocks};
+pub use portal::{END_FRAMES, end_portal, is_portal_whole, open_portal, portal_blocks};
 pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
 pub use smelting::SECONDS_TO_SMELT;
@@ -56,10 +56,14 @@ pub struct World {
 }
 
 impl World {
-    /// Air where nothing is loaded. Stone under the world, so nobody draws its bottom.
+    /// Air where nothing is loaded. Stone under the world, so nobody draws its bottom,
+    /// but nothing under the End.
     pub fn block(&self, position: IVec3) -> Block {
         if position.y < 0 {
-            return Block::Stone;
+            return match Realm::at(position.x) {
+                Realm::End => Block::Air,
+                _ => Block::Stone,
+            };
         }
         let (chunk, local) = split(position);
         self.chunk(chunk)

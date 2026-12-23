@@ -169,6 +169,12 @@ mod tests {
     use world::Chunk;
 
     #[test]
+    fn no_block_is_too_bright() {
+        let brightest = Block::ALL.map(Block::light).into_iter().max();
+        assert_eq!(brightest.map(|light| light as i32), Some(BRIGHTEST));
+    }
+
+    #[test]
     fn light_goes_around_walls_and_into_the_next_column() {
         let mut world = World::default();
         for x in 0..2 {

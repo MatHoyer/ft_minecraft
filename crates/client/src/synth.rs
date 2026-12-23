@@ -263,7 +263,7 @@ const DREAMY: &[i32] = &[0, 2, 4, 6, 7, 9, 11];
 const STRANGE: &[i32] = &[0, 2, 3, 6, 7, 8];
 
 /// In the same order as the biomes of the generator.
-const STYLES: [Style; 10] = [
+const STYLES: [Style; 11] = [
     // Islands
     Style {
         root: 196.0,
@@ -371,6 +371,17 @@ const STYLES: [Style; 10] = [
         seconds_per_beat: 1.3,
         density: 0.22,
         ring: 3.8,
+        richness: 0.6,
+        nature: Nature::Wind,
+    },
+    // End
+    Style {
+        root: 98.0,
+        scale: STRANGE,
+        chords: [0, 4, 1, 5],
+        seconds_per_beat: 1.7,
+        density: 0.16,
+        ring: 5.0,
         richness: 0.6,
         nature: Nature::Wind,
     },
@@ -528,7 +539,7 @@ mod tests {
 
     #[test]
     fn every_biome_has_its_own_music_that_loops() {
-        let songs: Vec<Vec<f32>> = (0..10).map(music).collect();
+        let songs: Vec<Vec<f32>> = (0..11).map(music).collect();
         for (i, song) in songs.iter().enumerate() {
             let loudest = song.iter().fold(0.0f32, |a, b| a.max(b.abs()));
             assert!((0.1..1.2).contains(&loudest), "{i}: {loudest}");

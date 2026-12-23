@@ -67,7 +67,7 @@ Part 4, survival:
 Part 5, the way to the dragon:
 
 18. [x] Nether: portal, fortress, blazes, ghasts, piglins
-19. [ ] Eyes of ender, stronghold, end portal
+19. [x] Eyes of ender, stronghold, end portal
 20. [ ] The End: ender dragon, crystals, victory
 
 Part 6, a richer world:

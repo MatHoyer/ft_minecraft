@@ -1,6 +1,6 @@
 use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind, Stack};
-use world::{Body, Motion, World};
+use world::{Body, Motion, Realm, World};
 
 /// So that players see it fall before it jumps in their pocket.
 const PICKUP_DELAY: f64 = 0.4;
@@ -42,7 +42,7 @@ impl Item {
     pub fn tick(&mut self, world: &World, seconds: f64) -> bool {
         self.age += seconds;
         self.body.step(world, Motion::default(), seconds);
-        self.age < LIFETIME && !self.body.in_lava
+        self.age < LIFETIME && !self.body.in_lava && self.body.position.y > Realm::VOID
     }
 
     pub fn can_be_picked_up(&self) -> bool {

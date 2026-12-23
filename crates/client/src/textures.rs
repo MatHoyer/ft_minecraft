@@ -335,6 +335,48 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 0.5,
             ))
         }
+        StoneBrick => {
+            let shift = if y < 8 { 0 } else { 8 };
+            let is_joint = y % 8 == 7 || (x + shift) % 16 == 15;
+            let is_lit = y % 8 == 0 || (x + shift) % 16 == 0;
+            let light = match (is_joint, is_lit) {
+                (true, _) => 0.7,
+                (_, true) => 1.08,
+                _ => 0.96,
+            };
+            opaque(rough(shade(STONE, light), x, y, 0.12))
+        }
+        EndStone => {
+            let hole = soft(x, y, 37) > 0.64;
+            let color = if hole {
+                [204, 206, 150]
+            } else {
+                [222, 224, 168]
+            };
+            opaque(rough(color, x, y, 0.14))
+        }
+        EndFrame | FullEndFrame => {
+            let distance = (x * 2 - 15).abs().max((y * 2 - 15).abs());
+            let is_pupil = (x * 2 - 15).abs() < 3;
+            let color = match (side, distance) {
+                (Side::Top, ..8) if block == FullEndFrame && is_pupil => [22, 36, 32],
+                (Side::Top, ..8) if block == FullEndFrame => [112, 190, 124],
+                (Side::Top, ..8) => [30, 46, 42],
+                (Side::Top, _) => [92, 138, 112],
+                (Side::Around, _) if y < 5 => [92, 138, 112],
+                _ => [214, 216, 162],
+            };
+            opaque(rough(color, x, y, 0.16))
+        }
+        EndPortal => {
+            let star = random(x, y, 38);
+            opaque(match star {
+                0.95.. => [150, 226, 206],
+                0.9..0.95 => [92, 108, 178],
+                0.84..0.9 => [48, 74, 96],
+                _ => rough([12, 14, 26], x, y, 0.4),
+            })
+        }
         Netherrack => {
             let light = 0.72 + soft(x, y, 33) * 0.35 + random(x / 2, y, 33) * 0.25;
             opaque(rough(shade([128, 58, 56], light), x, y, 0.3))

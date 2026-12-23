@@ -225,7 +225,7 @@ fn build(terrain: &mut Terrain, device: &wgpu::Device, renderer: &mut Renderer, 
     let start = Instant::now();
     while !terrain.is_ready(camera) {
         assert!(
-            start.elapsed() < Duration::from_secs(60),
+            start.elapsed() < Duration::from_secs(20),
             "loading is stuck"
         );
         terrain.update(device, &mut renderer.chunks, camera);
@@ -574,4 +574,54 @@ fn the_nether_is_drawn() {
         }
     }
     render(&device, &queue, &mut renderer, &camera, &boxes, "nether");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_way_to_the_end_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let center = worldgen::Stronghold::closest(42, DVec3::ZERO).center;
+    let mut terrain = Terrain::new();
+    let place = center.as_dvec3() + DVec3::new(-5.0, 5.2, 5.5);
+    load(&mut terrain, Generator::new(42), place);
+    for side in world::END_FRAMES {
+        terrain.set_block(center + IVec3::Y + side, Block::FullEndFrame);
+    }
+    for side in world::columns_around(1) {
+        let portal = center + IVec3::new(side.x, 1, side.y);
+        terrain.set_block(portal, Block::EndPortal);
+    }
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(std::f32::consts::FRAC_PI_4, -0.6);
+    let mut boxes = Boxes::default();
+    for side in world::columns_around(1) {
+        let portal = center + IVec3::new(side.x, 1, side.y);
+        let corner = camera.chunk_corner();
+        boxes.furniture(Block::EndPortal, 0, portal, corner, Light::FULL);
+    }
+    render(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        "stronghold",
+    );
+
+    let mut terrain = Terrain::new();
+    let place = worldgen::ARRIVAL.as_dvec3() + DVec3::new(20.0, 22.0, 30.0);
+    load(&mut terrain, Generator::new(42), place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(-std::f32::consts::FRAC_PI_4 * 1.3, -0.25);
+    render(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &Boxes::default(),
+        "end",
+    );
 }

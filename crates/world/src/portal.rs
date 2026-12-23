@@ -1,4 +1,5 @@
-//! Doors to the Nether: a frame of obsidian, lit with a fire.
+//! Doors to the Nether: a frame of obsidian, lit with a fire. And the one to the
+//! End: twelve frames, each with an eye.
 
 use glam::IVec3;
 
@@ -54,6 +55,31 @@ pub fn open_portal(world: &World, fire: IVec3) -> (Block, Vec<IVec3>) {
         }
     }
     (Block::Air, Vec::new())
+}
+
+/// Around the middle of the portal to the End.
+pub const END_FRAMES: [IVec3; 12] = {
+    let mut frames = [IVec3::ZERO; 12];
+    let mut i = 0;
+    while i < 3 {
+        let along = i as i32 - 1;
+        frames[i] = IVec3::new(along, 0, -2);
+        frames[i + 3] = IVec3::new(along, 0, 2);
+        frames[i + 6] = IVec3::new(-2, 0, along);
+        frames[i + 9] = IVec3::new(2, 0, along);
+        i += 1;
+    }
+    frames
+};
+
+/// The middle of the portal that this frame completes.
+pub fn end_portal(world: &World, frame: IVec3) -> Option<IVec3> {
+    let is_full = |center: &IVec3| {
+        END_FRAMES
+            .iter()
+            .all(|side| world.block(center + side) == Block::FullEndFrame)
+    };
+    END_FRAMES.iter().map(|side| frame - side).find(is_full)
 }
 
 /// The blocks of a new one of the usual size, from its lowest inner corner.
