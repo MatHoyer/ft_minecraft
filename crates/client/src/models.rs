@@ -1670,6 +1670,12 @@ impl Boxes {
                 let place = Mat4::from_translation(position + Vec3::Y * 0.12);
                 self.part(place * spin, Vec3::splat(-0.07), Vec3::splat(0.07), look);
             }
+            // The knot, on a fence.
+            EntityKind::Lead { holder: 0, .. } => {
+                let (min, max) = (Vec3::new(-0.16, 0.5, -0.16), Vec3::new(0.16, 0.7, 0.16));
+                self.part(feet, min, max, plain([124, 88, 58]));
+            }
+            EntityKind::Lead { .. } => {}
             EntityKind::Bobber { .. } => {
                 let mut part = |min: [f32; 3], max: [f32; 3], look| {
                     self.part(feet, min.into(), max.into(), look);

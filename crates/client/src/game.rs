@@ -834,7 +834,9 @@ impl Game {
         }
         if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
-            && self.terrain.world.block(hit.block).is_used_by_hand()
+            && (self.terrain.world.block(hit.block).is_used_by_hand()
+                || self.terrain.world.block(hit.block).is_fence()
+                    && self.creatures.is_lead_for(hit.block))
         {
             self.swing = SWING_SECONDS;
             // Once per press.

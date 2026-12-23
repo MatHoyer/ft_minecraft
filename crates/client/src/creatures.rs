@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use glam::{DVec3, Vec3};
+use glam::{DVec3, IVec3, Vec3};
 use protocol::{Entity, EntityKind, Species};
 use world::Body;
 
@@ -177,6 +177,7 @@ impl Creature {
             | EntityKind::Breath {}
             | EntityKind::Cloud {}
             | EntityKind::Bobber { .. }
+            | EntityKind::Lead { .. }
             | EntityKind::Trident {}
             | EntityKind::Arrow {} => (0.0, 0.0),
         }
@@ -235,19 +236,38 @@ impl Creatures {
         })
     }
 
+    /// Whether a click on the fence there is for animals: ours, or those there.
+    pub fn is_lead_for(&self, fence: IVec3) -> bool {
+        self.0.values().any(|lead| match lead.kind {
+            EntityKind::Lead { holder: 0, .. } => lead.position.floor().as_ivec3() == fence,
+            // We are not in the list.
+            EntityKind::Lead { holder, .. } => !self.0.contains_key(&holder),
+            _ => false,
+        })
+    }
+
     /// The lines of those who fish: from their hand to the bobber. `ours` starts
-    /// at our hand.
+    /// at our hand. And those of leads.
     pub fn lines(&self, ours: DVec3) -> impl Iterator<Item = (DVec3, DVec3)> {
         self.0.values().filter_map(move |bobber| {
-            let EntityKind::Bobber { owner } = bobber.kind else {
-                return None;
+            let (owner, end) = match bobber.kind {
+                EntityKind::Bobber { owner } => (owner, bobber.position + DVec3::Y * 0.2),
+                EntityKind::Lead { animal, holder } => {
+                    let animal = self.0.get(&animal)?;
+                    let neck = animal.position + DVec3::Y * animal.size().1 * 0.65;
+                    if holder == 0 {
+                        return Some((bobber.position + DVec3::Y * 0.6, neck));
+                    }
+                    (holder, neck)
+                }
+                _ => return None,
             };
             // We are not in the list.
             let hand = self.0.get(&owner).map_or(ours, |owner| {
                 let (sin, cos) = (owner.yaw as f64).sin_cos();
                 owner.position + DVec3::new(cos * 0.35 + sin * 0.75, 1.25, sin * 0.35 - cos * 0.75)
             });
-            Some((hand, bobber.position + DVec3::Y * 0.2))
+            Some((hand, end))
         })
     }
 
@@ -275,6 +295,7 @@ impl Creatures {
                         | EntityKind::Minecart {}
                         | EntityKind::ChestMinecart {}
                         | EntityKind::Bobber { .. }
+                        | EntityKind::Lead { .. }
                         | EntityKind::Player { sitting: true, .. }
                         | EntityKind::Orb {}
                         | EntityKind::Breath {}

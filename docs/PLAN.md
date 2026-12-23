@@ -140,6 +140,7 @@ Part 6, a richer world:
 86. [x] Monsters in armor, and small zombies
 87. [x] Jukeboxes, discs and iron doors
 88. [x] Enchanted books, and librarians who sell them
+89. [x] Leads
 
 ## Rules
 

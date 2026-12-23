@@ -168,7 +168,7 @@ impl Game {
 
     /// Where the owner of this wolf or cat is, when it has to join them.
     pub(super) fn owner_to_join(&self, wolf: &Animal) -> Option<DVec3> {
-        if !wolf.kind.is_pet() || wolf.owner.is_empty() || wolf.is_sitting {
+        if !wolf.kind.is_pet() || wolf.owner.is_empty() || wolf.is_sitting || wolf.lead.is_some() {
             return None;
         }
         let is_owner = |player: &&Player| player.name == wolf.owner && player.travel.is_none();

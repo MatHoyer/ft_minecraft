@@ -1807,6 +1807,16 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => opaque(rough([54, 54, 62], x, y, 0.12)),
             };
         }
+        Block::Lead => {
+            // A loop, then the rest of the rope.
+            let away = glam::Vec2::new(x as f32 - 9.5, y as f32 - 5.5).length();
+            let is_loop = (2.6..4.4).contains(&away);
+            let is_rope = x < 8 && (x + y - 15).abs() < 2 && y > 7;
+            return match is_loop || is_rope {
+                true => opaque(rough([150, 108, 70], x + y, y, 0.2)),
+                false => [0; 4],
+            };
+        }
         Block::Map => {
             let edge = x.min(15 - x).min(y.min(15 - y));
             let land = soft(x + 3, y, 71) + soft(x, y + 5, 72);

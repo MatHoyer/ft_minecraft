@@ -133,6 +133,11 @@ enum Shape {
 }
 
 impl Block {
+    /// Animals can be tied to it.
+    pub fn is_fence(self) -> bool {
+        self.shape() == Some(Shape::Fence)
+    }
+
     fn shape(self) -> Option<Shape> {
         // Asked for each block of the world: the others must be quick.
         if (self as u16) < Self::StoneSlab as u16 || self.base() == Self::Torch {
