@@ -507,6 +507,61 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         IronOre => opaque(ore([204, 172, 148])),
         GoldOre => opaque(ore([232, 204, 104])),
         DiamondOre => opaque(ore([126, 208, 208])),
+        LapisOre => opaque(ore([58, 88, 190])),
+        SugarCane => {
+            // Three stalks with joints.
+            let stalk = [(3, 0), (8, 5), (12, 2)]
+                .iter()
+                .find(|(at, _)| (x - at).abs() < 2);
+            let Some((at, shift)) = stalk else {
+                return [0; 4];
+            };
+            if x - at == 1 && (y + shift) % 7 != 3 {
+                return [0; 4];
+            }
+            let is_joint = (y + shift) % 7 == 3;
+            let color = if is_joint {
+                [188, 206, 140]
+            } else {
+                [134, 182, 98]
+            };
+            opaque(rough(color, x, y, 0.16))
+        }
+        Bookshelf if side == Side::Around => {
+            let row = y % 8;
+            if row == 0 || row == 7 {
+                return opaque(rough([176, 142, 98], x, y / 4, 0.12));
+            }
+            const COVERS: [Color; 5] = [
+                [142, 62, 56],
+                [62, 92, 134],
+                [78, 116, 70],
+                [150, 118, 66],
+                [98, 72, 116],
+            ];
+            // Not all of the same height.
+            let book = x / 2 + y / 8 * 8;
+            let is_gap = row == 1 && random(book, 0, 41) > 0.5 || x == 15 && row < 4;
+            let cover = COVERS[(random(book, 0, 40) * 4.99) as usize];
+            opaque(match is_gap {
+                true => [54, 42, 32],
+                false => rough(shade(cover, if x % 2 == 0 { 1.1 } else { 0.86 }), x, y, 0.1),
+            })
+        }
+        Bookshelf => paint_block(Planks, side, x, y),
+        EnchantingTable => {
+            let distance = (x * 2 - 15).abs().max((y * 2 - 15).abs());
+            let is_gem = (x * 2 - 15).abs() > 10 && (y * 2 - 15).abs() > 10;
+            let color = match side {
+                Side::Top if is_gem => [116, 214, 206],
+                Side::Top if distance < 7 => [226, 216, 190],
+                Side::Top => [164, 48, 52],
+                Side::Around if y < 3 => [164, 48, 52],
+                Side::Around if y < 6 && !(2..14).contains(&x) => [116, 214, 206],
+                _ => return paint_block(Obsidian, side, x, y),
+            };
+            opaque(rough(color, x, y, 0.12))
+        }
         OakLog => opaque(log([118, 96, 70], [180, 150, 106])),
         JungleLog => opaque(log([104, 90, 62], [168, 132, 102])),
         SequoiaLog => opaque(log([122, 82, 64], [182, 126, 100])),
@@ -745,6 +800,32 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => 0.76,
             };
             return opaque(rough(shade([64, 200, 110], light), x, y, 0.12));
+        }
+        Block::Lapis => return lump([52, 84, 196], x, y),
+        Block::Paper => {
+            let is_sheet = (3..13).contains(&x) && (2..14).contains(&y) && x + y > 6;
+            let is_line = y % 3 == 1 && (5..11).contains(&x) && y > 4;
+            let color = if is_line {
+                [204, 204, 200]
+            } else {
+                [240, 238, 230]
+            };
+            return if is_sheet {
+                opaque(rough(color, x, y, 0.05))
+            } else {
+                [0; 4]
+            };
+        }
+        Block::Book => {
+            if !(3..13).contains(&x) || !(2..15).contains(&y) {
+                return [0; 4];
+            }
+            let color = match (x, y) {
+                (_, 12 | 13) if x > 3 => [236, 230, 212],
+                (3 | 4, _) => [98, 58, 36],
+                _ => [138, 84, 52],
+            };
+            return opaque(rough(color, x, y, 0.12));
         }
         Block::GlowstoneDust => return heap([240, 200, 116], x, y),
         Block::BlazePowder => return heap([242, 168, 58], x, y),

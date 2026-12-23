@@ -795,6 +795,17 @@ impl Boxes {
                     }
                 }
             }
+            EntityKind::Orb {} => {
+                let glow = 0.75 + 0.25 * (creature.age * 5.0).sin();
+                let look = Look {
+                    tint: [(150.0 * glow) as u8, 250, 40],
+                    light: Light::FULL,
+                    ..look(Skin::White, Skin::White)
+                };
+                let spin = Mat4::from_rotation_y(creature.age * 3.0) * Mat4::from_rotation_x(0.8);
+                let place = Mat4::from_translation(position + Vec3::Y * 0.12);
+                self.part(place * spin, Vec3::splat(-0.07), Vec3::splat(0.07), look);
+            }
             EntityKind::Crystal {} => {
                 let glow = |skin: Skin| Look {
                     light: Light::FULL,

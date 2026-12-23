@@ -1,14 +1,15 @@
 use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
-use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
-use world::{Block, Body, FACINGS, Realm, World};
+use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, Stack, ToClient};
+use world::{Block, Body, FACINGS, Power, Realm, World};
 
 use worldgen::Biome;
 
 use crate::{
     hunger::{Effect, Hunger},
     network::Outbox,
+    orbs::points_to_next,
     pockets::Pockets,
     save::SavedPlayer,
 };
@@ -48,6 +49,10 @@ pub struct Player {
     /// How far they may move before we find it suspicious.
     allowance: f64,
     pub hunger: Hunger,
+    /// Their level, and the points toward the next one.
+    pub experience: (u32, u32),
+    /// Changes what tables offer.
+    pub enchantings: u32,
     /// Seconds spent in a portal. Negative right after using one, until they
     /// leave it.
     pub in_portal: f64,
@@ -93,6 +98,8 @@ impl Player {
             sent: HashSet::new(),
             allowance: MAX_SPEED,
             hunger: Hunger::new(saved.food.0, saved.food.1),
+            experience: saved.experience,
+            enchantings: id,
             in_portal: 0.0,
             travel: None,
             shown_food: u8::MAX,
@@ -145,8 +152,9 @@ impl Player {
         } else if feet == Block::Fire {
             self.fire = self.fire.max(8.0);
         }
+        let longer = self.pockets.armor_level(Power::Respiration) as f64;
         self.breath = match is_under {
-            true => (self.breath - seconds).max(0.0),
+            true => (self.breath - seconds / (1.0 + longer)).max(0.0),
             false => SECONDS_OF_BREATH,
         };
         let bubbles = (self.breath / SECONDS_OF_BREATH * BUBBLES as f64).ceil() as u8;
@@ -253,6 +261,41 @@ impl Player {
         self.pockets.block(self.selected).unwrap_or(Block::Air)
     }
 
+    pub fn held(&self) -> &Stack {
+        self.pockets.stack(self.selected)
+    }
+
+    pub fn replace_held(&mut self, stack: Stack) {
+        self.pockets.replace(self.selected, stack);
+        self.send_inventory();
+    }
+
+    /// Whether what is in hand broke after being used.
+    pub fn use_tool(&mut self, uses: u16, luck: u32) -> bool {
+        if self.in_hand().durability().is_none() {
+            return false;
+        }
+        let is_broken = self.pockets.wear_down(self.selected, uses, luck);
+        self.send_inventory();
+        is_broken
+    }
+
+    pub fn earn(&mut self, points: u32) {
+        let (level, have) = &mut self.experience;
+        *have = have.saturating_add(points);
+        while *have >= points_to_next(*level) {
+            *have -= points_to_next(*level);
+            *level += 1;
+        }
+        self.send_experience();
+    }
+
+    pub fn send_experience(&mut self) {
+        let (level, points) = self.experience;
+        let part = (points as u64 * 255 / points_to_next(level) as u64) as u8;
+        self.send(ToClient::Experience { level, part });
+    }
+
     /// Uses one of what is in hand.
     pub fn take_from_hand(&mut self) {
         self.pockets.take_one(self.selected);
@@ -271,6 +314,7 @@ impl Player {
             health: self.health,
             inventory: self.pockets.saved(),
             home: self.home,
+            experience: self.experience,
             food: (self.hunger.food, self.hunger.reserve),
         }
     }

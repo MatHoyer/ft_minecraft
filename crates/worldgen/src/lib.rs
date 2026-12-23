@@ -140,6 +140,23 @@ impl Generator {
         }
     }
 
+    /// Sugar cane grows in groups beside the water.
+    fn add_cane(&self, draft: &mut Draft, x: i32, z: i32) {
+        let luck = hash(self.seed ^ 0x61, x, 0, z);
+        let group = noise::noise2(self.seed ^ 0x62, x as f64 / 11.0, z as f64 / 11.0);
+        let sides = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+        let is_wet = |(side_x, side_z)| self.surface(x + side_x, z + side_z).ground < SEA_LEVEL;
+        if group > 0.2 && luck.is_multiple_of(3) && sides.into_iter().any(is_wet) {
+            let ground = IVec3::new(x, SEA_LEVEL, z);
+            let height = 2 + (luck >> 8) as i32 % 2;
+            draft.fill(
+                ground + IVec3::Y,
+                ground + IVec3::Y * height,
+                Block::SugarCane,
+            );
+        }
+    }
+
     fn fill(&self, draft: &mut Draft, x: i32, z: i32) {
         let surface = self.surface(x, z);
         let ground = surface.ground;
@@ -163,6 +180,9 @@ impl Generator {
                     ground_block(surface, y, jitter)
                 };
             }
+        }
+        if has_top && ground == SEA_LEVEL {
+            self.add_cane(draft, x, z);
         }
         if has_top
             && ground > SEA_LEVEL

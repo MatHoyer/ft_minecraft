@@ -1,6 +1,9 @@
 //! What the client and the server say to each other.
 
+mod stack;
 mod wire;
+
+pub use stack::Stack;
 
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, Column};
@@ -66,7 +69,7 @@ wire! {
         Swing { target: u32 },
         /// Uses what is in hand on an animal, or talks to a villager.
         Use { target: u32 },
-        /// With the villager whose offers are shown.
+        /// With the villager, or the enchanting table, whose offers are shown.
         Trade { offer: u8 },
         /// Takes a bite of what is in a slot.
         Eat { slot: u8 },
@@ -93,6 +96,8 @@ wire! {
         /// Of a villager: opens their screen.
         Offers { offers: Vec<Offer> },
         Health { health: u8 },
+        /// And how much of the next level is done, up to 255.
+        Experience { level: u32, part: u8 },
         /// Out of 20 too.
         Hunger { food: u8 },
         /// Under water, out of 10.
@@ -143,6 +148,7 @@ wire! {
         Moan { },
         Snort { },
         Hum { },
+        Chime { },
         Roar { },
     }
 
@@ -172,6 +178,7 @@ wire! {
         /// Of the dragon: flies, then becomes a cloud.
         Breath { },
         Cloud { },
+        Orb { },
         Arrow { },
         Item { block: Block },
         /// A whole one, that falls.
@@ -204,13 +211,10 @@ wire! {
     pub struct Offer {
         pub wants: Stack,
         pub gives: Stack,
+        /// Of experience. Only enchanting needs some.
+        pub levels: u32,
         /// How many times it can still be done.
         pub left: u8,
-    }
-
-    pub struct Stack {
-        pub block: Block,
-        pub count: u32,
     }
 }
 

@@ -19,6 +19,12 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         let burns_out = world.block(position - IVec3::Y) != Block::Netherrack;
         return burns_out.then_some((position, Block::Air));
     }
+    if block == Block::SugarCane {
+        let above = position + IVec3::Y;
+        let is_tall = (1..3).all(|y| world.block(position - IVec3::Y * y) == block);
+        let grows = luck.is_multiple_of(8) && !is_tall && world.block(above) == Block::Air;
+        return grows.then_some((above, block));
+    }
     if block.is_farmland() {
         let above = world.block(position + IVec3::Y);
         let wanted = match has_water(world, position) {

@@ -37,6 +37,8 @@ pub struct SavedPlayer {
     pub home: Option<IVec3>,
     /// And what they have in reserve.
     pub food: (u8, f32),
+    /// Their level, and the points toward the next one.
+    pub experience: (u32, u32),
 }
 
 impl Save {
@@ -117,6 +119,8 @@ impl Save {
         Vec::from_iter(player.home).write(&mut bytes);
         player.food.0.write(&mut bytes);
         player.food.1.write(&mut bytes);
+        player.experience.0.write(&mut bytes);
+        player.experience.1.write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -232,6 +236,10 @@ impl Save {
             food: (
                 Wire::read(&mut input).unwrap_or(MOST),
                 Wire::read(&mut input).unwrap_or(RESERVE),
+            ),
+            experience: (
+                Wire::read(&mut input).unwrap_or(0),
+                Wire::read(&mut input).unwrap_or(0),
             ),
         })
     }

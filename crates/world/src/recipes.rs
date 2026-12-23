@@ -48,6 +48,10 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Bucket, &["I I", " I "]),
     recipe(1, Block::FlintAndSteel, &["I ", " f"]),
     recipe(1, Block::Tnt, &["gSg", "SgS", "gSg"]),
+    recipe(3, Block::Paper, &["ccc"]),
+    recipe(1, Block::Book, &["aa", "al"]),
+    recipe(1, Block::Bookshelf, &["PPP", "BBB", "PPP"]),
+    recipe(1, Block::EnchantingTable, &[" B ", "DOD", "OOO"]),
     recipe(4, Block::StoneBrick, &["QQ", "QQ"]),
     recipe(1, Block::Glowstone, &["yy", "yy"]),
     recipe(1, Block::GoldIngot, &["nnn", "nnn", "nnn"]),
@@ -82,6 +86,10 @@ fn matches(letter: u8, block: Block) -> bool {
         b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
         b'g' => block == Gunpowder,
         b'S' => matches!(block, Sand | RedSand),
+        b'c' => block == SugarCane,
+        b'a' => block == Paper,
+        b'B' => block == Book,
+        b'O' => block == Obsidian,
         b'Q' => block == Stone,
         b'y' => block == GlowstoneDust,
         b'n' => block == GoldNugget,
@@ -176,6 +184,7 @@ mod tests {
             GlowstoneDust,
             BlazeRod,
             EnderPearl,
+            Obsidian,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {

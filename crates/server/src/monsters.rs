@@ -156,6 +156,8 @@ pub struct Monster {
     is_burning: bool,
     /// How many it shot.
     shots: u32,
+    /// The level of `Power::Looting` of who hit it last, if somebody did.
+    pub hunter: Option<u8>,
 }
 
 impl Monster {
@@ -177,6 +179,7 @@ impl Monster {
             is_startled: false,
             is_burning: false,
             shots: 0,
+            hunter: None,
         }
     }
 

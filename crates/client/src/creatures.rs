@@ -124,6 +124,7 @@ impl Creature {
             EntityKind::Item { .. }
             | EntityKind::Fireball { .. }
             | EntityKind::Block { .. }
+            | EntityKind::Orb {}
             | EntityKind::Breath {}
             | EntityKind::Cloud {}
             | EntityKind::Arrow {} => (0.0, 0.0),
@@ -198,6 +199,7 @@ impl Creatures {
                         | EntityKind::Blaze {}
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
+                        | EntityKind::Orb {}
                         | EntityKind::Breath {}
                         | EntityKind::Cloud {}
                 );

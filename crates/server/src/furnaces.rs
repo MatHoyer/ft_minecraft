@@ -73,7 +73,7 @@ impl Furnace {
                     self.spent = 0.0;
                     take(&mut self.slots[INPUT], 1);
                     let count = self.slots[OUTPUT].count + 1;
-                    self.slots[OUTPUT] = Stack { block, count };
+                    self.slots[OUTPUT] = Stack::new(block, count);
                     changed = true;
                 }
             }
@@ -108,7 +108,7 @@ mod tests {
     #[test]
     fn one_coal_smelts_eight_ores_and_survives_a_save() {
         let mut furnace = Furnace::default();
-        let stack = |block, count| Stack { block, count };
+        let stack = |block, count| Stack::new(block, count);
         furnace.slots[INPUT] = stack(Block::IronOre, 10);
         furnace.tick(1.0);
         assert!(!furnace.is_lit(), "burns nothing");

@@ -1,6 +1,8 @@
 //! What grows.
 
-use crate::{Block, Tool};
+use glam::IVec3;
+
+use crate::{Block, Tool, World};
 
 /// From just planted to ripe.
 const CROPS: [&[Block]; 2] = {
@@ -73,7 +75,10 @@ impl Block {
 
     /// See `nature.rs` in the server.
     pub fn changes_alone(self) -> bool {
-        self.is_grass() || self.is_farmland() || self.is_crop() || self == Self::Fire
+        self.is_grass()
+            || self.is_farmland()
+            || self.is_crop()
+            || matches!(self, Self::Fire | Self::SugarCane)
     }
 
     /// What falls when it breaks, if luck changes it, instead of itself. `luck` is any number.
@@ -84,6 +89,8 @@ impl Block {
             TallGrass | DryGrass | Fern if held == Shears => return None,
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
+            LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
+            Bookshelf => [(Book, 3), (Air, 0)],
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
@@ -92,6 +99,24 @@ impl Block {
             _ if self.is_crop() => [(Seeds, 1), (Air, 0)],
             _ => return None,
         })
+    }
+}
+
+/// Sugar cane grows on itself, or on soft ground beside water.
+pub fn can_hold_cane(world: &World, position: IVec3) -> bool {
+    let below = position - IVec3::Y;
+    let sides = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+    match world.block(below) {
+        Block::SugarCane => true,
+        Block::Dirt | Block::Sand | Block::RedSand | Block::Mud => sides
+            .iter()
+            .any(|side| world.block(below + side).is_water()),
+        ground => {
+            ground.is_grass()
+                && sides
+                    .iter()
+                    .any(|side| world.block(below + side).is_water())
+        }
     }
 }
 

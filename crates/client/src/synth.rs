@@ -32,6 +32,7 @@ pub enum Effect {
     Snort,
     Roar,
     Hum,
+    Chime,
 }
 
 struct Random(u32);
@@ -72,6 +73,7 @@ fn loudness(effect: Effect) -> f32 {
         | Effect::Oink
         | Effect::Snort
         | Effect::Hum
+        | Effect::Chime
         | Effect::Cluck
         | Effect::Eat => 0.1,
         Effect::Shoot | Effect::Thud | Effect::Rattle | Effect::Chirp => 0.12,
@@ -213,6 +215,10 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
                 420.0 + 90.0 * swell - 120.0 * part + 9.0 * (t * 34.0).sin(),
             );
             (voice * 0.8 + voice.powi(3) * 0.2) * swell
+        }),
+        Effect::Chime => play(0.5, &mut |t, _, turn| {
+            let bell = tone(turn, 1046.0) * 0.7 + (t * 2093.0 * std::f32::consts::TAU).sin() * 0.2;
+            bell * (-t * 9.0).exp() * (t * 200.0).min(1.0)
         }),
         Effect::Hum => play(0.45, &mut |t, part, turn| {
             // "Hrmm", through the nose.
@@ -543,7 +549,7 @@ mod tests {
         use Effect::*;
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
-            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Roar, Hum,
+            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Roar, Hum, Chime,
         ]
         .into_iter()
         .enumerate()

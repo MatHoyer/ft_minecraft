@@ -49,11 +49,12 @@ fn trades(kind: AnimalKind) -> &'static [Trade] {
 
 /// `done` counts how many times each one was used.
 pub fn offers(kind: AnimalKind, done: &[u8; 4]) -> Vec<Offer> {
-    let stack = |(block, count)| Stack { block, count };
+    let stack = |(block, count)| Stack::new(block, count);
     let all = trades(kind).iter().zip(done);
     all.map(|((wants, gives), done)| Offer {
         wants: stack(*wants),
         gives: stack(*gives),
+        levels: 0,
         left: MOST_TRADES.saturating_sub(*done),
     })
     .collect()

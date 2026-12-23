@@ -201,11 +201,18 @@ pub enum Block {
     EndPortal,
     DragonEgg,
     Emerald,
+    LapisOre,
+    SugarCane,
+    Bookshelf,
+    EnchantingTable,
+    Lapis,
+    Paper,
+    Book,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 197] = {
+    pub const ALL: [Self; 204] = {
         use Block::*;
         [
             Air,
@@ -405,6 +412,13 @@ impl Block {
             EndPortal,
             DragonEgg,
             Emerald,
+            LapisOre,
+            SugarCane,
+            Bookshelf,
+            EnchantingTable,
+            Lapis,
+            Paper,
+            Book,
         ]
     };
 
@@ -416,7 +430,7 @@ impl Block {
     /// Small plants, and torches: two crossed images that we walk through.
     pub fn is_plant(self) -> bool {
         (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
-            || matches!(self, Self::Torch | Self::Fire)
+            || matches!(self, Self::Torch | Self::Fire | Self::SugarCane)
             || self.is_crop()
     }
 
@@ -463,12 +477,16 @@ impl Block {
 
     /// Can be replaced when placing another block there.
     pub fn is_replaceable(self) -> bool {
-        !self.is_solid() && self != Self::Torch && !self.is_crop() && !self.is_model()
+        !self.is_solid()
+            && !matches!(self, Self::Torch | Self::SugarCane)
+            && !self.is_crop()
+            && !self.is_model()
     }
 
     /// Found in new worlds, not only made by players.
     pub fn is_natural(self) -> bool {
-        self.is_breakable() && (self as u8) < Self::Planks as u8 || self == Self::Gravel
+        self.is_breakable() && (self as u8) < Self::Planks as u8
+            || matches!(self, Self::Gravel | Self::LapisOre | Self::SugarCane)
     }
 
     /// See `seconds_to_break`.
@@ -482,7 +500,9 @@ impl Block {
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone => 0.3,
-            CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
+            EnchantingTable => 5.0,
+            Bookshelf => 1.5,
+            LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
             Door => 3.0,
@@ -524,7 +544,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Emerald), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::Book), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

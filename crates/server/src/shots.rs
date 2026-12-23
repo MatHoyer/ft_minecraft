@@ -47,6 +47,8 @@ pub struct Shot {
     pub velocity: DVec3,
     /// The number of who shot it.
     pub owner: u32,
+    /// The level of `Power::Strength` of the bow.
+    pub strength: u8,
     /// Can be taken back.
     pub is_free: bool,
     age: f64,
@@ -62,6 +64,7 @@ impl Shot {
             position,
             velocity,
             owner,
+            strength: 0,
             is_free: false,
             age: 0.0,
             wall: None,
@@ -77,7 +80,13 @@ impl Shot {
         match self.kind {
             ShotKind::Ember | ShotKind::Pearl | ShotKind::Breath | ShotKind::Eye => 5,
             ShotKind::Fireball => 6,
-            ShotKind::Arrow => (self.velocity.length() / 10.0).ceil() as u8,
+            ShotKind::Arrow => {
+                let bonus = match self.strength {
+                    0 => 1.0,
+                    level => 1.25 + level as f64 * 0.25,
+                };
+                (self.velocity.length() / 10.0 * bonus).ceil() as u8
+            }
         }
     }
 

@@ -1,0 +1,157 @@
+//! How long tools last, and the powers they can get.
+
+use crate::{Block, Tool};
+
+/// Levels of the powers of a thing, in the order of `Block::powers`.
+pub type Levels = [u8; 4];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Power {
+    Sharpness,
+    Looting,
+    Efficiency,
+    Fortune,
+    SilkTouch,
+    Strength,
+    Infinity,
+    Protection,
+    FeatherFalling,
+    Respiration,
+    Unbreaking,
+}
+
+impl Power {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sharpness => "Sharpness",
+            Self::Looting => "Looting",
+            Self::Efficiency => "Efficiency",
+            Self::Fortune => "Fortune",
+            Self::SilkTouch => "Silk Touch",
+            Self::Strength => "Power",
+            Self::Infinity => "Infinity",
+            Self::Protection => "Protection",
+            Self::FeatherFalling => "Feather Falling",
+            Self::Respiration => "Respiration",
+            Self::Unbreaking => "Unbreaking",
+        }
+    }
+
+    pub fn most(self) -> u8 {
+        match self {
+            Self::Sharpness | Self::Efficiency | Self::Strength => 5,
+            Self::Protection | Self::FeatherFalling => 4,
+            Self::Looting | Self::Fortune | Self::Respiration | Self::Unbreaking => 3,
+            Self::SilkTouch | Self::Infinity => 1,
+        }
+    }
+}
+
+impl Block {
+    /// How many uses before it breaks.
+    pub fn durability(self) -> Option<u16> {
+        const TOOLS: [u16; 4] = [59, 131, 250, 1561];
+        const MATERIALS: [u16; 4] = [5, 15, 7, 33];
+        const PIECES: [u16; 4] = [11, 16, 15, 13];
+        match self {
+            Self::Shears => Some(238),
+            Self::Bow => Some(384),
+            Self::FlintAndSteel => Some(64),
+            _ => {
+                let tool = self.tool().map(|(_, level)| TOOLS[level as usize - 1]);
+                let armor = |(material, piece): (usize, usize)| MATERIALS[material] * PIECES[piece];
+                tool.or(self.armor().map(armor))
+            }
+        }
+    }
+
+    /// What it can get: the main one first.
+    pub fn powers(self) -> [Option<Power>; 4] {
+        use Power::*;
+        let others = [Some(Unbreaking), None, None];
+        let [first, third, fourth] = match (self.tool(), self.armor()) {
+            (Some((Tool::Sword, _)), _) => [Some(Sharpness), Some(Looting), None],
+            (Some((Tool::Hoe, _)), _) => return [None; 4],
+            (Some(_), _) => [Some(Efficiency), Some(Fortune), Some(SilkTouch)],
+            (_, Some((_, 0))) => [Some(Protection), Some(Respiration), None],
+            (_, Some((_, 3))) => [Some(Protection), Some(FeatherFalling), None],
+            (_, Some(_)) => [Some(Protection), None, None],
+            _ if self == Self::Bow => [Some(Strength), Some(Infinity), None],
+            _ => return [None; 4],
+        };
+        [first, others[0], third, fourth]
+    }
+
+    pub fn can_be_enchanted(self) -> bool {
+        self.powers()[0].is_some()
+    }
+
+    /// The powers a table gives. `strength` goes from 1 to 30, `luck` is any number.
+    pub fn enchanted(self, strength: u32, luck: u32) -> Levels {
+        let mut levels = [0; 4];
+        for (place, power) in self.powers().into_iter().enumerate() {
+            let Some(power) = power else {
+                continue;
+            };
+            let level = (strength * power.most() as u32).div_ceil(30) as u8;
+            let luck = luck >> (place * 7);
+            if place == 0 {
+                levels[0] = level;
+            } else if luck % 64 < strength + 10 {
+                levels[place] = level.saturating_sub((luck >> 6 & 1) as u8).max(1);
+            }
+        }
+        // Those two can't be together.
+        if self.powers()[3] == Some(Power::SilkTouch) && levels[2] > 0 {
+            levels[3] = 0;
+        }
+        levels
+    }
+
+    /// With more of them, coal and gems fall more often.
+    pub fn is_multiplied(self) -> bool {
+        matches!(self, Self::CoalOre | Self::DiamondOre | Self::LapisOre)
+    }
+
+    /// Points for who breaks it.
+    pub fn experience(self, luck: u32) -> u32 {
+        match self {
+            Self::CoalOre => luck % 3,
+            Self::DiamondOre => 3 + luck % 5,
+            Self::LapisOre => 2 + luck % 4,
+            Self::Spawner => 20,
+            _ => 0,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn better_tables_give_more() {
+        use Block::*;
+        assert_eq!(DiamondPickaxe.durability(), Some(1561));
+        assert_eq!(IronChestplate.durability(), Some(240));
+        assert_eq!(Stick.durability(), None);
+        assert!(!Stick.can_be_enchanted() && !WoodHoe.can_be_enchanted());
+        for block in Block::ALL.into_iter().filter(|b| b.can_be_enchanted()) {
+            assert!(block.durability().is_some() && block.most_in_slot() == 1);
+            for luck in 0..500 {
+                let luck = luck * 0x9e37_79b9_u32.wrapping_mul(luck);
+                let best = block.enchanted(30, luck);
+                assert_eq!(best[0], block.powers()[0].unwrap().most());
+                assert_eq!(block.enchanted(1, luck)[0], 1);
+                for (level, power) in best.into_iter().zip(block.powers()) {
+                    assert!(level <= power.map_or(0, Power::most));
+                }
+                assert!(
+                    !DiamondPickaxe.enchanted(30, luck)[2..]
+                        .iter()
+                        .all(|l| *l > 0)
+                );
+            }
+        }
+    }
+}
