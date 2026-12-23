@@ -84,6 +84,7 @@ impl Block {
             TallGrass | DryGrass | Fern if held == Shears => return None,
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
+            Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
             _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],

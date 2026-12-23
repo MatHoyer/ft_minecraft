@@ -11,6 +11,8 @@ const SINK_SPEED: f64 = 0.7;
 /// Of what water carries away.
 const CURRENT_SPEED: f64 = 1.4;
 const LAVA_SLOWDOWN: f64 = 0.35;
+/// Of soul sand.
+const SAND_SLOWDOWN: f64 = 0.5;
 /// Water slows walking down.
 const WATER_SLOWDOWN: f64 = 0.7;
 /// Bigger moves are cut into pieces, or they would jump over walls.
@@ -78,6 +80,11 @@ impl Body {
                 motion.walk * WATER_SLOWDOWN + crate::current(world, middle) * CURRENT_SPEED;
         } else if self.in_lava && !motion.fly {
             motion.walk *= LAVA_SLOWDOWN;
+        } else if self.on_ground {
+            let ground = (self.position - DVec3::Y * 0.1).floor().as_ivec3();
+            if world.block(ground) == Block::SoulSand {
+                motion.walk *= SAND_SLOWDOWN;
+            }
         }
 
         // Quickly reach the wanted speed, but let knockback be felt.
@@ -210,8 +217,7 @@ impl World {
     /// is everything past the edge: an invisible wall.
     pub fn is_solid(&self, position: IVec3) -> bool {
         position.y < 0
-            || position.x.abs() > crate::WORLD_LIMIT
-            || position.z.abs() > crate::WORLD_LIMIT
+            || !crate::Realm::at(position.x).contains(position)
             || match position.y < crate::WORLD_HEIGHT {
                 true => self
                     .chunk(crate::split(position).0)

@@ -9,7 +9,7 @@ use protocol::{
     ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::{Block, DAY_SECONDS, Hit, MORNING};
+use world::{Block, DAY_SECONDS, Hit, MORNING, Realm};
 
 use crate::{
     audio::Audio,
@@ -76,6 +76,8 @@ pub struct Game {
     /// Air left under water, out of 10.
     bubbles: u8,
     burning: bool,
+    /// Seconds spent in a portal.
+    portal: f64,
     /// Seconds spent chewing.
     eating: f64,
     /// Seconds since the sun rose.
@@ -121,6 +123,7 @@ impl Game {
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
             burning: false,
+            portal: 0.0,
             eating: 0.0,
             time: MORNING,
             hurt: 0.0,
@@ -165,6 +168,12 @@ impl Game {
 
         self.time = (self.time + seconds) % DAY_SECONDS;
         self.hurt -= seconds;
+        let feet = self.player.body.position.floor().as_ivec3();
+        // Everything turns purple before we leave.
+        self.portal = match self.terrain.world.block(feet).is_portal() {
+            true => self.portal + seconds,
+            false => 0.0,
+        };
         self.naming -= seconds;
         self.message.1 -= seconds;
         self.swing -= seconds;
@@ -313,6 +322,8 @@ impl Game {
                     Noise::Rattle {} => Effect::Rattle,
                     Noise::Chirp {} => Effect::Chirp,
                     Noise::Warp {} => Effect::Warp,
+                    Noise::Moan {} => Effect::Moan,
+                    Noise::Snort {} => Effect::Snort,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -711,6 +722,10 @@ impl Game {
         if self.burning {
             hud::flames(&mut ui, self.time);
         }
+        if self.portal > 0.0 {
+            let strength = (self.portal * 60.0).min(180.0) as u8;
+            ui.rectangle(0.0, 0.0, ui.width, ui.height, [92, 24, 160, strength]);
+        }
         hud::crosshair(&mut ui);
         hud::inventory(&mut ui, &self.inventory, self.selected);
         hud::health(&mut ui, self.health);
@@ -718,7 +733,7 @@ impl Game {
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
         if self.show_stats {
-            let position = self.player.body.position.floor();
+            let position = Realm::local(self.player.body.position.floor());
             let lines = [
                 format!("{:.0} FPS", 1.0 / self.frame_seconds),
                 format!("{} triangles", stats.triangles),

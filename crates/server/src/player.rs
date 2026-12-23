@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
 use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
-use world::{Block, Body, FACINGS, World};
+use world::{Block, Body, FACINGS, Realm, World};
 
 use worldgen::Biome;
 
@@ -48,6 +48,11 @@ pub struct Player {
     /// How far they may move before we find it suspicious.
     allowance: f64,
     pub hunger: Hunger,
+    /// Seconds spent in a portal. Negative right after using one, until they
+    /// leave it.
+    pub in_portal: f64,
+    /// Where they are going, until it is there.
+    pub travel: Option<IVec3>,
     /// The last value they were told.
     shown_food: u8,
     is_rising: bool,
@@ -86,6 +91,8 @@ impl Player {
             sent: HashSet::new(),
             allowance: MAX_SPEED,
             hunger: Hunger::new(saved.food.0, saved.food.1),
+            in_portal: 0.0,
+            travel: None,
             shown_food: u8::MAX,
             is_rising: false,
             fire: 0.0,
@@ -164,8 +171,14 @@ impl Player {
         self.yaw = if yaw.is_finite() { yaw } else { 0.0 };
         self.pitch = if pitch.is_finite() { pitch } else { 0.0 };
         let distance = position.distance(self.body.position);
-        let limit = world::WORLD_LIMIT as f64 + 2.0;
-        if distance > self.allowance || position.x.abs() > limit || position.z.abs() > limit {
+        // Walls stop us before the last block.
+        let block = position.floor().as_ivec3();
+        let is_inside = Realm::at(block.x).contains(block);
+        // The new place isn't ready.
+        if self.travel.is_some() {
+            return;
+        }
+        if distance > self.allowance || !is_inside {
             self.send(ToClient::Teleport {
                 position: self.body.position,
             });

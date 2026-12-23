@@ -18,6 +18,17 @@ pub struct Sky {
 }
 
 impl Sky {
+    /// Where there is no sun.
+    pub fn none() -> Self {
+        Self {
+            sun: Vec3::NEG_Y,
+            light_direction: DVec3::new(0.0, 1.0, TILT).normalize(),
+            light_color: Vec3::ZERO,
+            daylight: 0.0,
+            glow: 0.0,
+        }
+    }
+
     pub fn at(time: f64) -> Self {
         // One step per second: shadows would shimmer if they always moved.
         let angle = time.floor() / DAY_SECONDS * std::f64::consts::TAU;

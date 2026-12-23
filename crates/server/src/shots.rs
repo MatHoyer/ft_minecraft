@@ -1,4 +1,4 @@
-//! What flies through the air: arrows and ender pearls.
+//! What flies through the air: arrows, ender pearls and fireballs.
 
 use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind};
@@ -24,10 +24,19 @@ pub enum End {
     Gone,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ShotKind {
+    Arrow,
+    Pearl,
+    /// Of a blaze: sets fire.
+    Ember,
+    /// Of a ghast: explodes.
+    Fireball,
+}
+
 pub struct Shot {
     pub id: u32,
-    /// An arrow or an ender pearl.
-    pub item: Block,
+    pub kind: ShotKind,
     pub position: DVec3,
     pub velocity: DVec3,
     /// The number of who shot it.
@@ -40,10 +49,10 @@ pub struct Shot {
 }
 
 impl Shot {
-    pub fn new(id: u32, item: Block, position: DVec3, velocity: DVec3, owner: u32) -> Self {
+    pub fn new(id: u32, kind: ShotKind, position: DVec3, velocity: DVec3, owner: u32) -> Self {
         Self {
             id,
-            item,
+            kind,
             position,
             velocity,
             owner,
@@ -59,7 +68,11 @@ impl Shot {
 
     /// Faster arrows hurt more.
     pub fn damage(&self) -> u8 {
-        (self.velocity.length() / 10.0).ceil() as u8
+        match self.kind {
+            ShotKind::Ember | ShotKind::Pearl => 5,
+            ShotKind::Fireball => 6,
+            ShotKind::Arrow => (self.velocity.length() / 10.0).ceil() as u8,
+        }
     }
 
     pub fn tick(&mut self, world: &World, bodies: &[(u32, Body)], seconds: f64) -> End {
@@ -79,8 +92,10 @@ impl Shot {
         if self.age > FORGOTTEN {
             return End::Gone;
         }
-        self.velocity.y -= GRAVITY * seconds;
-        self.velocity *= 1.0 - DRAG * seconds;
+        if matches!(self.kind, ShotKind::Arrow | ShotKind::Pearl) {
+            self.velocity.y -= GRAVITY * seconds;
+            self.velocity *= 1.0 - DRAG * seconds;
+        }
         let travel = self.velocity * seconds;
         let (length, direction) = (travel.length(), travel.normalize_or_zero());
         let wall = world.trace(self.position, direction, length, Block::is_solid);
@@ -108,9 +123,13 @@ impl Shot {
         let flat = self.velocity.with_y(0.0).length();
         Entity {
             id: self.id,
-            kind: match self.item {
-                Block::Arrow => EntityKind::Arrow {},
-                block => EntityKind::Item { block },
+            kind: match self.kind {
+                ShotKind::Arrow => EntityKind::Arrow {},
+                ShotKind::Pearl => EntityKind::Item {
+                    block: Block::EnderPearl,
+                },
+                ShotKind::Ember => EntityKind::Fireball { big: false },
+                ShotKind::Fireball => EntityKind::Fireball { big: true },
             },
             position: self.position,
             yaw: self.velocity.x.atan2(-self.velocity.z) as f32,
@@ -153,7 +172,7 @@ mod tests {
         let bodies = [(1, body(2.5)), (2, body(20.5)), (3, body(15.5))];
         let shoot = |bodies: &[(u32, Body)]| {
             let speed = aim(from, DVec3::new(25.0, 40.5, 5.5), 32.0);
-            let mut arrow = Shot::new(9, Block::Arrow, from, speed, 1);
+            let mut arrow = Shot::new(9, ShotKind::Arrow, from, speed, 1);
             for _ in 0..40 {
                 match arrow.tick(&world, bodies, 0.05) {
                     End::None => {}

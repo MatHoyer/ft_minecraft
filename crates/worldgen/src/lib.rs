@@ -1,14 +1,14 @@
 mod biome;
 mod features;
+mod nether;
 mod noise;
 
-use std::sync::Arc;
-
 use glam::{DVec3, IVec2, IVec3};
-use world::{Block, CHUNK_SIZE, Chunk, Column, SEA_LEVEL, WORLD_HEIGHT};
+use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
 use features::Draft;
+pub use nether::Fortress;
 use noise::{hash, noise3};
 
 /// Snow falls above this, more or less.
@@ -28,7 +28,13 @@ impl Generator {
     }
 
     pub fn surface(&self, x: i32, z: i32) -> Surface {
-        biome::surface(self.seed, x, z)
+        match Realm::at(x) {
+            Realm::Overworld => biome::surface(self.seed, x, z),
+            Realm::Nether | Realm::End => Surface {
+                ground: 64,
+                biome: Biome::Nether,
+            },
+        }
     }
 
     /// A dry place close to the center of the world, on top of the ground.
@@ -70,6 +76,11 @@ impl Generator {
 
     pub fn column(&self, position: IVec2) -> Column {
         let mut draft = Draft::new(position);
+        if Realm::at(draft.origin.x) != Realm::Overworld {
+            nether::fill(self.seed, &mut draft);
+            Fortress::near(self.seed, position).draw(&mut draft);
+            return draft.finish();
+        }
         for i in 0..CHUNK_SIZE * CHUNK_SIZE {
             let (x, z) = (
                 draft.origin.x + i % CHUNK_SIZE,
@@ -84,9 +95,15 @@ impl Generator {
         for column in around() {
             features::add_trees(self, &mut draft, column);
         }
-        draft
-            .chunks
-            .map(|blocks| Arc::new(Chunk::from_blocks(blocks)))
+        draft.finish()
+    }
+
+    /// The monster spawners around a column.
+    pub fn spawners(&self, column: IVec2) -> Vec<IVec3> {
+        match Realm::at(column.x * CHUNK_SIZE) {
+            Realm::Nether => Fortress::near(self.seed, column).spawners().into(),
+            Realm::Overworld | Realm::End => Vec::new(),
+        }
     }
 
     fn fill(&self, draft: &mut Draft, x: i32, z: i32) {
@@ -297,6 +314,54 @@ mod tests {
             .filter(|(position, _)| world::split(*position).0.z == center.y)
             .count();
         assert!(alone < 20, "{alone} leaves float");
+    }
+
+    #[test]
+    fn the_nether_is_a_cavern_with_fortresses() {
+        let generator = Generator::new(42);
+        let center = IVec2::new(Realm::Nether.center() / CHUNK_SIZE, 0);
+        let start = std::time::Instant::now();
+        let mut counts: HashMap<Block, u32> = HashMap::new();
+        for x in 0..4 {
+            for chunk in generator.column(center + IVec2::X * x * 3).iter().take(4) {
+                for block in chunk.to_blocks().iter() {
+                    *counts.entry(*block).or_default() += 1;
+                }
+            }
+        }
+        eprintln!("{:?} per column of the Nether", start.elapsed() / 4);
+        let share =
+            |block| counts.get(&block).copied().unwrap_or(0) as f32 / (4 * 32 * 4096) as f32;
+        eprintln!("{counts:?}");
+        assert!((0.2..0.65).contains(&share(Block::Air)));
+        assert!(share(Block::Netherrack) > 0.25 && share(Block::Lava) > 0.03);
+        assert!(share(Block::Glowstone) > 0.0 && share(Block::SoulSand) > 0.0);
+
+        let fortress = Fortress::near(42, center);
+        let block_at = |position: IVec3| {
+            let (chunk, local) = world::split(position);
+            let column = generator.column(IVec2::new(chunk.x, chunk.z));
+            column[chunk.y as usize].get(local)
+        };
+        for spawner in fortress.spawners() {
+            assert_eq!(block_at(spawner), Block::Spawner);
+            let column = world::split(spawner).0;
+            let known = generator.spawners(IVec2::new(column.x, column.z));
+            assert!(known.contains(&spawner));
+        }
+        for chest in fortress.chests() {
+            assert_eq!(block_at(chest), Block::Chest);
+        }
+        // We can walk from one end to the other.
+        let ways = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+        for step in ways {
+            for far in 0..94 {
+                let floor = fortress.center + step * far;
+                assert_eq!(block_at(floor), Block::NetherBrick, "{far}");
+                assert_eq!(block_at(floor + IVec3::Y), Block::Air, "{far}");
+                assert_eq!(block_at(floor + IVec3::Y * 2), Block::Air, "{far}");
+            }
+        }
     }
 
     #[test]

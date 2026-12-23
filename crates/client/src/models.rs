@@ -166,6 +166,16 @@ impl Boxes {
             block_layer(block, IVec3::Y),
             block_layer(block, IVec3::NEG_Y),
         );
+        if block.is_portal() {
+            let (wide, thin) = ([0.5, 1.0, 0.1], [-0.5, 0.0, -0.1]);
+            let swap = |[x, y, z]: [f32; 3]| [z, y, x];
+            if block == Block::Portal {
+                part(thin, wide, first);
+            } else {
+                part(swap(thin), swap(wide), first);
+            }
+            return;
+        }
         if block.base() == Block::Door {
             let is_top = block.other_half() == Some(IVec3::NEG_Y);
             let layer = if is_top { second } else { first };
@@ -616,6 +626,84 @@ impl Boxes {
                 };
                 self.block(place, *block, 0.99, light);
             }
+            EntityKind::Fireball { big } => {
+                let half = Vec3::splat(if *big { 0.5 } else { 0.16 });
+                let spin = Mat4::from_rotation_y(creature.age * 3.0)
+                    * Mat4::from_rotation_x(creature.age * 4.0);
+                let middle = Mat4::from_translation(position + Vec3::Y * half.y);
+                let layer = block_layer(Block::Lava, IVec3::Y);
+                let look = Look {
+                    front: layer,
+                    rest: layer,
+                    tint: NO_TINT,
+                    light: Light::FULL,
+                };
+                self.part(middle * spin, -half, half, look);
+                let half = half.x as f64 * 1.5;
+                self.flames(
+                    middle * Mat4::from_translation(-Vec3::Y * half as f32),
+                    (half, half * 2.4),
+                    creature.age,
+                );
+            }
+            EntityKind::Ghast { shooting } => {
+                let face = if *shooting {
+                    Skin::GhastOpenFace
+                } else {
+                    Skin::GhastFace
+                };
+                self.part(
+                    feet,
+                    Vec3::new(-1.8, 0.5, -1.8),
+                    Vec3::new(1.8, 4.1, 1.8),
+                    look(face, Skin::GhastHide),
+                );
+                let hide = look(Skin::GhastHide, Skin::GhastHide);
+                for i in 0..9 {
+                    let place = Vec3::new((i % 3) as f32 - 1.0, 0.5, (i / 3) as f32 - 1.0);
+                    let wave = (creature.age * 1.6 + i as f32 * 1.9).sin() * 0.25;
+                    let length = 1.1 + (i * 5 % 4) as f32 * 0.3;
+                    self.part(
+                        feet * Mat4::from_translation(place * Vec3::new(1.2, 1.0, 1.2))
+                            * Mat4::from_rotation_x(wave),
+                        Vec3::new(-0.2, -length, -0.2),
+                        Vec3::new(0.2, 0.0, 0.2),
+                        hide,
+                    );
+                }
+            }
+            EntityKind::Blaze {} => {
+                let light = Light::FULL;
+                let hide = Look {
+                    light,
+                    ..look(Skin::BlazeHide, Skin::BlazeHide)
+                };
+                // Rods that turn around it, in three rings.
+                for i in 0..12 {
+                    let ring = i / 4;
+                    let turn = i as f32 * std::f32::consts::FRAC_PI_2
+                        + creature.age * [2.2, -1.6, 1.2][ring];
+                    let far = [0.55, 0.42, 0.3][ring];
+                    let up =
+                        0.95 - ring as f32 * 0.42 + (creature.age * 2.0 + i as f32).sin() * 0.08;
+                    let place = Vec3::new(turn.cos() * far, up, turn.sin() * far);
+                    self.part(
+                        feet * Mat4::from_translation(place),
+                        Vec3::new(-0.06, -0.25, -0.06),
+                        Vec3::new(0.06, 0.25, 0.06),
+                        hide,
+                    );
+                }
+                self.part(
+                    feet * Mat4::from_translation(Vec3::Y * 1.35) * head,
+                    Vec3::new(-0.23, 0.0, -0.23),
+                    Vec3::new(0.23, 0.46, 0.23),
+                    Look {
+                        light,
+                        ..look(Skin::BlazeFace, Skin::BlazeHide)
+                    },
+                );
+            }
             EntityKind::Arrow {} => {
                 let flight = feet * head;
                 let mut bit = |min: [f32; 3], max: [f32; 3], look| {
@@ -722,9 +810,13 @@ impl Boxes {
                     look(Skin::EndermanFace, Skin::EndermanHide),
                 );
             }
-            EntityKind::Player { .. } | EntityKind::Zombie {} => {
-                let is_zombie = matches!(creature.kind, EntityKind::Zombie {});
-                let (face, back, arm, shirt) = if is_zombie {
+            EntityKind::Player { .. } | EntityKind::Zombie {} | EntityKind::Piglin { .. } => {
+                let is_piglin = matches!(creature.kind, EntityKind::Piglin { .. });
+                let is_zombie = is_piglin || matches!(creature.kind, EntityKind::Zombie {});
+                let (face, back, arm, shirt) = if is_piglin {
+                    let hide = Skin::PiglinHide;
+                    (Skin::PiglinFace, hide, hide, hide)
+                } else if is_zombie {
                     (
                         Skin::ZombieFace,
                         Skin::ZombieArm,
@@ -735,8 +827,16 @@ impl Boxes {
                     (Skin::Face, Skin::Hair, Skin::Arm, Skin::Shirt)
                 };
                 // Zombies keep their arms in front of them.
-                let arms = if is_zombie { 1.4 } else { 0.0 };
-                let legs = look(Skin::Trousers, Skin::Trousers);
+                let arms = match creature.kind {
+                    EntityKind::Zombie {} | EntityKind::Piglin { angry: true } => 1.4,
+                    _ => 0.0,
+                };
+                let legs = if is_piglin {
+                    Skin::PiglinHide
+                } else {
+                    Skin::Trousers
+                };
+                let legs = look(legs, legs);
                 limb(-0.13, 0.72, 0.0, step, 0.12, 0.72, legs);
                 limb(0.13, 0.72, 0.0, -step, 0.12, 0.72, legs);
                 let quiet = if is_zombie { 0.15 } else { 1.0 };
@@ -779,6 +879,16 @@ impl Boxes {
                     Vec3::new(0.22, 0.44, 0.22),
                     look(face, back),
                 );
+                if is_piglin {
+                    let neck = feet * Mat4::from_translation(Vec3::Y * 1.37) * head;
+                    let hide = look(Skin::PigHide, Skin::PigHide);
+                    self.part(
+                        neck,
+                        Vec3::new(-0.1, 0.06, -0.3),
+                        Vec3::new(0.1, 0.2, -0.22),
+                        hide,
+                    );
+                }
                 if let EntityKind::Player { armor, .. } = &creature.kind {
                     self.armor(armor, feet, head, step, right, light);
                 }

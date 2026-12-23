@@ -15,7 +15,9 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         return grass(world, position, block, luck);
     }
     if block == Block::Fire {
-        return Some((position, Block::Air));
+        // Netherrack burns forever.
+        let burns_out = world.block(position - IVec3::Y) != Block::Netherrack;
+        return burns_out.then_some((position, Block::Air));
     }
     if block.is_farmland() {
         let above = world.block(position + IVec3::Y);

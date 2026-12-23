@@ -3,7 +3,10 @@
 //! keeps its own blocks.
 
 use glam::{IVec2, IVec3};
-use world::{Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, SEA_LEVEL, WORLD_HEIGHT};
+use std::sync::Arc;
+use world::{
+    Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, Chunk, Column, SEA_LEVEL, WORLD_HEIGHT,
+};
 
 use crate::{
     Generator,
@@ -25,6 +28,11 @@ impl Draft {
         }
     }
 
+    pub fn finish(self) -> Column {
+        self.chunks
+            .map(|blocks| Arc::new(Chunk::from_blocks(blocks)))
+    }
+
     /// None if it is in another column.
     pub fn at(&mut self, position: IVec3) -> Option<&mut Block> {
         let (x, z) = (position.x - self.origin.x, position.z - self.origin.y);
@@ -37,7 +45,33 @@ impl Draft {
         Some(&mut self.chunks[(position.y / CHUNK_SIZE) as usize][index as usize])
     }
 
-    fn put_in_air(&mut self, position: IVec3, block: Block) {
+    /// A box, both corners included.
+    pub fn fill(&mut self, from: IVec3, to: IVec3, block: Block) {
+        let origin = IVec3::new(self.origin.x, 0, self.origin.y);
+        let last = IVec3::new(CHUNK_SIZE, WORLD_HEIGHT, CHUNK_SIZE) - 1;
+        let (low, high) = (from.min(to).max(origin), from.max(to).min(origin + last));
+        for y in low.y..=high.y {
+            for z in low.z..=high.z {
+                for x in low.x..=high.x {
+                    if let Some(place) = self.at(IVec3::new(x, y, z)) {
+                        *place = block;
+                    }
+                }
+            }
+        }
+    }
+
+    /// A pillar, down to the ground.
+    pub fn fill_down(&mut self, mut top: IVec3, block: Block) {
+        while let Some(place) = self.at(top)
+            && !place.is_opaque()
+        {
+            *place = block;
+            top.y -= 1;
+        }
+    }
+
+    pub fn put_in_air(&mut self, position: IVec3, block: Block) {
         if let Some(place) = self.at(position)
             && (*place == Block::Air || place.is_plant())
         {
@@ -55,10 +89,10 @@ impl Draft {
 }
 
 /// Endless random numbers, always the same for a given start.
-struct Random(u32);
+pub struct Random(u32);
 
 impl Random {
-    fn new(seed: u32, x: i32, y: i32, z: i32) -> Self {
+    pub fn new(seed: u32, x: i32, y: i32, z: i32) -> Self {
         Self(hash(seed, x, y, z))
     }
 
@@ -68,7 +102,7 @@ impl Random {
     }
 
     /// From `low` to `high`, included.
-    fn range(&mut self, low: i32, high: i32) -> i32 {
+    pub fn range(&mut self, low: i32, high: i32) -> i32 {
         low + (self.next() % (high - low + 1) as u32) as i32
     }
 
@@ -159,6 +193,7 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         Biome::Swamp => (0.2, &[TallGrass, Fern], &[BrownMushroom, BlueFlower]),
         Biome::SequoiaForest => (0.25, &[Fern], &[BrownMushroom, RedMushroom]),
         Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
+        Biome::Nether => return None,
     };
     if random.part() > density {
         return None;
@@ -201,7 +236,7 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
             Biome::Swamp => (0.35, swamp_oak),
             Biome::SequoiaForest => (0.7, sequoia),
             Biome::Mountains if surface.ground < 115 => (0.25, sequoia),
-            Biome::Mountains => continue,
+            Biome::Mountains | Biome::Nether => continue,
         };
         let is_wet = surface.ground <= SEA_LEVEL;
         if chance > share

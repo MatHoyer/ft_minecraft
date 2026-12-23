@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use glam::{DVec3, IVec3, Mat4, Vec2, Vec3};
-use world::CHUNK_SIZE;
+use world::{CHUNK_SIZE, Realm};
 
 use crate::{
     camera::Camera,
@@ -44,9 +44,10 @@ struct View {
     light_direction: Vec3,
     glow: f32,
     light_color: Vec3,
-    padding: f32,
+    /// 0 for the overworld, 1 for the Nether, 2 for the End.
+    realm: u32,
     sun: Vec3,
-    more_padding: f32,
+    padding: f32,
 }
 
 /// What to draw this frame, besides the chunks.
@@ -376,7 +377,11 @@ impl Renderer {
         let time = self.start.elapsed().as_secs_f64();
         let drift = DVec3::X * time * CLOUD_SPEED;
         let cloud_grid = (camera.position - drift) / CLOUD_CELL;
-        let sky = Sky::at(scene.time);
+        let realm = Realm::at(camera.position.x as i32);
+        let sky = match realm {
+            Realm::Overworld => Sky::at(scene.time),
+            Realm::Nether | Realm::End => Sky::none(),
+        };
         let to_shadow = SHADOW_SIZES
             .map(|size| shadow_matrix(sky.light_direction, camera.position, corner, size));
         let view = View {
@@ -396,9 +401,9 @@ impl Renderer {
             light_direction: sky.light_direction.as_vec3(),
             glow: sky.glow,
             light_color: sky.light_color,
-            padding: 0.0,
+            realm: realm as u32,
             sun: sky.sun,
-            more_padding: 0.0,
+            padding: 0.0,
         };
         self.view.write(queue, &view);
         for (buffer, to_screen) in self.shadows.views.iter().zip(to_shadow) {

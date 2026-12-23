@@ -23,6 +23,7 @@ impl Block {
             || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
             || self.armor().is_some()
             || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
+            || (Self::GlowstoneDust as u8..=Self::EyeOfEnder as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
@@ -45,7 +46,7 @@ impl Block {
             CoalOre => Coal,
             DiamondOre => Diamond,
             LitFurnace => Furnace,
-            Glass | Fire => Air,
+            Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
@@ -70,12 +71,13 @@ impl Block {
         use Block::*;
         match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
-            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian => Some(Tool::Pickaxe),
+            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
+            | NetherBrick | Spawner => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door => {
                 Some(Tool::Axe)
             }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
-            | Snow | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
+            | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             _ => None,
         }
     }
@@ -127,6 +129,7 @@ impl Block {
         match self.base() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace => Some(WoodPickaxe),
+            Netherrack | NetherBrick | Spawner => Some(WoodPickaxe),
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
             IronOre => Some(StonePickaxe),
             GoldOre | DiamondOre => Some(IronPickaxe),

@@ -62,7 +62,7 @@ impl Creature {
 
     fn update(&mut self, seconds: f64) {
         let speed = match self.kind {
-            EntityKind::Arrow {} => ARROW_CATCH_UP,
+            EntityKind::Arrow {} | EntityKind::Fireball { .. } => ARROW_CATCH_UP,
             _ => CATCH_UP,
         };
         let part = 1.0 - (-speed * seconds).exp();
@@ -98,6 +98,10 @@ impl Creature {
                 (0.4, 1.8)
             }
             EntityKind::Spider {} => (0.7, 0.9),
+            EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
+            EntityKind::Ghast { .. } => (2.0, 4.0),
+            // Hitting it sends it back.
+            EntityKind::Fireball { big: true } => (0.7, 1.4),
             EntityKind::Enderman { .. } => (0.4, 2.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
@@ -109,7 +113,10 @@ impl Creature {
                 ..
             } => (0.5, 0.9),
             EntityKind::Animal { .. } => (0.5, 1.35),
-            EntityKind::Item { .. } | EntityKind::Block { .. } | EntityKind::Arrow {} => (0.0, 0.0),
+            EntityKind::Item { .. }
+            | EntityKind::Fireball { .. }
+            | EntityKind::Block { .. }
+            | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }
 }
@@ -158,7 +165,15 @@ impl Creatures {
         self.0
             .values_mut()
             .filter_map(|creature| {
-                let has_feet = creature.size().1 > 0.0;
+                let has_feet = !matches!(
+                    creature.kind,
+                    EntityKind::Item { .. }
+                        | EntityKind::Block { .. }
+                        | EntityKind::Arrow {}
+                        | EntityKind::Fireball { .. }
+                        | EntityKind::Ghast { .. }
+                        | EntityKind::Blaze {}
+                );
                 let stepped = std::mem::take(&mut creature.stepped);
                 (stepped && has_feet).then_some(creature.position)
             })

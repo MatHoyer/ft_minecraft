@@ -73,6 +73,6 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
 
     let alpha = clamp(max(murk * 0.94, reflectance) + sparkle, 0.0, 1.0);
     let color = mix(body, reflected * corner.sky, reflectance) + sparkle;
-    let fog = smoothstep(FOG_START, FOG_END, length(corner.place.xz));
+    let fog = fog_at(corner.place);
     return vec4(add_fog(color, corner.place), mix(alpha, 1.0, fog));
 }

@@ -87,7 +87,7 @@ impl Block {
 
     /// Drawn with a few boxes, not as a cube.
     pub fn is_model(self) -> bool {
-        matches!(self.base(), Self::Door | Self::Bed)
+        matches!(self.base(), Self::Door | Self::Bed) || self.is_portal()
     }
 }
 
