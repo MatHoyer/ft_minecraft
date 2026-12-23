@@ -553,7 +553,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 0.5,
             ))
         }
-        StoneBrick => {
+        StoneBrick | InfestedStoneBrick => {
             let shift = if y < 8 { 0 } else { 8 };
             let is_joint = y % 8 == 7 || (x + shift) % 16 == 15;
             let is_lit = y % 8 == 0 || (x + shift) % 16 == 0;

@@ -448,7 +448,10 @@ fn creatures_and_broken_blocks_are_drawn() {
             },
         },
         EntityKind::Zombie {},
-        EntityKind::Creeper { swelling: false },
+        EntityKind::Creeper {
+            swelling: false,
+            charged: false,
+        },
         EntityKind::Item {
             block: Block::Shears,
         },
@@ -477,6 +480,11 @@ fn creatures_and_broken_blocks_are_drawn() {
         cat(5, false),
         cat(4, false),
         animal(Species::SnowGolem {}, false),
+        EntityKind::Silverfish {},
+        EntityKind::Creeper {
+            swelling: false,
+            charged: true,
+        },
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
@@ -489,6 +497,12 @@ fn creatures_and_broken_blocks_are_drawn() {
                     (i / 8) as f64 * 0.01 + (i / 11) as f64,
                     -4.0 - (i / 8) as f64 * 2.5 + moved,
                 )
+            } else if i > 26 {
+                // On the block, and far on the left.
+                [
+                    DVec3::new(0.1, 0.02, -1.6 + moved),
+                    DVec3::new(-3.6, 0.0, -2.6 + moved),
+                ][i - 27]
             } else if i > 25 {
                 DVec3::new(2.7, 0.0, -2.6 + moved)
             } else if i > 20 {

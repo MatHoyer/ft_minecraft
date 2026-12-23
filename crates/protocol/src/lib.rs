@@ -243,7 +243,7 @@ wire! {
         },
         Zombie { },
         /// Swells when about to explode.
-        Creeper { swelling: bool },
+        Creeper { swelling: bool, charged: bool },
         Skeleton { },
         /// Nothing in hand, or a potion while drinking.
         Witch { held: Block },
@@ -279,6 +279,7 @@ wire! {
         /// Of a wither: explodes.
         Skull { },
         ChestMinecart { },
+        Silverfish { },
     }
 }
 

@@ -495,6 +495,10 @@ mod tests {
         for chest in stronghold.chests() {
             assert_eq!(world.block(chest), Block::Chest);
         }
+        assert_eq!(world.block(stronghold.spawner()), Block::Spawner);
+        let share = |wanted| blocks(&world).filter(|(_, b)| *b == wanted).count() as f32;
+        let infested = share(Block::InfestedStoneBrick) / share(Block::StoneBrick);
+        assert!((0.03..0.08).contains(&infested), "{infested}");
         // From one chest to the portal, only walking.
         let start = stronghold.chests()[1] - IVec3::X;
         let mut seen = std::collections::HashSet::from([start]);

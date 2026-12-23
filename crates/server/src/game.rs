@@ -987,7 +987,12 @@ impl Game {
             true => 1 + (luck >> 9) % (tool.level(Power::Fortune) as u32 + 1),
             false => 1,
         };
-        if tool.level(Power::SilkTouch) > 0 && is_whole && block.drops_with(held) {
+        if block == Block::InfestedStoneBrick {
+            let id = self.new_id();
+            let place = position.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+            self.monsters
+                .push(Monster::new(id, MonsterKind::Silverfish, place));
+        } else if tool.level(Power::SilkTouch) > 0 && is_whole && block.drops_with(held) {
             if block != Block::Spawner {
                 self.drop(block.base(), 1, position.as_dvec3());
             }
@@ -1755,6 +1760,9 @@ impl Game {
                 friends.for_each(|friend| friend.is_angry = true);
             }
             self.make_noise(Noise::Hurt {}, position);
+            if kind == MonsterKind::Silverfish {
+                self.call_silverfish(position);
+            }
         } else if let Some(index) = self.animals.iter().position(|a| a.id == target) {
             let animal = &mut self.animals[index];
             let position = animal.body.position;
@@ -1776,6 +1784,19 @@ impl Game {
             }
         } else if let Some(victim) = self.players.iter().position(|p| p.id == target) {
             self.hurt_player(victim, damage, from);
+        }
+    }
+
+    /// A few of those in the bricks around come to help.
+    fn call_silverfish(&mut self, place: DVec3) {
+        const MOST: usize = 2;
+        let center = place.floor().as_ivec3();
+        let is_home = |place: &IVec3| self.world.block(*place) == Block::InfestedStoneBrick;
+        let around = (0..11 * 7 * 11)
+            .map(|i| center + IVec3::new(i % 11 - 5, i / 121 - 3, i / 11 % 11 - 5))
+            .filter(is_home);
+        for home in around.take(MOST).collect::<Vec<_>>() {
+            self.break_block(home, &EMPTY);
         }
     }
 
@@ -2152,7 +2173,7 @@ impl Game {
             monster.mind_cats(&cats);
             let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
             let is_lost = monster.body.position.y < Realm::VOID;
-            let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
+            let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode { .. });
             if deed != Deed::Nothing {
                 let position = monster.body.position;
                 deeds.push((deed, monster.id, monster.kind, position, monster.hunter));
@@ -2235,7 +2256,10 @@ impl Game {
                         _ => self.shoot(ShotKind::Arrow, from, aim(from, target, SPEED), id),
                     }
                 }
-                Deed::Explode => self.explode(position, EXPLOSION_RADIUS),
+                Deed::Explode { big } => {
+                    let times = if big { 2 } else { 1 };
+                    self.explode(position, EXPLOSION_RADIUS * times);
+                }
                 Deed::Wake => {
                     self.make_noise(Noise::Roar {}, position);
                     self.explode(position + DVec3::Y * 1.5, WAKING_RADIUS);
@@ -2936,6 +2960,13 @@ impl Game {
                 }
             }
         }
+        for player in &self.players {
+            let place = player.body.position;
+            if Realm::at(place.x as i32) == Realm::Overworld {
+                let stronghold = Stronghold::near(self.save.seed, column_of(place));
+                near.insert(stronghold.spawner(), MonsterKind::Silverfish);
+            }
+        }
         for (position, kind) in near {
             let middle = position.as_dvec3() + 0.5;
             let is_close = |place: DVec3| place.distance(middle) < NEAR;
@@ -2959,9 +2990,10 @@ impl Game {
                 let (id, luck) = (self.new_id(), self.luck());
                 let offset = DVec3::new((luck % 7) as f64 - 3.0, 0.0, (luck / 7 % 7) as f64 - 3.0);
                 // Torches stop the others.
-                let place = self
-                    .floor_near(middle + offset)
-                    .filter(|place| kind == MonsterKind::Blaze || self.is_dark(*place));
+                let place = self.floor_near(middle + offset).filter(|place| {
+                    matches!(kind, MonsterKind::Blaze | MonsterKind::Silverfish)
+                        || self.is_dark(*place)
+                });
                 if let Some(place) = place {
                     self.monsters.push(Monster::new(id, kind, place));
                 }
@@ -3938,6 +3970,33 @@ mod tests {
         let (_, animals) = game.save.load_animals(1);
         assert_eq!(animals[0].kind, farmer);
         assert_eq!(animals[0].home, place + DVec3::X);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn silverfish_come_out_of_bricks_and_call_others() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_silverfish_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let bricks = [3, 5, 7, 30].map(|x| IVec3::new(x, 32, 5));
+        for place in bricks {
+            game.set_block(place, Block::InfestedStoneBrick);
+        }
+        let left = |game: &Game| {
+            let is_there = |place: &&IVec3| game.world.block(**place) != Block::Air;
+            bricks.iter().filter(is_there).count()
+        };
+        game.break_block(bricks[0], &EMPTY);
+        assert!(game.items.is_empty());
+        assert_eq!((game.monsters.len(), left(&game)), (1, 3));
+        let (id, place) = (game.monsters[0].id, game.monsters[0].body.position);
+        assert!(game.monsters[0].kind == MonsterKind::Silverfish);
+        game.strike(id, 1, place + DVec3::X);
+        assert_eq!((game.monsters.len(), left(&game)), (3, 1), "one is too far");
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

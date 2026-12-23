@@ -30,6 +30,7 @@ struct Vertex {
 type Tint = [u8; 3];
 const NO_TINT: Tint = [255; 3];
 const HURT_TINT: Tint = [255, 110, 110];
+const CHARGED_TINT: Tint = [150, 205, 255];
 
 /// The boxes to draw this frame.
 #[derive(Default)]
@@ -1457,8 +1458,17 @@ impl Boxes {
                     );
                 }
             }
-            EntityKind::Creeper { swelling } => {
+            EntityKind::Creeper { swelling, charged } => {
                 let skin = Skin::CreeperBody;
+                // Lightning still runs over it.
+                let look = |front, rest| match creature.is_hurt() || !charged {
+                    true => look(front, rest),
+                    false => Look {
+                        tint: CHARGED_TINT,
+                        light: Light::FULL,
+                        ..look(front, rest)
+                    },
+                };
                 for (x, z) in [(-0.12, -0.2), (0.12, -0.2), (-0.12, 0.2), (0.12, 0.2)] {
                     let angle = if x * z > 0.0 { step } else { -step };
                     limb(x, 0.35, z, angle, 0.12, 0.35, look(skin, skin));
@@ -1986,6 +1996,34 @@ impl Boxes {
                     Vec3::new(0.16, 0.16, 0.05),
                 ] {
                     self.part(spin, -half, half, bright);
+                }
+            }
+            EntityKind::Silverfish {} => {
+                // From its head to its tail, which sways.
+                let sway = (creature.age * 9.0).sin();
+                for (i, (half, height)) in [(0.1, 0.13), (0.15, 0.2), (0.19, 0.26), (0.13, 0.18)]
+                    .into_iter()
+                    .chain([(0.08, 0.12), (0.05, 0.08)])
+                    .enumerate()
+                {
+                    let z = i as f32 * 0.13 - 0.36;
+                    let x = sway * 0.03 * (i as f32 - 2.0);
+                    let dark = 1.0 - (i % 2) as f32 * 0.12;
+                    let color = [150.0, 152.0, 158.0].map(|part| (part * dark) as u8);
+                    self.part(
+                        feet,
+                        Vec3::new(x - half, 0.0, z - 0.065),
+                        Vec3::new(x + half, height, z + 0.065),
+                        plain(color),
+                    );
+                }
+                for side in [-0.05, 0.05] {
+                    self.part(
+                        feet,
+                        Vec3::new(side - 0.02, 0.06, -0.44),
+                        Vec3::new(side + 0.02, 0.1, -0.42),
+                        plain([24, 24, 26]),
+                    );
                 }
             }
             EntityKind::Slime { size } => {
