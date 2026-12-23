@@ -102,12 +102,13 @@ impl Creature {
     /// Half width and height, for hitting it.
     pub fn size(&self) -> (f64, f64) {
         match self.kind {
+            _ if self.kind.gear().is_some_and(|gear| gear.young) => (0.3, 0.95),
             EntityKind::Player { .. }
-            | EntityKind::Zombie {}
-            | EntityKind::Husk {}
-            | EntityKind::Drowned {}
-            | EntityKind::Skeleton {}
-            | EntityKind::Stray {} => (0.4, 1.8),
+            | EntityKind::Zombie { .. }
+            | EntityKind::Husk { .. }
+            | EntityKind::Drowned { .. }
+            | EntityKind::Skeleton { .. }
+            | EntityKind::Stray { .. } => (0.4, 1.8),
             EntityKind::Witch { .. } => (0.4, 1.95),
             EntityKind::WitherSkeleton {} => (0.45, 2.35),
             EntityKind::Wither { .. } => (0.95, 3.5),
@@ -333,7 +334,9 @@ mod tests {
     fn zombie(id: u32, x: f64) -> Entity {
         Entity {
             id,
-            kind: EntityKind::Zombie {},
+            kind: EntityKind::Zombie {
+                gear: Default::default(),
+            },
             position: DVec3::new(x, 0.0, 0.0),
             yaw: 0.0,
             pitch: 0.0,

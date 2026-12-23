@@ -137,6 +137,7 @@ Part 6, a richer world:
 83. [x] Barrels, smokers, blast furnaces and campfires
 84. [x] Fish, squids and the drowned
 85. [x] Crossbows and tridents
+86. [x] Monsters in armor, and small zombies
 
 ## Rules
 

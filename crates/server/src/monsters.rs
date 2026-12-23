@@ -1,5 +1,5 @@
 use glam::{DVec3, IVec3};
-use protocol::{Entity, EntityKind, Noise};
+use protocol::{Armor, Entity, EntityKind, Gear, Noise, Stack};
 use world::{Block, Body, Effect, Effects, Motion, PLAIN, World};
 use worldgen::Biome;
 
@@ -284,6 +284,10 @@ pub struct Monster {
     pub effects: Effects,
     /// The level of `Power::Looting` of who hit it last, if somebody did.
     pub hunter: Option<u8>,
+    /// What it wears, from head to feet, then what it holds.
+    gear: [Block; 5],
+    /// Small and fast.
+    is_young: bool,
     /// From a name tag: it never leaves then.
     // shortcut: lost when the server stops, like all monsters.
     pub name: String,
@@ -316,8 +320,69 @@ impl Monster {
             drink: None,
             effects: Effects::default(),
             hunter: None,
+            gear: [Block::Air; 5],
+            is_young: false,
             name: String::new(),
         }
+    }
+
+    /// A few zombies and skeletons have armor, or something in hand, and some
+    /// zombies are young. `luck` is any number.
+    pub fn with_gear(mut self, luck: u32) -> Self {
+        let is_zombie = matches!(
+            self.kind,
+            MonsterKind::Zombie | MonsterKind::Husk | MonsterKind::Drowned
+        );
+        if !is_zombie && !matches!(self.kind, MonsterKind::Skeleton | MonsterKind::Stray) {
+            return self;
+        }
+        let pick = |shift: u32, among: u32| (luck.rotate_right(shift)) % among;
+        if is_zombie && pick(0, 20) == 0 {
+            self.is_young = true;
+            self.body.half_width = 0.2;
+            self.body.height = 0.9;
+        }
+        if is_zombie && pick(5, 20) == 0 {
+            self.gear[4] = match pick(9, 3) {
+                0 => Block::IronSword,
+                _ => Block::IronShovel,
+            };
+        }
+        if self.kind == MonsterKind::Drowned && pick(5, 7) == 1 {
+            self.gear[4] = Block::Trident;
+        }
+        if pick(11, 8) == 0 {
+            // Leather, iron, gold or diamond. Often the whole of it.
+            let material = match pick(14, 100) {
+                0..37 => 0,
+                37..86 => 2,
+                86..98 => 1,
+                _ => 3,
+            };
+            for piece in 0..1 + pick(18, 4) as u16 {
+                let number = Block::LeatherHelmet as u16 + material * 4 + piece;
+                self.gear[piece as usize] = Block::from_number(number).unwrap_or(Block::Air);
+            }
+        }
+        self
+    }
+
+    /// Of its things, those that are left when it dies: few, and worn.
+    pub fn spoils(&self) -> Vec<Stack> {
+        let mut spoils = Vec::new();
+        for (i, thing) in self.gear.into_iter().enumerate() {
+            let luck = (self.id + i as u32).wrapping_mul(0x9e37_79b9) >> 8;
+            if let Some(most) = thing.durability()
+                && luck.is_multiple_of(11)
+            {
+                let wear = most / 4 + (luck >> 5) as u16 % (most / 2);
+                spoils.push(Stack {
+                    wear,
+                    ..Stack::new(thing, 1)
+                });
+            }
+        }
+        spoils
     }
 
     /// Saved with this health.
@@ -360,6 +425,11 @@ impl Monster {
             world::soften(damage, 20)
         } else {
             damage
+        };
+        let points = self.gear.iter().map(|piece| piece.protection()).sum();
+        let damage = match damage {
+            0 => 0,
+            _ => world::soften(damage, points),
         };
         self.health = self.health.saturating_sub(damage);
         self.hurts = self.hurts.wrapping_add(1);
@@ -470,7 +540,13 @@ impl Monster {
         if is_wither && passes(1.0, self.age) {
             self.heal(1);
         }
-        let traits = self.kind.traits();
+        let mut traits = self.kind.traits();
+        if self.is_young {
+            traits.speed *= 1.45;
+        }
+        if self.gear[4] != Block::Air {
+            traits.damage += self.gear[4].damage().saturating_sub(4) / 2;
+        }
         let is_calm = match self.kind {
             kind if kind.is_spider() => is_sunny && !self.is_angry,
             MonsterKind::Creeper => self.scare.is_some(),
@@ -663,7 +739,9 @@ impl Monster {
             true => 0.0,
             false => (self.fire - seconds).max(0.0),
         };
-        let is_lit = is_undead && is_sunny && !self.body.in_water || self.fire > 0.0;
+        // Helmets are good against the sun.
+        let is_shaded = self.body.in_water || self.gear[0] != Block::Air;
+        let is_lit = is_undead && is_sunny && !is_shaded || self.fire > 0.0;
         self.is_burning = self.body.in_lava || is_lit;
         let is_melting = self.kind == MonsterKind::Enderman && self.body.in_water;
         if !self.is_burning && !is_melting {
@@ -679,18 +757,29 @@ impl Monster {
     }
 
     pub fn entity(&self) -> Entity {
+        let [helmet, chestplate, leggings, boots, held] = self.gear;
+        let gear = Gear {
+            held,
+            armor: Armor {
+                helmet,
+                chestplate,
+                leggings,
+                boots,
+            },
+            young: self.is_young,
+        };
         Entity {
             id: self.id,
             kind: match self.kind {
-                MonsterKind::Zombie => EntityKind::Zombie {},
+                MonsterKind::Zombie => EntityKind::Zombie { gear },
                 MonsterKind::Creeper => EntityKind::Creeper {
                     swelling: self.fuse > 0.0,
                     charged: self.is_charged,
                 },
-                MonsterKind::Skeleton => EntityKind::Skeleton {},
-                MonsterKind::Stray => EntityKind::Stray {},
-                MonsterKind::Husk => EntityKind::Husk {},
-                MonsterKind::Drowned => EntityKind::Drowned {},
+                MonsterKind::Skeleton => EntityKind::Skeleton { gear },
+                MonsterKind::Stray => EntityKind::Stray { gear },
+                MonsterKind::Husk => EntityKind::Husk { gear },
+                MonsterKind::Drowned => EntityKind::Drowned { gear },
                 MonsterKind::CaveSpider => EntityKind::CaveSpider {},
                 MonsterKind::WitherSkeleton => EntityKind::WitherSkeleton {},
                 MonsterKind::Wither => EntityKind::Wither {
@@ -748,6 +837,47 @@ mod tests {
 
     fn zombie(x: f64) -> Monster {
         Monster::new(1, MonsterKind::Zombie, DVec3::new(x, 32.0, 16.5))
+    }
+
+    #[test]
+    fn some_zombies_have_armor_and_some_are_small() {
+        let all: Vec<Monster> = (0..4000u32)
+            .map(|i| zombie(10.5).with_gear(i.wrapping_mul(0x9e37_79b9)))
+            .collect();
+        let count = |is: &dyn Fn(&Monster) -> bool| all.iter().filter(|m| is(m)).count();
+        assert!((120..280).contains(&count(&|m| m.is_young)));
+        assert!((400..600).contains(&count(&|m| m.gear[0] != Block::Air)));
+        assert!((120..280).contains(&count(&|m| m.gear[4] != Block::Air)));
+        for monster in &all {
+            for (i, piece) in monster.gear[..4].iter().enumerate() {
+                assert!(*piece == Block::Air || piece.armor().unwrap().1 == i);
+            }
+        }
+        let mut knight = zombie(10.5);
+        knight.gear = [
+            Block::DiamondHelmet,
+            Block::DiamondChestplate,
+            Block::DiamondLeggings,
+            Block::DiamondBoots,
+            Block::IronSword,
+        ];
+        knight.hurt(10, DVec3::ZERO);
+        assert_eq!(knight.health(), 18);
+        // The sun does nothing to it.
+        knight.burn(true, 2.0);
+        assert_eq!(knight.health(), 18);
+        let mut plain = zombie(10.5);
+        plain.burn(true, 2.0);
+        assert_eq!(plain.health(), 18);
+        let spoils = |id| Monster { id, ..zombie(1.0) };
+        let kept = (0..1000).map(|id| {
+            let monster = Monster {
+                gear: knight.gear,
+                ..spoils(id)
+            };
+            monster.spoils().len()
+        });
+        assert!((300..620).contains(&kept.sum::<usize>()));
     }
 
     #[test]
