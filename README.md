@@ -59,8 +59,5 @@ cargo test -- --include-ignored   # also draws the world and checks the pixels
 
 ## Release
 
-```sh
-git tag v1.0.0 && git push origin v1.0.0
-```
-
-GitHub then builds everything and publishes it (`.github/workflows/release.yml`).
+Open a pull request titled `chore(release): 1.2.3` that only writes `1.2.3` in `VERSION`. Merging it
+builds everything, then tags the commit `1.2.3` and publishes (`.github/workflows/release.yml`).

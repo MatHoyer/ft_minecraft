@@ -1,0 +1,39 @@
+# Merging a change of VERSION releases (release.yml), so only a release PR,
+# titled `chore(release): X.Y.Z`, may change it. Runs on every PR, without a
+# path filter, so it can be a required check; and on title edits.
+name: release-pr
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the tags, to check the new version against
+      - name: A VERSION change is a release PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # No VERSION before the first release PR.
+          new=$(cat VERSION 2>/dev/null || true)
+          old=$(git show "$BASE:VERSION" 2>/dev/null || true)
+          if [ "$new" = "$old" ]; then exit 0; fi
+          echo "$new" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' || { echo "::error::VERSION $new is not X.Y.Z"; exit 1; }
+          if [ "$TITLE" != "chore(release): $new" ]; then
+            echo "::error::VERSION changes $old -> $new, so merging releases $new: title the PR \"chore(release): $new\", or revert VERSION."
+            exit 1
+          fi
+          # v0.1.0 came before this workflow, with a v.
+          last=$(git tag | sed 's/^v//' | sort -V | tail -1)
+          if [ "$new" = "$last" ] || [ "$(printf '%s\n%s\n' "$last" "$new" | sort -V | tail -1)" != "$new" ]; then
+            echo "::error::$new is not above $last"
+            exit 1
+          fi
