@@ -93,6 +93,7 @@ impl Client {
                 ToClient::Health { health } => self.health = health,
                 ToClient::Teleport { position } => self.position = position,
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
+                ToClient::Time { .. } => {}
                 ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,
             }

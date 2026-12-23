@@ -8,12 +8,12 @@ use crate::{
     chunks::Chunks,
     gpu::{self, DEPTH_FORMAT, PipelineOptions, Resource, SURFACE_FORMATS, plain_target},
     models::{BoxPainter, Boxes},
+    sky::Sky,
     textures::BlockTextures,
     ui::{Ui, UiPainter},
 };
 
 /// The same values as in the shaders.
-const SUN_DIRECTION: DVec3 = DVec3::new(0.4808, 0.7213, 0.5);
 const SHADOW_SIZES: [f64; 2] = [36.0, 200.0];
 const CLOUD_CELL: f64 = 12.0;
 const CLOUD_PERIOD: f64 = 256.0;
@@ -40,13 +40,21 @@ struct View {
     under_water: u32,
     cloud_grid: Vec2,
     altitude: f32,
+    daylight: f32,
+    light_direction: Vec3,
+    glow: f32,
+    light_color: Vec3,
     padding: f32,
+    sun: Vec3,
+    more_padding: f32,
 }
 
 /// What to draw this frame, besides the chunks.
 pub struct Scene<'a> {
     pub camera: &'a Camera,
     pub under_water: bool,
+    /// Seconds since the sun rose.
+    pub time: f64,
     pub boxes: &'a Boxes,
     pub ui: &'a Ui,
 }
@@ -171,20 +179,20 @@ impl Shadows {
 }
 
 /// From positions relative to `corner` to a shadow map centered on the camera.
-fn shadow_matrix(camera: DVec3, corner: DVec3, size: f64) -> Mat4 {
-    let right = DVec3::Y.cross(SUN_DIRECTION).normalize();
-    let up = SUN_DIRECTION.cross(right).normalize();
+fn shadow_matrix(sun: DVec3, camera: DVec3, corner: DVec3, size: f64) -> Mat4 {
+    let right = DVec3::Y.cross(sun).normalize();
+    let up = sun.cross(right).normalize();
     // Moving by whole pixels only, or the borders of shadows would shimmer.
     let pixel = 2.0 * size / SHADOW_PIXELS as f64;
     let snapped = |axis: DVec3| (camera.dot(axis) / pixel).round() * pixel - corner.dot(axis);
     let row = |axis: DVec3, scale: f64, shift: f64| (axis * scale).as_vec3().extend(shift as f32);
     let depth_scale = 0.5 / SHADOW_DEPTH as f64;
-    let depth = (camera - corner).dot(SUN_DIRECTION);
+    let depth = (camera - corner).dot(sun);
     // Depth goes up toward the sun: like for the camera, bigger is closer.
     Mat4::from_cols(
         row(right, 1.0 / size, -snapped(right) / size),
         row(up, 1.0 / size, -snapped(up) / size),
-        row(SUN_DIRECTION, depth_scale, 0.5 - depth * depth_scale),
+        row(sun, depth_scale, 0.5 - depth * depth_scale),
         glam::Vec4::W,
     )
     .transpose()
@@ -368,7 +376,9 @@ impl Renderer {
         let time = self.start.elapsed().as_secs_f64();
         let drift = DVec3::X * time * CLOUD_SPEED;
         let cloud_grid = (camera.position - drift) / CLOUD_CELL;
-        let to_shadow = SHADOW_SIZES.map(|size| shadow_matrix(camera.position, corner, size));
+        let sky = Sky::at(scene.time);
+        let to_shadow = SHADOW_SIZES
+            .map(|size| shadow_matrix(sky.light_direction, camera.position, corner, size));
         let view = View {
             to_screen,
             from_screen: camera.matrix_for(camera.position, self.aspect).inverse(),
@@ -382,7 +392,13 @@ impl Renderer {
                 cloud_grid.z.rem_euclid(CLOUD_PERIOD) as f32,
             ),
             altitude: camera.position.y as f32,
+            daylight: sky.daylight,
+            light_direction: sky.light_direction.as_vec3(),
+            glow: sky.glow,
+            light_color: sky.light_color,
             padding: 0.0,
+            sun: sky.sun,
+            more_padding: 0.0,
         };
         self.view.write(queue, &view);
         for (buffer, to_screen) in self.shadows.views.iter().zip(to_shadow) {
@@ -441,11 +457,12 @@ mod tests {
     fn shadow_maps_are_centered_and_steady() {
         let corner = DVec3::new(3_200_000.0, 64.0, -64.0);
         let camera = corner + DVec3::new(5.0, 6.0, 7.0);
+        let sun = Sky::at(world::MORNING).light_direction;
         let block = Vec3::new(8.0, 3.0, 2.0);
-        let map = |camera, point| shadow_matrix(camera, corner, 36.0).project_point3(point);
+        let map = |camera, point| shadow_matrix(sun, camera, corner, 36.0).project_point3(point);
         let center = map(camera, (camera - corner).as_vec3());
         assert!(center.truncate().length() < 0.001 && (center.z - 0.5).abs() < 0.001);
-        let toward_sun = block + SUN_DIRECTION.as_vec3() * 10.0;
+        let toward_sun = block + sun.as_vec3() * 10.0;
         let (low, high) = (map(camera, block), map(camera, toward_sun));
         assert!(high.z > low.z && high.truncate().distance(low.truncate()) < 1e-4);
         // Moving the camera moves the map by whole pixels.

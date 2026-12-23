@@ -125,6 +125,7 @@ impl Screen {
                     camera: &camera,
                     boxes: &Boxes::default(),
                     under_water: false,
+                    time: world::MORNING,
                     ui: &ui,
                 };
                 let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
@@ -148,6 +149,7 @@ impl Screen {
                     camera: &game.player.camera,
                     boxes: &boxes,
                     under_water: game.is_under_water(),
+                    time: game.time,
                     ui: &ui,
                 };
                 let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);

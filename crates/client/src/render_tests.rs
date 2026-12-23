@@ -103,6 +103,11 @@ fn render(
             boxes,
             ui: &ui,
             under_water: name == "under_water",
+            time: match name {
+                "night" => world::DAY_SECONDS * 0.7,
+                "sunset" => world::DAY_SECONDS * 0.495,
+                _ => world::MORNING,
+            },
         },
     );
     encoder.copy_texture_to_buffer(
@@ -207,6 +212,7 @@ fn frame_time(
             boxes: &Boxes::default(),
             ui: &Ui::new(WIDTH, HEIGHT),
             under_water: false,
+            time: world::MORNING,
         };
         renderer.draw(device, queue, &mut encoder, &target, &scene);
         queue.submit([encoder.finish()]);
@@ -246,6 +252,9 @@ fn the_world_is_drawn_from_everywhere() {
         .unwrap();
     for (name, position, turn) in [
         ("terrain_near", DVec3::new(0.5, 130.0, 0.5), (0.5, -0.1)),
+        ("night", DVec3::new(0.5, 90.0, 0.5), (0.5, 0.1)),
+        // Toward the sun.
+        ("sunset", DVec3::new(0.5, 100.0, 0.5), (-2.1, 0.0)),
         ("cave", cave.as_dvec3() + 0.5, (0.0, 0.0)),
         ("under_water", lake.as_dvec3() + 0.5, (0.5, -0.1)),
         ("sun", DVec3::new(0.5, 130.0, 0.5), (1.9, 0.6)),

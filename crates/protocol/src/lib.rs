@@ -77,6 +77,8 @@ wire! {
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
         Sound { noise: Noise, position: DVec3 },
+        /// Seconds since the sun rose, now and then: clients count alone in between.
+        Time { seconds: f64 },
         /// The biome the player is in now, for the music.
         Biome { number: u8 },
     }

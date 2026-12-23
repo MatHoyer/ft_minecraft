@@ -1,6 +1,8 @@
-const SUN_COLOR = vec3(1.0, 0.93, 0.78);
 const LAMP_COLOR = vec3(1.0, 0.72, 0.42);
 const AMBIENT_COLOR = vec3(0.36, 0.43, 0.54);
+const NIGHT_COLOR = vec3(0.03, 0.042, 0.075);
+/// Never less than this, even in caves.
+const CAVE_COLOR = vec3(0.02, 0.024, 0.03);
 
 @fragment
 fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
@@ -11,10 +13,17 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
     var distance = 100000.0;
     if depth == 0.0 {
         // Nothing there: the sky.
-        let disk = smoothstep(0.9990, 0.9994, dot(direction, SUN_DIRECTION));
-        color = sky_color(direction) + vec3(1.0, 0.95, 0.8) * disk;
+        let sun = smoothstep(0.9990, 0.9994, dot(direction, view.sun));
+        let moon_direction = vec3(-view.sun.xy, view.sun.z);
+        let moon = smoothstep(0.9992, 0.9995, dot(direction, moon_direction));
+        let night = 1.0 - view.daylight;
+        color = sky_color(direction) + vec3(1.0, 0.95, 0.8) * sun;
+        color += vec3(0.7, 0.75, 0.85) * moon * night;
+        if night > 0.0 && direction.y > 0.0 {
+            color += star(direction) * pow(night, 4.0) * smoothstep(0.0, 0.25, direction.y);
+        }
         if view.under_water != 0u {
-            color = WATER_COLOR;
+            color = WATER_COLOR * day_or_night();
         }
     } else {
         let position = position_at(in.screen, depth);
@@ -22,19 +31,19 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
         let surface = textureLoad(normals, pixel, 0);
         let normal = normalize(surface.xyz * 2.0 - 1.0);
         let sky = surface.w;
-        let facing = max(dot(normal, SUN_DIRECTION), 0.0);
+        let facing = max(dot(normal, view.light_direction), 0.0);
         var sun = 0.0;
         if facing > 0.0 && sky > 0.1 {
             // Shadows stop somewhere far: there, only the sky's light tells.
             sun = facing * sun_light(position, normal) * smoothstep(0.1, 0.6, sky);
         }
         let open = textureLoad(occlusion, pixel, 0).r;
-        let ambient = AMBIENT_COLOR * sky * open;
+        let ambient = max(mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * sky, CAVE_COLOR) * open;
         let color_and_lamp = textureLoad(colors, pixel, 0);
         // Torches barely show in daylight.
-        let lamp = 1.3 * pow(color_and_lamp.a, 1.8) * open * (1.0 - 0.8 * sky);
+        let lamp = 1.3 * pow(color_and_lamp.a, 1.8) * open * (1.0 - 0.8 * sky * view.daylight);
         // The faces toward the sky get a bit more of it.
-        let light = ambient * (0.85 + 0.15 * normal.y) + SUN_COLOR * sun * 0.85
+        let light = ambient * (0.85 + 0.15 * normal.y) + view.light_color * sun
             + LAMP_COLOR * lamp;
         color = add_fog(color_and_lamp.rgb * light, position);
     }
@@ -43,6 +52,13 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
         color = mix(color, clouds.rgb, clouds.a);
     }
     return vec4(color, 1.0);
+}
+
+/// A few of the small squares of the sky shine.
+fn star(direction: vec3<f32>) -> f32 {
+    let cell = vec2<i32>(floor(direction.xz / (1.0 + direction.y) * 260.0));
+    let luck = cloud_random(cell, 4096);
+    return select(0.0, (luck - 0.997) * 250.0, luck > 0.997);
 }
 
 const CLOUD_BOTTOM = 196.0;
@@ -96,7 +112,7 @@ fn cloud_color(direction: vec3<f32>, max_distance: f32) -> vec4<f32> {
     for (var i = 0; i < 40 && distance < leave; i++) {
         if is_cloud(cell) {
             let fade = 1.0 - smoothstep(CLOUD_DISTANCE * 0.4, CLOUD_DISTANCE, distance);
-            return vec4(vec3(light), 0.82 * fade);
+            return vec4(vec3(light) * day_or_night(), 0.82 * fade);
         }
         if next.x < next.y {
             distance = next.x;

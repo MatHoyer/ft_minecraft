@@ -2,7 +2,9 @@ use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
-use world::{Block, Column, Pool, VIEW_COLUMNS, World, background_threads, columns_around};
+use world::{
+    Block, Column, DAY_SECONDS, Pool, VIEW_COLUMNS, World, background_threads, columns_around,
+};
 use worldgen::Generator;
 
 use crate::{
@@ -22,6 +24,7 @@ const MAX_ITEMS: usize = 400;
 const PICKUP_DISTANCE: f64 = 1.8;
 /// Players are not told about things further than this.
 const ENTITY_DISTANCE: f64 = 128.0;
+const SECONDS_BETWEEN_TIMES: f64 = 10.0;
 const SECONDS_BETWEEN_SAVES: f64 = 60.0;
 const NOISE_DISTANCE: f64 = 48.0;
 /// Monsters around each player.
@@ -47,6 +50,9 @@ pub struct Game {
     monsters: Vec<Monster>,
     furnaces: HashMap<IVec3, Furnace>,
     next_id: u32,
+    /// Seconds since the sun rose.
+    time: f64,
+    until_time: f64,
     since_save: f64,
 }
 
@@ -66,6 +72,8 @@ impl Game {
             monsters: Vec::new(),
             furnaces: save.load_furnaces(),
             next_id: FIRST_ENTITY_ID,
+            time: save.load_time(),
+            until_time: 0.0,
             since_save: 0.0,
             save,
         }
@@ -119,6 +127,7 @@ impl Game {
         player.send(ToClient::Health {
             health: player.health,
         });
+        player.send(ToClient::Time { seconds: self.time });
         player.send_inventory();
         self.players.push(player);
         self.send_player_list();
@@ -425,9 +434,17 @@ impl Game {
 
     fn move_monsters(&mut self, seconds: f64) {
         let targets: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
+        let is_night = world::is_night(self.time);
         let mut deeds = Vec::new();
         self.monsters.retain_mut(|monster| {
             let deed = monster.tick(&self.world, &targets, seconds);
+            if !is_night
+                && self
+                    .world
+                    .sees_sky(monster.body.position.floor().as_ivec3())
+            {
+                monster.burn(seconds);
+            }
             let leaves = matches!(deed, Deed::Leave | Deed::Explode);
             deeds.push((deed, monster.body.position));
             !leaves
@@ -470,7 +487,7 @@ impl Game {
         }
     }
 
-    /// Once in a while, somewhere around each player, on the ground or in caves.
+    /// Once in a while, somewhere around each player: in caves, or outside at night.
     fn spawn_monsters(&mut self, seconds: f64) {
         for index in 0..self.players.len() {
             let player = &mut self.players[index];
@@ -490,7 +507,7 @@ impl Game {
             let angle = luck as f64 * 0.01;
             let distance = 16.0 + (luck % 16) as f64;
             let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
-            if let Some(place) = self.floor_near(place).filter(|place| !self.is_lit(*place)) {
+            if let Some(place) = self.floor_near(place).filter(|place| self.is_dark(*place)) {
                 let kind = match luck % 5 {
                     0 | 1 => MonsterKind::Creeper,
                     _ => MonsterKind::Zombie,
@@ -500,11 +517,14 @@ impl Game {
         }
     }
 
-    /// Monsters stay away from torches.
-    fn is_lit(&self, position: DVec3) -> bool {
+    /// Monsters stay away from the day and from torches.
+    fn is_dark(&self, position: DVec3) -> bool {
         const NEAR: i32 = 8;
+        if !world::is_night(self.time) && self.world.sees_sky(position.floor().as_ivec3()) {
+            return false;
+        }
         let (center, side) = (position.floor().as_ivec3(), 2 * NEAR + 1);
-        (0..side.pow(3))
+        !(0..side.pow(3))
             .map(|i| IVec3::new(i % side, i / side % side, i / side / side) - NEAR)
             .any(|offset| self.world.block(center + offset).light() > 0)
     }
@@ -528,6 +548,17 @@ impl Game {
             .map(|feet| feet.as_dvec3() + DVec3::new(0.5, 0.01, 0.5))
     }
 
+    fn pass_time(&mut self, seconds: f64) {
+        self.time = (self.time + seconds) % DAY_SECONDS;
+        self.until_time -= seconds;
+        if self.until_time <= 0.0 {
+            self.until_time = SECONDS_BETWEEN_TIMES;
+            for player in &mut self.players {
+                player.send(ToClient::Time { seconds: self.time });
+            }
+        }
+    }
+
     fn tell_biomes(&mut self) {
         for player in &mut self.players {
             let block = player.body.position.floor().as_ivec3();
@@ -547,6 +578,7 @@ impl Game {
             self.save.apply(position, &mut column);
             self.world.columns.insert(position, column);
         }
+        self.pass_time(seconds);
         for player in &mut self.players {
             player.tick(seconds);
         }
@@ -700,6 +732,9 @@ impl Game {
         self.players
             .iter()
             .for_each(|player| self.save_player(player));
+        if let Err(error) = self.save.save_time(self.time) {
+            log::error!("cannot save the time: {error}");
+        }
         if let Err(error) = self.save.save_furnaces(&self.furnaces) {
             log::error!("cannot save the furnaces: {error}");
         }
@@ -723,7 +758,46 @@ fn is_near(position: IVec2, center: IVec2) -> bool {
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use world::Chunk;
+    use world::{Chunk, MORNING};
+
+    #[test]
+    fn zombies_burn_at_dawn_and_only_come_back_in_the_dark() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_dawn_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: DVec3::new(1.5, 32.0, 1.5),
+            health: MAX_HEALTH,
+            inventory: Vec::new(),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let place = DVec3::new(28.5, 32.0, 28.5);
+        let zombie = || Monster::new(9, MonsterKind::Zombie, place);
+        for (time, survivors, is_dark) in [(DAY_SECONDS * 0.75, 1, true), (MORNING, 0, false)] {
+            game.time = time;
+            game.monsters = vec![zombie()];
+            assert_eq!(game.is_dark(place), is_dark);
+            for _ in 0..15 * 20 {
+                game.move_monsters(0.05);
+            }
+            assert_eq!(game.monsters.len(), survivors, "at {time}");
+        }
+        for i in 0..32 * 32 {
+            let roof = IVec3::new(i % 32, 40, i / 32);
+            game.world.set_block(roof, Block::Stone);
+        }
+        assert!(game.is_dark(place), "under a roof");
+        game.world.set_block(IVec3::new(25, 32, 28), Block::Torch);
+        assert!(!game.is_dark(place), "next to a torch");
+        game.save();
+        assert_eq!(game.save.load_time(), MORNING);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 
     #[test]
     fn a_creeper_explosion_hurts_and_digs_for_everyone() {

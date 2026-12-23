@@ -1,5 +1,6 @@
 mod block;
 mod chunk;
+mod day;
 mod items;
 mod physics;
 mod pool;
@@ -12,6 +13,7 @@ use glam::{IVec2, IVec3, Vec3Swizzles};
 
 pub use block::Block;
 pub use chunk::Chunk;
+pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};
 pub use items::Tool;
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
@@ -63,6 +65,22 @@ impl World {
         // Copies the chunk only if a background job is still reading it.
         Arc::make_mut(chunk).set(local, block);
         true
+    }
+
+    /// Leaves and glass let the light through.
+    pub fn sees_sky(&self, position: IVec3) -> bool {
+        let (chunk, local) = split(position.with_y(position.y.max(-1) + 1));
+        let Some(column) = self.columns.get(&chunk.xz()) else {
+            return true;
+        };
+        // One lookup for the whole column: this is asked for everything that moves.
+        let above = column.iter().enumerate().skip(chunk.y as usize);
+        !above
+            .filter(|(_, blocks)| !blocks.is_only(Block::Air))
+            .any(|(y, blocks)| {
+                let start = if y as i32 == chunk.y { local.y } else { 0 };
+                (start..CHUNK_SIZE).any(|y| blocks.get(local.with_y(y)).is_opaque())
+            })
     }
 
     pub fn chunk(&self, position: IVec3) -> Option<&Arc<Chunk>> {
@@ -124,6 +142,10 @@ mod tests {
         assert_eq!(world.block(IVec3::new(-1, 40, -59)), Block::Stone);
         assert_eq!(world.block(IVec3::new(-1, 40, -58)), Block::Air);
         assert_eq!(world.block(IVec3::new(31, 40, -59)), Block::Air);
+        assert!(world.sees_sky(IVec3::new(-1, 40, -59)));
+        assert!(!world.sees_sky(IVec3::new(-1, 39, -59)));
+        assert!(!world.sees_sky(IVec3::new(-1, -9, -59)));
+        assert!(world.sees_sky(IVec3::new(-1, 900, -59)));
         assert!(!world.set_block(IVec3::new(0, 40, -59), Block::Stone));
         assert!(!world.set_block(IVec3::new(-1, WORLD_HEIGHT, -59), Block::Stone));
         assert!(!world.set_block(IVec3::new(-1, -1, -59), Block::Stone));
