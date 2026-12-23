@@ -84,7 +84,13 @@ pub const COLORS: [Color; 16] = {
             [128, 76, 160],
         ),
         color(Some(Lapis), BlueWool, BlueCarpet, BlueBed, [72, 84, 158]),
-        color(None, BrownWool, BrownCarpet, BrownBed, [126, 88, 60]),
+        color(
+            Some(CocoaBeans),
+            BrownWool,
+            BrownCarpet,
+            BrownBed,
+            [126, 88, 60],
+        ),
         color(
             Some(GreenDye),
             GreenWool,
@@ -226,7 +232,7 @@ mod tests {
 
     #[test]
     fn every_color_can_be_made() {
-        let mut have = vec![BoneMeal, Lapis, InkSac];
+        let mut have = vec![BoneMeal, Lapis, InkSac, CocoaBeans];
         have.extend(Cactus.smelts_to());
         for flower in [RedFlower, YellowFlower, BlueFlower] {
             let made = crafted(&[Air, Air, Air, Air, flower, Air, Air, Air, Air]);

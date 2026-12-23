@@ -99,6 +99,8 @@ enum Shape {
     Carpet,
     Hopper,
     Skull,
+    /// From 0 to 2.
+    Cocoa(i32),
     /// Of snow, from 1 to 7.
     Layers(i32),
 }
@@ -128,6 +130,9 @@ impl Block {
             Self::EndRod => Some(Shape::Rod),
             Self::Hopper | Self::SideHopper => Some(Shape::Hopper),
             Self::PlacedSkull => Some(Shape::Skull),
+            Self::CocoaGreen => Some(Shape::Cocoa(0)),
+            Self::CocoaYellow => Some(Shape::Cocoa(1)),
+            Self::CocoaRipe => Some(Shape::Cocoa(2)),
             _ if flat.is_carpet() => Some(Shape::Carpet),
             _ if flat.layers() > 0 => Some(Shape::Layers(flat.layers())),
             _ if flat.bitten().is_some() => Some(Shape::Cake {
@@ -207,9 +212,9 @@ impl Block {
         (self.base() == held).then_some(slab.0)
     }
 
-    /// Where the wall that holds it is, for ladders and torches on walls.
+    /// Where the wall that holds it is, for ladders, cocoa and torches on walls.
     pub fn wall(self) -> Option<IVec3> {
-        (self.is_hung() || self.flat() == Self::Ladder).then(|| -self.facing())
+        (self.is_hung() || self.is_cocoa() || self.flat() == Self::Ladder).then(|| -self.facing())
     }
 
     /// Small, on the side of another block.
@@ -304,6 +309,11 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             vec![half(is_top), ahead]
         }
         Some(Shape::Layers(count)) => vec![part([0, 0, 0], [16, 2 * count, 16])],
+        Some(Shape::Cocoa(age)) => {
+            let pod = part([6 - age, 7 - 2 * age, 1], [10 + age, 12, 5 + 2 * age]);
+            let stem = part([7, 12, 0], [9, 14, 3 + age]);
+            vec![pod.facing(facing), stem.facing(facing)]
+        }
         Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
         Some(Shape::Anvil) => {
             let parts = [
@@ -431,7 +441,11 @@ impl World {
     pub fn is_held(&self, place: IVec3) -> bool {
         let block = self.block(place);
         if let Some(wall) = block.wall() {
-            return self.block(place + wall).is_opaque();
+            let holder = self.block(place + wall);
+            return match block.is_cocoa() {
+                true => holder == Block::JungleLog,
+                false => holder.is_opaque(),
+            };
         }
         match block {
             Block::Fire if fuel_around(self, place) > 0 => true,

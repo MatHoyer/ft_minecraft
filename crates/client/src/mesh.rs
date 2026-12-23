@@ -212,6 +212,7 @@ fn add_shaped(
         // Its face is on one side only.
         Block::WitherSkull => block,
         Block::Ladder => Block::Ladder,
+        Block::CocoaBeans => block,
         _ => block.material(),
     };
     let parts = shown_parts(block, &beside);
@@ -244,6 +245,7 @@ fn add_shaped(
                 | Block::BrewingStand
                 | Block::Hopper
                 | Block::EndRod => IVec3::Y,
+                Block::CocoaBeans if face.out.y == 0 => block.facing(),
                 _ => face.out,
             };
             let (texture, layer_and_face) = pack(block_layer(material, side), index as u8);

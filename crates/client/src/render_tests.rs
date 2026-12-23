@@ -1708,6 +1708,11 @@ fn shapes_are_drawn() {
         (4, 20, -5, Block::Ladder),
         (4, 21, -5, Block::Ladder),
         (5, 21, -6, Block::WallTorch.facing_to(IVec3::X)),
+        (-1, 20, 0, Block::JungleLog),
+        (-1, 21, 0, Block::JungleLog),
+        (-1, 21, 1, Block::CocoaRipe),
+        (0, 21, 0, Block::CocoaYellow.facing_to(IVec3::X)),
+        (-2, 21, 0, Block::CocoaGreen.facing_to(IVec3::NEG_X)),
         (1, 20, -8, Block::Fence),
         (-1, 20, -4, Block::Anvil),
         (0, 20, -5, Block::DamagedAnvil.facing_to(IVec3::X)),
@@ -1789,8 +1794,8 @@ fn shapes_are_drawn() {
         Block::SandstoneStairs,
         Block::Fence,
         Block::FenceGate,
-        Block::Ladder,
-        Block::CyanCarpet,
+        Block::CocoaBeans,
+        Block::Cookie,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     hud::sign(&mut ui, "Bob's house\nkeep o");

@@ -1096,7 +1096,7 @@ impl Game {
             _ if is_on_wall && let Some(hung) = block.hung() => {
                 vec![(position, hung.facing_to(out))]
             }
-            Block::Ladder => vec![(position, block.facing_to(out))],
+            Block::Ladder | Block::CocoaGreen => vec![(position, block.facing_to(out))],
             Block::WitherSkull => vec![(position, Block::PlacedSkull.facing_to(side))],
             // Toward what was clicked.
             Block::Hopper if FACINGS.contains(&out) => {
@@ -1134,6 +1134,9 @@ impl Game {
             return;
         }
         if block.is_sapling() && !world::can_hold_sapling(&self.world, position) {
+            return;
+        }
+        if block.is_cocoa() && self.world.block(against) != Block::JungleLog {
             return;
         }
         if block.is_chorus() && below != Block::EndStone {
@@ -4784,6 +4787,7 @@ mod tests {
             Block::Torch,
             Block::Ladder,
             Block::FenceGate,
+            Block::CocoaBeans,
         ];
         let saved = SavedPlayer {
             position: DVec3::new(10.5, 32.0, 10.5),
@@ -4829,6 +4833,13 @@ mod tests {
         assert_eq!(place(&mut game, side, 3, wall, false), ladder);
         let nowhere = wall + IVec3::X * 2;
         assert_eq!(place(&mut game, nowhere, 3, side, false), Block::Air);
+        let trunk = wall - IVec3::Y;
+        let pod = trunk - IVec3::X;
+        for (wood, grows) in [(Block::OakLog, false), (Block::JungleLog, true)] {
+            game.world.set_block(trunk, wood);
+            let there = place(&mut game, pod, 5, trunk, false);
+            assert_eq!(there == Block::CocoaGreen.facing_to(IVec3::NEG_X), grows);
+        }
         game.break_block(wall, &EMPTY);
         assert_eq!(game.world.block(front), Block::Air);
         assert_eq!(game.world.block(side), Block::Air);

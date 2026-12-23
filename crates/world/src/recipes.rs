@@ -24,6 +24,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::IronHoe, &["II", " /", " /"]),
     recipe(1, Block::DiamondHoe, &["DD", " /", " /"]),
     recipe(1, Block::Bread, &["www"]),
+    recipe(8, Block::Cookie, &["w-w"]),
     recipe(1, Block::LeatherHelmet, &["lll", "l l"]),
     recipe(1, Block::LeatherChestplate, &["l l", "lll", "lll"]),
     recipe(1, Block::LeatherLeggings, &["lll", "l l", "l l"]),
@@ -221,6 +222,7 @@ fn matches(letter: u8, block: Block) -> bool {
         b'v' => block == Feather,
         b'b' => block == Bone,
         b'w' => block == Wheat,
+        b'-' => block == CocoaBeans,
         b'P' => block == Planks,
         b'/' => block == Stick,
         b'C' => block == Cobblestone,
@@ -318,6 +320,7 @@ mod tests {
             Egg,
             Snowball,
             Emerald,
+            CocoaBeans,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {
