@@ -370,7 +370,11 @@ fn rail(block: Block, ends: [IVec3; 2], x: i32, y: i32) -> [u8; 4] {
     } else {
         [104, 40, 36]
     };
+    // A plate in the middle, with a light on it.
+    let is_plate = block.base() == Block::DetectorRail && (4..12).contains(&along);
     match across {
+        6..=9 if is_plate && (6..10).contains(&along) => opaque(rough(light, x, y, 0.1)),
+        5..=10 if is_plate => opaque(rough([142, 142, 146], x, y, 0.1)),
         3 | 12 => opaque(rough(metal, x, y, 0.15)),
         7 | 8 if is_powered => opaque(rough(light, x, y, 0.1)),
         1..=14 if matches!(along % 4, 1 | 2) => opaque(rough([124, 92, 58], x, y, 0.2)),

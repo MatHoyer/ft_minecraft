@@ -22,7 +22,11 @@ const BRAKES: f64 = 12.0;
 
 impl Block {
     pub fn is_rail(self) -> bool {
-        self as u16 >= Self::Rail as u16 && matches!(self.base(), Self::Rail | Self::PoweredRail)
+        self as u16 >= Self::Rail as u16
+            && matches!(
+                self.base(),
+                Self::Rail | Self::PoweredRail | Self::DetectorRail
+            )
     }
 
     /// The two sides it joins. One above goes up to the next block.
@@ -30,9 +34,14 @@ impl Block {
         use Block::*;
         let facing = self.facing();
         Some(match self.flat() {
-            Rail | PoweredRail | OnPoweredRail => [IVec3::Z, IVec3::NEG_Z],
-            RailEast | PoweredRailEast | OnPoweredRailEast => [IVec3::X, IVec3::NEG_X],
-            RailUp | PoweredRailUp | OnPoweredRailUp => [facing + IVec3::Y, -facing],
+            Rail | PoweredRail | OnPoweredRail | DetectorRail | OnDetectorRail => {
+                [IVec3::Z, IVec3::NEG_Z]
+            }
+            RailEast | PoweredRailEast | OnPoweredRailEast | DetectorRailEast
+            | OnDetectorRailEast => [IVec3::X, IVec3::NEG_X],
+            RailUp | PoweredRailUp | OnPoweredRailUp | DetectorRailUp | OnDetectorRailUp => {
+                [facing + IVec3::Y, -facing]
+            }
             RailCurve => [facing, FACINGS[(self.turn()? + 1) % 4]],
             _ => return None,
         })
@@ -40,23 +49,25 @@ impl Block {
 
     /// The same rail, joining these sides.
     fn joining(self, ends: [IVec3; 2]) -> Self {
-        let is_powered = self.base() == Self::PoweredRail;
+        let [along_z, along_x, slope] = match self.base() {
+            Self::PoweredRail => [
+                Self::PoweredRail,
+                Self::PoweredRailEast,
+                Self::PoweredRailUp,
+            ],
+            Self::DetectorRail => [
+                Self::DetectorRail,
+                Self::DetectorRailEast,
+                Self::DetectorRailUp,
+            ],
+            _ => [Self::Rail, Self::RailEast, Self::RailUp],
+        };
         let up = ends.into_iter().find(|end| end.y > 0);
         let sides = ends.map(flat);
         let shape = if let Some(up) = up {
-            let slope = if is_powered {
-                Self::PoweredRailUp
-            } else {
-                Self::RailUp
-            };
             slope.facing_to(flat(up))
         } else if sides[0] == -sides[1] {
-            match (is_powered, sides[0].x != 0) {
-                (false, false) => Self::Rail,
-                (false, true) => Self::RailEast,
-                (true, false) => Self::PoweredRail,
-                (true, true) => Self::PoweredRailEast,
-            }
+            if sides[0].x != 0 { along_x } else { along_z }
         } else {
             let turn = (0..4).find(|turn| {
                 let curve = [FACINGS[*turn], FACINGS[(turn + 1) % 4]];
@@ -334,7 +345,7 @@ mod tests {
             assert!(!block.is_solid() && block.needs_floor() && !block.is_model());
             count += 1;
         }
-        assert_eq!(count, 10 + 6 + 6);
+        assert_eq!(count, 10 + 6 * 4);
     }
 
     #[test]

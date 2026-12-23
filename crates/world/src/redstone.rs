@@ -21,7 +21,7 @@ pub const AROUND: [IVec3; 6] = [
 ];
 
 /// Off, then on.
-const STATES: [[Block; 2]; 54] = {
+const STATES: [[Block; 2]; 60] = {
     use Block::*;
     [
         [Redstone, LitRedstone],
@@ -52,6 +52,12 @@ const STATES: [[Block; 2]; 54] = {
         [PoweredRailUpEast, OnPoweredRailUpEast],
         [PoweredRailUpNorth, OnPoweredRailUpNorth],
         [PoweredRailUpWest, OnPoweredRailUpWest],
+        [DetectorRail, OnDetectorRail],
+        [DetectorRailEast, OnDetectorRailEast],
+        [DetectorRailUp, OnDetectorRailUp],
+        [DetectorRailUpEast, OnDetectorRailUpEast],
+        [DetectorRailUpNorth, OnDetectorRailUpNorth],
+        [DetectorRailUpWest, OnDetectorRailUpWest],
         [Repeater2, OnRepeater2],
         [Repeater2East, OnRepeater2East],
         [Repeater2North, OnRepeater2North],
@@ -201,7 +207,7 @@ fn sends(world: &World, from: IVec3, to: IVec3) -> bool {
     match block.base() {
         _ if !block.is_on() => false,
         Block::RedstoneTorch => to != from + holder(block),
-        Block::Lever | Block::StoneButton | Block::StonePressurePlate => true,
+        Block::Lever | Block::StoneButton | Block::StonePressurePlate | Block::DetectorRail => true,
         Block::RedstoneRepeater | Block::Comparator => to == from + block.facing(),
         // Behind it.
         Block::Observer => to == from - block.facing(),
@@ -222,7 +228,7 @@ fn fills(world: &World, from: IVec3, to: IVec3) -> bool {
     let block = world.block(from);
     match block.base() {
         Block::RedstoneTorch => block.is_on() && to == from + IVec3::Y,
-        Block::Lever | Block::StoneButton | Block::StonePressurePlate => {
+        Block::Lever | Block::StoneButton | Block::StonePressurePlate | Block::DetectorRail => {
             block.is_on() && to == from + holder(block)
         }
         _ => sends(world, from, to),
@@ -351,6 +357,7 @@ pub fn dust_arms(world: &World, dust: IVec3) -> [bool; 4] {
             | Block::Lever
             | Block::StoneButton
             | Block::StonePressurePlate
+            | Block::DetectorRail
             | Block::Comparator => true,
             Block::RedstoneRepeater => block.facing().abs() == side.abs(),
             Block::Observer => block.facing() == side,
