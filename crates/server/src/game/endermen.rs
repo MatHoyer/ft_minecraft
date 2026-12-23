@@ -16,7 +16,7 @@ const SECONDS_TO_PUT: f64 = 100.0;
 fn is_taken(block: Block) -> bool {
     use Block::*;
     block.is_grass()
-        || matches!(block, Dirt | Mud | Sand | RedSand | Gravel | Tnt)
+        || matches!(block, Dirt | Mud | Sand | RedSand | Gravel | Clay | Tnt)
         || matches!(block, RedFlower | YellowFlower | BlueFlower)
         || matches!(block, RedMushroom | BrownMushroom | Melon | Pumpkin)
 }

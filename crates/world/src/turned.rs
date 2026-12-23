@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 100] = {
+const TURNED: [[Block; 4]; 104] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -452,6 +452,30 @@ const TURNED: [[Block; 4]; 100] = {
             OpenIronTrapdoorTopNorth,
             OpenIronTrapdoorTopWest,
         ],
+        [
+            BrickStairs,
+            BrickStairsEast,
+            BrickStairsNorth,
+            BrickStairsWest,
+        ],
+        [
+            BrickStairsTop,
+            BrickStairsTopEast,
+            BrickStairsTopNorth,
+            BrickStairsTopWest,
+        ],
+        [
+            NetherBrickStairs,
+            NetherBrickStairsEast,
+            NetherBrickStairsNorth,
+            NetherBrickStairsWest,
+        ],
+        [
+            NetherBrickStairsTop,
+            NetherBrickStairsTopEast,
+            NetherBrickStairsTopNorth,
+            NetherBrickStairsTopWest,
+        ],
     ]
 };
 
@@ -542,11 +566,15 @@ impl Block {
             StoneBrickSlabTop => StoneBrickSlab,
             SandstoneSlabTop => SandstoneSlab,
             QuartzSlabTop => QuartzSlab,
+            BrickSlabTop => BrickSlab,
+            NetherBrickSlabTop => NetherBrickSlab,
             CobblestoneStairsTop => CobblestoneStairs,
             PlankStairsTop => PlankStairs,
             StoneBrickStairsTop => StoneBrickStairs,
             SandstoneStairsTop => SandstoneStairs,
             QuartzStairsTop => QuartzStairs,
+            BrickStairsTop => BrickStairs,
+            NetherBrickStairsTop => NetherBrickStairs,
             OpenGate => FenceGate,
             TrapdoorTop | OpenTrapdoor | OpenTrapdoorTop => Trapdoor,
             IronTrapdoorTop | OpenIronTrapdoor | OpenIronTrapdoorTop => IronTrapdoor,

@@ -160,6 +160,7 @@ impl Block {
                 _ => [(Air, 0); 2],
             },
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
+            Clay => [(ClayBall, 4), (Air, 0)],
             LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
             RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
             ChorusPlant => [(ChorusFruit, luck % 2), (Air, 0)],

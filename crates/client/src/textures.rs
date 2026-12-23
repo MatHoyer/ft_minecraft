@@ -1,7 +1,7 @@
 use glam::IVec3;
 use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
-use world::{Block, COLORS, Effect, Tool};
+use world::{Block, COLORS, Dyed, Effect, Tool};
 
 use crate::{
     font,
@@ -445,6 +445,23 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => opaque(rough(shade([204, 204, 206], light), x, y, 0.08)),
         };
     }
+    if let Some((dyed, color)) = block.dyed() {
+        let light = COLORS[color].light;
+        let is_edge = matches!(x, 0 | 15) || matches!(y, 0 | 15);
+        return opaque(match dyed {
+            Dyed::Terracotta => {
+                let clay: Color = [154, 96, 70];
+                let mixed = std::array::from_fn(|i| ((light[i] as u16 + clay[i] as u16) / 2) as u8);
+                rough(shade(mixed, 0.92), x, y, 0.08)
+            }
+            Dyed::Powder => rough(light, x, y, 0.2),
+            Dyed::Concrete => rough(shade(light, 0.94), x, y, 0.03),
+            // In hands. In the world, see water.wgsl.
+            Dyed::Glass if is_edge => shade(light, 0.86),
+            Dyed::Glass if (x + y) % 11 < 2 => shade(light, 1.16),
+            Dyed::Glass => light,
+        });
+    }
     if matches!(block, Lantern | Chain) {
         let is_link = matches!(x, 7 | 8) && (block == Chain || y < 7);
         let is_cap = (6..10).contains(&x) && (7..9).contains(&y);
@@ -704,6 +721,19 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 .any(|(a, b)| (x - a).pow(2) + (y - b).pow(2) < 4);
             let color = if hole { [58, 44, 36] } else { [92, 72, 58] };
             opaque(rough(color, x, y, 0.25))
+        }
+        Clay => opaque(rough([160, 166, 178], x, y, 0.1)),
+        Terracotta => opaque(rough([154, 96, 70], x, y, 0.1)),
+        Bricks => {
+            let shift = if y / 4 % 2 == 0 { 0 } else { 4 };
+            let is_joint = y % 4 == 3 || (x + shift) % 8 == 7;
+            let brick = random((x + shift) / 8, y / 4, 64);
+            let color = if is_joint {
+                [186, 174, 162]
+            } else {
+                shade([158, 88, 72], 0.9 + brick * 0.2)
+            };
+            opaque(rough(color, x, y, 0.1))
         }
         NetherBrick => {
             let shift = if y / 4 % 2 == 0 { 0 } else { 4 };
@@ -1669,6 +1699,24 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         }
         Block::GlowstoneDust => return heap([240, 200, 116], x, y),
         Block::BlazePowder => return heap([242, 168, 58], x, y),
+        Block::ClayBall => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 16).pow(2);
+            let light = 1.1 - (x + y) as f32 * 0.012;
+            let color = rough(shade([164, 170, 182], light), x, y, 0.1);
+            return if distance < 110 {
+                opaque(color)
+            } else {
+                [0; 4]
+            };
+        }
+        Block::Brick => {
+            // Seen from a corner: its top is lighter.
+            let row = y + (x - 8) / 3;
+            let is_there = (2..14).contains(&x) && (5..12).contains(&row);
+            let light = if row < 8 { 1.12 } else { 0.9 };
+            let color = rough(shade([164, 92, 76], light), x, y, 0.12);
+            return if is_there { opaque(color) } else { [0; 4] };
+        }
         Block::GoldNugget | Block::IronNugget => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 17).pow(2) * 2;
             let metal = match block {

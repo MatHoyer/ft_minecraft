@@ -128,6 +128,7 @@ Part 6, a richer world:
 74. [x] Glass panes, iron bars
 75. [x] Trapdoors
 76. [x] Stone walls, fences of nether brick, lanterns, chains
+77. [x] Clay, bricks, and terracotta, concrete and glass of 16 colors
 
 ## Rules
 

@@ -413,16 +413,18 @@ mod tests {
         };
         let mut all = (0..160_000).map(|i| IVec2::new(i % 400, i / 400) * CHUNK_SIZE);
         let world = generate(42, all.find(is_river).unwrap() / CHUNK_SIZE, 1);
-        let (mut ice, mut white_leaves) = (0, 0);
+        let (mut ice, mut white_leaves, mut clay) = (0, 0, 0);
         for (place, block) in blocks(&world) {
             let below = world.block(place - IVec3::Y);
             ice += (block == Block::Ice) as u32;
+            clay += (block == Block::Clay) as u32;
             if block == Block::SnowLayer {
                 white_leaves += below.is_leaves() as u32;
                 assert!(world.is_held(place), "{place} on {below:?}");
             }
         }
         assert!(ice > 50 && white_leaves > 50, "{ice} {white_leaves}");
+        assert!(clay > 5, "{clay}");
     }
 
     #[test]

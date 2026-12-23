@@ -1,7 +1,7 @@
 //! What blocks become in hands, and what tools do to blocks.
 //! The numbers are those of Minecraft.
 
-use crate::Block;
+use crate::{Block, Dyed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
@@ -48,6 +48,8 @@ impl Block {
                     | Self::Cookie
                     | Self::NameTag
                     | Self::IronNugget
+                    | Self::ClayBall
+                    | Self::Brick
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
@@ -93,6 +95,7 @@ impl Block {
             | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal
             | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
+            _ if self.is_stained_glass() => Air,
             base => base,
         }
     }
@@ -117,8 +120,8 @@ impl Block {
         match self.material() {
             Stone | Cobblestone | MossyCobblestone | Furnace | LitFurnace | Sandstone | RedClay
             | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian
-            | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
-            | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
+            | Netherrack | NetherBrick | Bricks | Terracotta | Spawner | StoneBrick | EndStone
+            | LapisOre | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | IronTrapdoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil
             | DamagedAnvil | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox
@@ -130,6 +133,12 @@ impl Block {
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             Cobweb => Some(Tool::Sword),
+            Clay => Some(Tool::Shovel),
+            _ if let Some((dyed, _)) = self.dyed() => match dyed {
+                Dyed::Terracotta | Dyed::Concrete => Some(Tool::Pickaxe),
+                Dyed::Powder => Some(Tool::Shovel),
+                Dyed::Glass => None,
+            },
             _ => None,
         }
     }
@@ -201,6 +210,10 @@ impl Block {
                 Some(WoodPickaxe)
             }
             RedClay | OrangeClay | PaleClay | EndStoneBrick | PurpurPillar => Some(WoodPickaxe),
+            Bricks | Terracotta => Some(WoodPickaxe),
+            _ if matches!(self.dyed(), Some((Dyed::Terracotta | Dyed::Concrete, _))) => {
+                Some(WoodPickaxe)
+            }
             IronOre | LapisOre => Some(StonePickaxe),
             GoldOre | DiamondOre | RedstoneOre => Some(IronPickaxe),
             Obsidian => Some(DiamondPickaxe),
