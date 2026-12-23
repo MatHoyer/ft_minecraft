@@ -774,6 +774,19 @@ fn new_screens_are_drawn() {
         &ui,
         "screens",
     );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let window = hud::Window::Creative { row: 11 };
+    hud::pockets(&mut ui, &slots, window, mouse);
+    let boxes = Boxes::default();
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "creative",
+    );
 }
 
 #[test]

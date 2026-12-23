@@ -613,6 +613,17 @@ impl Game {
     }
 
     pub fn scroll(&mut self, amount: f32) {
+        if let Some(pockets) = &mut self.pockets {
+            if let hud::Window::Creative { row } = &mut pockets.window
+                && amount != 0.0
+            {
+                *row = match amount > 0.0 {
+                    true => row.saturating_sub(1),
+                    false => (*row + 1).min(hud::last_row()),
+                };
+            }
+            return;
+        }
         let step = if amount > 0.0 { HAND_SLOTS - 1 } else { 1 };
         if amount != 0.0 {
             self.select((self.selected + step) % HAND_SLOTS);
@@ -657,6 +668,14 @@ impl Game {
         });
     }
 
+    /// With the key, not by clicking on something.
+    pub fn open_inventory(&mut self) {
+        self.open_pockets(match self.player.creative {
+            true => hud::Window::Creative { row: 0 },
+            false => hud::Window::Inventory,
+        });
+    }
+
     pub fn close_pockets(&mut self) {
         self.pockets = None;
         self.connection.send(ToServer::Close {});
@@ -685,6 +704,14 @@ impl Game {
             && let Some(offer) = hud::offer_at(&ui, &self.offers, mouse)
         {
             return self.connection.send(ToServer::Trade { offer });
+        }
+        if let hud::Window::Creative { row } = pockets.window {
+            if hud::is_on_link(&ui, mouse) {
+                return self.open_pockets(hud::Window::Inventory);
+            }
+            if let Some(block) = hud::offered_at(&ui, row, mouse) {
+                return self.connection.send(ToServer::Pick { block, click });
+            }
         }
         if let Some(slot) = hud::slot_at(&ui, pockets.window, mouse) {
             self.connection.send(ToServer::Click { slot, click });

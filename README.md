@@ -65,7 +65,7 @@ When you die, what you had stays there for 5 minutes.
 | Left Ctrl, or forward twice | Sprint |
 | F | Fly, in creative mode |
 | T, or / for a command | Talk to everyone |
-| E | Inventory, with a crafting grid of 2 x 2 |
+| E | Inventory, with a crafting grid of 2 x 2. In creative mode, every block: left click takes many, right click one |
 | Right button on a crafting table | Crafting grid of 3 x 3 |
 | Right button on a door or a fence gate | Open or close it |
 | Forward or space on a ladder | Climb. Left shift holds on to it |

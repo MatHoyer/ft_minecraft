@@ -283,6 +283,12 @@ impl Game {
                     }
                 }
             }
+            ToServer::Pick { block, click } => {
+                if player.creative && block.is_offered() {
+                    player.pockets.pick(block, &click);
+                    player.send_inventory();
+                }
+            }
             ToServer::Hold { slot } => player.hold(slot),
             ToServer::Click { slot, click } => {
                 let output = |player: &Player| match player.pockets.window {
@@ -3441,7 +3447,19 @@ mod tests {
         game.players[1].experience = (4, 1);
         say(&mut game, 0, "/tp bob");
         assert_ne!(game.players[0].body.position, place, "not allowed");
+        let diamonds = |game: &Game| game.players[1].pockets.stack(1).count;
+        let pick = |game: &mut Game, block| {
+            let click = protocol::Click::Shift {};
+            game.act(1, ToServer::Pick { block, click });
+        };
+        pick(&mut game, Block::Bone);
+        assert_eq!(game.players[1].pockets.find(Block::Bone), None);
         say(&mut game, 1, "/mode creative");
+        pick(&mut game, Block::Bedrock);
+        assert_eq!(game.players[1].pockets.find(Block::Bedrock), None);
+        pick(&mut game, Block::Bone);
+        assert!(game.players[1].pockets.find(Block::Bone).is_some());
+        assert_eq!(diamonds(&game), 1);
         assert!(game.wound(1, MAX_HEALTH) && game.players[1].saved().creative);
         game.players[1].take_from_hand();
         assert_eq!(

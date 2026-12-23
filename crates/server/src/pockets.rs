@@ -214,6 +214,16 @@ impl Pockets {
         stack
     }
 
+    /// Out of nothing. Takes the place of what the mouse carries.
+    pub fn pick(&mut self, block: Block, click: &Click) {
+        let all = Stack::new(block, block.most_in_slot());
+        match click {
+            Click::Left {} => self.slots[CARRIED_SLOT] = all,
+            Click::Right {} => self.slots[CARRIED_SLOT] = Stack::new(block, 1),
+            Click::Shift {} => _ = self.give(all),
+        }
+    }
+
     /// Returns what is thrown on the ground.
     pub fn click(&mut self, slot: u8, click: &Click) -> Stack {
         let slot = slot as usize;

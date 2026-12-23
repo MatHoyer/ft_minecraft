@@ -175,6 +175,21 @@ impl Block {
     }
 
     /// "WoodPickaxe" becomes "Wood pickaxe".
+    /// What those who never run out can choose from: neither what only the world
+    /// makes, nor what nobody could break.
+    pub fn is_offered(self) -> bool {
+        self == self.base()
+            && !self.is_liquid()
+            && !self.is_crop()
+            && !self.is_farmland()
+            && !self.is_portal()
+            && !matches!(
+                self,
+                Self::Air | Self::LitFurnace | Self::Fire | Self::Bedrock
+            )
+            && !matches!(self, Self::EndPortal | Self::EndFrame | Self::FullEndFrame)
+    }
+
     pub fn name(self) -> String {
         let mut name = String::new();
         for letter in format!("{:?}", self.base()).chars() {
