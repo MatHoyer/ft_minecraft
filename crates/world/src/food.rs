@@ -1,5 +1,10 @@
 use crate::Block;
 
+pub const SLICE_OF_CAKE: Food = Food {
+    points: 2,
+    reserve: 0.4,
+};
+
 /// What eating something gives.
 pub struct Food {
     /// Out of 20.
@@ -11,12 +16,25 @@ pub struct Food {
 impl Block {
     /// Even without being hungry.
     pub fn is_always_eaten(self) -> bool {
-        self == Self::ChorusFruit || self.is_drink()
+        matches!(
+            self,
+            Self::ChorusFruit | Self::GoldenApple | Self::MilkBucket
+        ) || self.is_drink()
     }
 
     /// By holding the button.
     pub fn is_swallowed(self) -> bool {
-        self.is_drink() || self.food().is_some()
+        self.is_drink() || self == Self::MilkBucket || self.food().is_some()
+    }
+
+    /// A cake without one of its 7 slices. Air after the last one.
+    pub fn bitten(self) -> Option<Self> {
+        let slices = Self::Cake as u16..=Self::EatenCake6 as u16;
+        slices.contains(&(self as u16)).then(|| {
+            let next = Self::from_number(self as u16 + 1);
+            next.filter(|_| self != Self::EatenCake6)
+                .unwrap_or(Self::Air)
+        })
     }
 
     /// None if it can't be eaten. The numbers are those of Minecraft.
@@ -34,6 +52,7 @@ impl Block {
             Bread => (5, 6.0),
             Carrot => (3, 3.6),
             Apple | ChorusFruit => (4, 2.4),
+            GoldenApple => (4, 9.6),
             GoldenCarrot => (6, 14.4),
             MelonSlice => (2, 1.2),
             SpiderEye => (2, 3.2),

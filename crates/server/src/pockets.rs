@@ -464,7 +464,11 @@ impl Pockets {
             return self.update_result();
         }
         for slot in &mut self.slots[GRID_START..RESULT_SLOT] {
-            take(slot, 1);
+            if slot.block == Block::MilkBucket {
+                *slot = Stack::new(Block::Bucket, 1);
+            } else {
+                take(slot, 1);
+            }
         }
         self.update_result();
     }

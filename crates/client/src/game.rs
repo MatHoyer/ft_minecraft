@@ -565,9 +565,11 @@ impl Game {
             return;
         }
         if button == MouseButton::Right
-            && (matches!(self.in_hand(), Block::EnderPearl | Block::EyeOfEnder)
-                || (self.in_hand().is_splash() || self.in_hand() == Block::FishingRod)
-                    && !self.is_at_window())
+            && (matches!(
+                self.in_hand(),
+                Block::EnderPearl | Block::EyeOfEnder | Block::Egg
+            ) || (self.in_hand().is_splash() || self.in_hand() == Block::FishingRod)
+                && !self.is_at_window())
         {
             self.swing = SWING_SECONDS;
             // Once per press.
@@ -1065,7 +1067,8 @@ impl Game {
         }
         hud::crosshair(&mut ui);
         hud::inventory(&mut ui, &self.inventory, self.selected);
-        hud::health(&mut ui, self.health);
+        let shield = self.effects.level(world::Effect::Absorption);
+        hud::health(&mut ui, self.health, shield);
         hud::hunger(&mut ui, self.food);
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);

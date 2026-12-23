@@ -530,7 +530,7 @@ pub fn effects(ui: &mut Ui, effects: &Effects) {
     for (i, (effect, level, seconds)) in effects.all().enumerate() {
         let y = 4.0 + i as f32 * 18.0;
         let seconds = seconds.ceil() as u32;
-        let level = if level > 1 {
+        let level = if level > 1 && effect != world::Effect::Absorption {
             format!("{level} ")
         } else {
             String::new()
@@ -611,10 +611,15 @@ pub fn armor(ui: &mut Ui, slots: &[Stack]) {
     }
 }
 
-pub fn health(ui: &mut Ui, health: u8) {
+/// `shield` is in yellow, after the armor: the level is beside the others.
+pub fn health(ui: &mut Ui, health: u8, shield: u8) {
     let left = hand_left(ui);
     let top = ui.height - SLOT - 13.0;
-    for heart in 0..MAX_HEALTH / 2 {
+    for heart in 0..MAX_HEALTH / 2 + shield.div_ceil(2) {
+        let (health, color, top) = match heart.checked_sub(MAX_HEALTH / 2) {
+            None => (health, [220, 30, 30, 255], top),
+            Some(_) => (MAX_HEALTH + shield, [236, 186, 44, 255], top - 10.0),
+        };
         let x = left + heart as f32 * 8.0;
         for (row, (start, width)) in [(1, 2), (0, 7), (0, 7), (1, 5), (2, 3), (3, 1)]
             .into_iter()
@@ -625,7 +630,7 @@ pub fn health(ui: &mut Ui, health: u8) {
                 for i in start..start + width {
                     // A heart is worth 2: the right half goes first.
                     let full = health > heart * 2 + (i > 3) as u8;
-                    let color = if full { [220, 30, 30, 255] } else { DARK };
+                    let color = if full { color } else { DARK };
                     ui.rectangle(x + i as f32, y, 1.0, 1.0, color);
                 }
             };
@@ -738,7 +743,7 @@ mod tests {
     #[test]
     fn hearts_and_food_are_above_the_hand() {
         let mut ui = Ui::new(1920, 1080);
-        health(&mut ui, 7);
+        health(&mut ui, 7, 4);
         hunger(&mut ui, 20);
         let left = hand_left(&ui) / ui.width * 2.0 - 1.0;
         assert!((-1.0..0.0).contains(&left));

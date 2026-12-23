@@ -1029,9 +1029,9 @@ fn new_screens_are_drawn() {
     for (i, block) in [
         Block::Lapis,
         Block::Book,
-        Block::Paper,
-        Block::SugarCane,
-        Block::Emerald,
+        Block::MilkBucket,
+        Block::Egg,
+        Block::Cake,
     ]
     .into_iter()
     .chain([
@@ -1039,7 +1039,7 @@ fn new_screens_are_drawn() {
         Block::SequoiaSapling,
         Block::AcaciaSapling,
     ])
-    .chain([Block::Bookshelf, Block::EnchantingTable, Block::Apple])
+    .chain([Block::Bookshelf, Block::GoldenApple, Block::Apple])
     .take(protocol::HAND_SLOTS + 2)
     .enumerate()
     {
@@ -1054,7 +1054,7 @@ fn new_screens_are_drawn() {
     let mut ui = Ui::new(1920, 1080);
     let mouse = (ui.width / 2.0 + 10.0, ui.height / 2.0 - 50.0);
     hud::inventory(&mut ui, &slots, 0);
-    hud::health(&mut ui, 17);
+    hud::health(&mut ui, 17, 3);
     hud::hunger(&mut ui, 12);
     hud::experience(&mut ui, (24, 140));
     hud::boss(&mut ui, 170);
@@ -1335,6 +1335,8 @@ fn shapes_are_drawn() {
         (0, 21, -5, Block::Air),
         (-1, 21, -5, Block::WallSign),
         (1, 20, -1, Block::Pumpkin),
+        (8, 20, -5, Block::Cake),
+        (7, 20, -5, Block::EatenCake3),
         (0, 20, -1, Block::CarvedPumpkin.facing_to(IVec3::Z)),
         (-1, 20, -1, Block::JackOLantern.facing_to(IVec3::Z)),
         (-1, 20, -2, Block::GoldBlock),

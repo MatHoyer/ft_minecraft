@@ -26,6 +26,7 @@ const SECONDS_TO_GROW_UP: f64 = 1200.0;
 /// How far they see each other, and food in hands.
 pub const SIGHT: f64 = 9.0;
 const SECONDS_BETWEEN_CALLS: f64 = 40.0;
+const SECONDS_BETWEEN_EGGS: f64 = 400.0;
 /// Before villagers have everything again.
 const SECONDS_BETWEEN_TRADES: f64 = 600.0;
 
@@ -145,6 +146,8 @@ pub enum Act {
     Call,
     /// The grass there is gone.
     Eat(IVec3),
+    /// An egg.
+    Lay,
 }
 
 pub struct Animal {
@@ -264,6 +267,11 @@ impl Animal {
 
     pub fn is_young(&self) -> bool {
         self.youth > 0.0
+    }
+
+    pub fn when_young(mut self) -> Self {
+        self.youth = SECONDS_TO_GROW_UP;
+        self
     }
 
     pub fn tame(&mut self, owner: &str) {
@@ -461,7 +469,9 @@ impl Animal {
             self.is_shorn = false;
             return Act::Eat(ground);
         }
-        if passes(SECONDS_BETWEEN_CALLS) {
+        if self.kind == AnimalKind::Chicken && !self.is_young() && passes(SECONDS_BETWEEN_EGGS) {
+            Act::Lay
+        } else if passes(SECONDS_BETWEEN_CALLS) {
             Act::Call
         } else {
             Act::Nothing

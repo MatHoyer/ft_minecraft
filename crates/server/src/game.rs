@@ -456,6 +456,11 @@ impl Game {
                     self.toggle_door(block);
                 } else if kind.is_bed() {
                     self.lie_down(index, block);
+                } else if let Some(left) = kind.bitten() {
+                    if player.hunger.eat(&world::SLICE_OF_CAKE) {
+                        self.set_block(block, left);
+                        self.make_noise(Noise::Eat {}, block.as_dvec3() + 0.5);
+                    }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
                 } else if kind.is_sign() {
@@ -534,6 +539,15 @@ impl Game {
                 } else if animal.dye(player.in_hand()) {
                     player.take_from_hand();
                     self.make_noise(Noise::Place {}, position);
+                } else if player.in_hand() == Block::Bucket
+                    && animal.kind == AnimalKind::Cow
+                    && !animal.is_young()
+                {
+                    player.take_from_hand();
+                    let left = player.pockets.give(Stack::new(Block::MilkBucket, 1));
+                    player.send_inventory();
+                    self.throw(index, left);
+                    self.make_noise(Noise::Splash {}, position);
                 } else if player.in_hand() == Block::Shears && animal.shear() {
                     let wool = animal.wool();
                     let count = 1 + self.luck() % 3;
@@ -549,6 +563,15 @@ impl Game {
             ToServer::Eat { slot } if player.pockets.block(slot).is_some_and(Block::is_drink) => {
                 self.drink(index, slot);
             }
+            ToServer::Eat { slot } if player.pockets.block(slot) == Some(Block::MilkBucket) => {
+                player.pockets.turn_into(slot, Block::Bucket);
+                player.send_inventory();
+                // Good and bad ones.
+                player.effects = Effects::default();
+                player.send_effects();
+                let position = player.eyes();
+                self.make_noise(Noise::Eat {}, position);
+            }
             ToServer::Eat { slot } => {
                 if let Some(block) = player.pockets.block(slot)
                     && let Some(food) = block.food()
@@ -562,6 +585,11 @@ impl Game {
                         self.jump_around(index);
                     } else if block == Block::SpiderEye {
                         self.affect(index, Effect::Poison, world::PLAIN, 0.12);
+                    } else if block == Block::GoldenApple {
+                        let player = &mut self.players[index];
+                        player.effects.add(Effect::Regeneration, 2, 5.0);
+                        player.effects.add(Effect::Absorption, 4, 120.0);
+                        player.send_effects();
                     }
                 }
             }
@@ -1742,6 +1770,10 @@ impl Game {
             match act {
                 Act::Nothing => {}
                 Act::Call => self.make_noise(noise, position),
+                Act::Lay => {
+                    self.drop(Block::Egg, 1, position);
+                    self.make_noise(noise, position);
+                }
                 Act::Eat(grass) => {
                     self.set_block(grass, Block::Dirt);
                 }
@@ -1883,7 +1915,11 @@ impl Game {
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
         player.hunger.tire(0.1);
-        player.health = player.health.saturating_sub(damage);
+        let left = player.effects.absorb(damage);
+        if left < damage {
+            player.send_effects();
+        }
+        player.health = player.health.saturating_sub(left);
         let is_alive = player.health > 0;
         if !is_alive {
             self.die(index);
@@ -2187,6 +2223,11 @@ impl Game {
                 player.take_from_hand();
                 self.make_noise(Noise::Shoot {}, eyes);
             }
+            Block::Egg => {
+                player.take_from_hand();
+                self.make_noise(Noise::Shoot {}, eyes);
+                self.shoot(ShotKind::Egg, eyes, look * PEARL_SPEED, id);
+            }
             Block::EnderPearl => {
                 player.take_from_hand();
                 self.shoot(ShotKind::Pearl, eyes, look * PEARL_SPEED, id);
@@ -2234,6 +2275,13 @@ impl Game {
                     self.cross_gateway(index, gateway);
                 }
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Pearl => self.land_pearl(&shot),
+                End::Hit(_) | End::Wall if shot.kind == ShotKind::Egg => {
+                    if let End::Hit(id) = end {
+                        self.rouse(shot.owner, id);
+                        self.strike(id, 0, shot.position - shot.velocity);
+                    }
+                    self.hatch(shot.position - shot.velocity.normalize_or_zero() * 0.3);
+                }
                 End::Hit(_) | End::Wall if let ShotKind::Splash(potion, power) = shot.kind => {
                     self.splash(shot.position, potion, power);
                 }
@@ -2315,6 +2363,17 @@ impl Game {
         player.send_inventory();
         self.make_noise(Noise::Pickup {}, shot.position);
         true
+    }
+
+    /// An egg broke there.
+    fn hatch(&mut self, place: DVec3) {
+        const TRIES: u32 = 8;
+        self.make_noise(Noise::Break {}, place);
+        if self.luck().is_multiple_of(TRIES) {
+            let id = self.new_id();
+            let chick = Animal::new(id, AnimalKind::Chicken, place).when_young();
+            self.animals.push(chick);
+        }
     }
 
     /// Who threw it is there now, a bit hurt.
@@ -3012,6 +3071,7 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
         (IronIngot, 6),
         (GoldIngot, 4),
         (Diamond, 2),
+        (GoldenApple, 1),
         (IronChestplate, 1),
         (IronPickaxe, 1),
         (EnderPearl, 3),
@@ -4309,6 +4369,99 @@ mod tests {
         game.set_block(bed - IVec3::Z, Block::Air);
         assert_eq!(game.world.block(bed), Block::Air);
         assert_eq!(game.home(&game.players[0]), game.spawn);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn golden_apples_milk_eggs_and_cakes() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_cake_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let place = DVec3::new(10.5, 32.0, 10.5);
+        let held = [
+            (Block::GoldenApple, 1),
+            (Block::Bucket, 2),
+            (Block::Cake, 1),
+            (Block::Egg, 16),
+        ];
+        let saved = SavedPlayer {
+            position: place,
+            health: 10,
+            inventory: held.map(|(block, count)| Stack::new(block, count)).to_vec(),
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+            creative: false,
+            effects: Effects::default(),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+
+        // Even without being hungry. Its yellow hearts go first.
+        game.act(0, ToServer::Eat { slot: 0 });
+        let shield = |game: &Game| game.players[0].effects.level(Effect::Absorption);
+        assert_eq!(shield(&game), 4);
+        game.wound(0, 3);
+        assert_eq!((shield(&game), game.players[0].health), (1, 10));
+        game.wound(0, 3);
+        assert_eq!((shield(&game), game.players[0].health), (0, 8));
+
+        let cow = Animal::new(50, AnimalKind::Cow, place + DVec3::X);
+        game.animals.push(cow);
+        game.act(0, ToServer::Hold { slot: 1 });
+        game.act(0, ToServer::Use { target: 50 });
+        let find = |game: &Game, block| {
+            let pockets = &game.players[0].pockets;
+            (0..protocol::INVENTORY_SLOTS as u8).find(|slot| pockets.block(*slot) == Some(block))
+        };
+        let slot = find(&game, Block::MilkBucket).expect("no milk");
+        assert_eq!(find(&game, Block::Bucket), Some(1), "one is left");
+        assert!(game.players[0].effects.level(Effect::Regeneration) > 0);
+        game.act(0, ToServer::Eat { slot });
+        assert_eq!(game.players[0].effects.all().count(), 0);
+        assert_eq!(game.players[0].pockets.block(slot), Some(Block::Bucket));
+
+        let cake = IVec3::new(12, 32, 10);
+        game.act(
+            0,
+            ToServer::Place {
+                block: cake,
+                slot: 2,
+                against: cake - IVec3::Y,
+                is_high: false,
+            },
+        );
+        let open = ToServer::Open { block: cake };
+        game.act(0, open.clone());
+        assert_eq!(game.world.block(cake), Block::Cake, "not hungry");
+        for slices in 1..=7 {
+            assert_ne!(game.world.block(cake), Block::Air, "{slices}");
+            game.players[0].hunger = Hunger::new(10, 0.0);
+            game.act(0, open.clone());
+            assert_eq!(game.players[0].hunger.food, 12);
+        }
+        assert_eq!(game.world.block(cake), Block::Air);
+
+        // Eggs, and what is in some of them.
+        game.animals.clear();
+        for _ in 0..200 {
+            game.hatch(place);
+        }
+        let chicks = game.animals.len();
+        assert!((8..50).contains(&chicks), "{chicks}");
+        assert!(game.animals.iter().all(Animal::is_young));
+        let hen = Animal::new(60, AnimalKind::Chicken, place);
+        game.animals = vec![hen];
+        game.items.clear();
+        for _ in 0..500 {
+            game.move_animals(1.0);
+        }
+        let eggs = game.items.iter().filter(|i| i.stack.block == Block::Egg);
+        assert!((1..=2).contains(&eggs.count()));
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

@@ -409,6 +409,7 @@ impl Block {
             OpenGate => FenceGate,
             WallTorch => Torch,
             WallSign => Sign,
+            EatenCake1 | EatenCake2 | EatenCake3 | EatenCake4 | EatenCake5 | EatenCake6 => Cake,
             RailEast | RailUp | RailCurve => Rail,
             PoweredRailEast | PoweredRailUp | OnPoweredRail | OnPoweredRailEast
             | OnPoweredRailUp => PoweredRail,

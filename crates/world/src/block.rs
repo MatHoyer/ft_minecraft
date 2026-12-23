@@ -613,11 +613,21 @@ pub enum Block {
     OnPoweredRailUpEast,
     OnPoweredRailUpNorth,
     OnPoweredRailUpWest,
+    GoldenApple,
+    MilkBucket,
+    Egg,
+    Cake,
+    EatenCake1,
+    EatenCake2,
+    EatenCake3,
+    EatenCake4,
+    EatenCake5,
+    EatenCake6,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 609] = {
+    pub const ALL: [Self; 619] = {
         use Block::*;
         [
             Air,
@@ -1229,6 +1239,16 @@ impl Block {
             OnPoweredRailUpEast,
             OnPoweredRailUpNorth,
             OnPoweredRailUpWest,
+            GoldenApple,
+            MilkBucket,
+            Egg,
+            Cake,
+            EatenCake1,
+            EatenCake2,
+            EatenCake3,
+            EatenCake4,
+            EatenCake5,
+            EatenCake6,
         ]
     };
 
@@ -1397,7 +1417,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::OnPoweredRailUpWest),
+            Some(&Block::EatenCake6),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

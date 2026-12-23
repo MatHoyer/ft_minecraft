@@ -85,6 +85,7 @@ enum Shape {
     Flower,
     Stand,
     Rod,
+    Cake { eaten: i32 },
 }
 
 impl Block {
@@ -110,6 +111,9 @@ impl Block {
             Self::ChorusFlower => Some(Shape::Flower),
             Self::BrewingStand => Some(Shape::Stand),
             Self::EndRod => Some(Shape::Rod),
+            _ if flat.bitten().is_some() => Some(Shape::Cake {
+                eaten: flat as i32 - Self::Cake as i32,
+            }),
             _ => STAIRS
                 .iter()
                 .find(|(_, low, top)| *low == flat || *top == flat)
@@ -283,6 +287,7 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             part([1, 0, 9], [7, 2, 15]),
         ],
         Some(Shape::Rod) => vec![part([6, 0, 6], [10, 1, 10]), part([7, 1, 7], [9, 16, 9])],
+        Some(Shape::Cake { eaten }) => vec![part([1 + 2 * eaten, 0, 1], [15, 8, 15])],
         Some(Shape::Flower) => vec![part([2, 0, 2], [14, 14, 14])],
         Some(Shape::Stem) => {
             let is_ground = |side| side == IVec3::NEG_Y && beside(side) == Block::EndStone;
