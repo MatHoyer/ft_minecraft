@@ -1234,6 +1234,82 @@ fn minecarts_are_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn frames_and_stands_are_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    for square in columns_around(world::VIEW_COLUMNS + 1) {
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        terrain.insert(square, air);
+    }
+    for (x, z) in (-20..20).flat_map(|x| (-20..20).map(move |z| (x, z))) {
+        terrain.set_block(IVec3::new(x, 19, z), Block::Planks);
+        if z == -4 {
+            for y in 20..24 {
+                terrain.set_block(IVec3::new(x, y, z), Block::StoneBrick);
+            }
+        }
+    }
+    let mut camera = Camera::new(DVec3::new(0.5, 21.6, 0.6));
+    camera.turn(0.0, -0.15);
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let entity = |id, kind, position, yaw| Entity {
+        id,
+        kind,
+        position,
+        yaw,
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+        name: String::new(),
+    };
+    let mut entities = Vec::new();
+    let shown = [
+        (Block::Diamond, 0),
+        (Block::DiamondSword, 1),
+        (Block::Air, 0),
+        (Block::Chest, 0),
+        (Block::Bread, 0),
+    ];
+    for (i, (held, turn)) in shown.into_iter().enumerate() {
+        let place = DVec3::new(i as f64 - 1.5, 22.125, -2.94);
+        let kind = EntityKind::Frame { held, turn };
+        entities.push(entity(i as u32 + 1, kind, place, std::f32::consts::PI));
+    }
+    let stands = [
+        [Block::Air; 5],
+        [
+            Block::IronHelmet,
+            Block::DiamondChestplate,
+            Block::IronLeggings,
+            Block::LeatherBoots,
+            Block::DiamondSword,
+        ],
+    ];
+    for (i, things) in stands.into_iter().enumerate() {
+        let [helmet, chestplate, leggings, boots, held] = things;
+        let armor = Armor {
+            helmet,
+            chestplate,
+            leggings,
+            boots,
+        };
+        let kind = EntityKind::ArmorStand { held, armor };
+        let place = DVec3::new(i as f64 * 1.6 - 0.3, 20.0, -2.0);
+        entities.push(entity(i as u32 + 20, kind, place, 3.5));
+    }
+    let mut creatures = Creatures::default();
+    creatures.receive(entities);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "displays");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn boats_are_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

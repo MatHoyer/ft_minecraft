@@ -909,11 +909,13 @@ pub enum Block {
     NetherBrickStairsTopEast,
     NetherBrickStairsTopNorth,
     NetherBrickStairsTopWest,
+    ItemFrame,
+    ArmorStand,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 903] = {
+    pub const ALL: [Self; 905] = {
         use Block::*;
         [
             Air,
@@ -1819,6 +1821,8 @@ impl Block {
             NetherBrickStairsTopEast,
             NetherBrickStairsTopNorth,
             NetherBrickStairsTopWest,
+            ItemFrame,
+            ArmorStand,
         ]
     };
 
@@ -2034,7 +2038,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::NetherBrickStairsTopWest),
+            Some(&Block::ArmorStand),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

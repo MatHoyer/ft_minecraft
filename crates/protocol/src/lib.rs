@@ -287,6 +287,9 @@ wire! {
         Stray { },
         Husk { },
         CaveSpider { },
+        /// On a wall. `turn` is in eighths.
+        Frame { held: Block, turn: u8 },
+        ArmorStand { held: Block, armor: Armor },
     }
 }
 

@@ -1647,6 +1647,74 @@ impl Boxes {
                     self.block(chest, Block::Chest, 0.78, light);
                 }
             }
+            EntityKind::Frame { held, turn } => {
+                let planks = block_layer(Block::Planks, IVec3::Y);
+                let wood = Look {
+                    front: planks,
+                    rest: planks,
+                    tint: [214, 190, 160],
+                    light,
+                };
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                part(
+                    [-0.31, 0.065, 0.02],
+                    [0.31, 0.685, 0.055],
+                    plain([120, 72, 44]),
+                );
+                part([-0.375, 0.0, -0.02], [0.375, 0.065, 0.058], wood);
+                part([-0.375, 0.685, -0.02], [0.375, 0.75, 0.058], wood);
+                part([-0.375, 0.065, -0.02], [-0.31, 0.685, 0.058], wood);
+                part([0.31, 0.065, -0.02], [0.375, 0.685, 0.058], wood);
+                if *held != Block::Air {
+                    let middle = feet
+                        * Mat4::from_translation(Vec3::new(0.0, 0.375, -0.02))
+                        // Seen from the front, as in pockets.
+                        * Mat4::from_rotation_y(std::f32::consts::PI)
+                        * Mat4::from_rotation_z(*turn as f32 * -std::f32::consts::FRAC_PI_4);
+                    self.block(
+                        middle,
+                        *held,
+                        if held.is_flat() { 0.5 } else { 0.28 },
+                        light,
+                    );
+                }
+            }
+            EntityKind::ArmorStand { held, armor } => {
+                let layer = |block| block_layer(block, IVec3::Y);
+                let look = |layer| Look {
+                    front: layer,
+                    rest: layer,
+                    tint: NO_TINT,
+                    light,
+                };
+                let (wood, stone) = (look(layer(Block::Planks)), look(layer(Block::Stone)));
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                part([-0.375, 0.0, -0.375], [0.375, 0.06, 0.375], stone);
+                for x in [-0.16, 0.08] {
+                    part([x, 0.06, -0.04], [x + 0.08, 0.76, 0.04], wood);
+                    part([x, 0.84, -0.04], [x + 0.08, 1.3, 0.04], wood);
+                }
+                part([-0.2, 0.76, -0.05], [0.2, 0.84, 0.05], wood);
+                part([-0.3, 1.3, -0.06], [0.3, 1.38, 0.06], wood);
+                part([-0.05, 1.38, -0.05], [0.05, 1.75, 0.05], wood);
+                for x in [-0.39, 0.31] {
+                    part([x, 0.72, -0.04], [x + 0.08, 1.36, 0.04], wood);
+                }
+                self.armor(armor, feet, Mat4::IDENTITY, [0.0; 4], light);
+                if armor.chestplate == Block::Elytra {
+                    self.wings(feet, false, plain([176, 168, 190]));
+                }
+                if *held != Block::Air {
+                    let hand = feet
+                        * Mat4::from_translation(Vec3::new(0.35, 0.75, -0.2))
+                        * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+                    self.block(hand, *held, if held.is_flat() { 0.8 } else { 0.25 }, light);
+                }
+            }
             EntityKind::Boat {} => {
                 let planks = block_layer(Block::Planks, IVec3::Y);
                 let wood = |tint| Look {

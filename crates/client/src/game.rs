@@ -588,7 +588,12 @@ impl Game {
             use protocol::EntityKind::*;
             matches!(
                 kind,
-                Animal { .. } | Boat {} | Minecart {} | ChestMinecart {}
+                Animal { .. }
+                    | Boat {}
+                    | Minecart {}
+                    | ChestMinecart {}
+                    | Frame { .. }
+                    | ArmorStand { .. }
             )
         };
         let block = self.pointed_block();
@@ -702,7 +707,13 @@ impl Game {
             return;
         }
         let is_worn = self.in_hand().armor().is_some() || self.in_hand() == Block::Elytra;
-        if button == MouseButton::Right && is_worn {
+        // Given to a stand rather than worn.
+        let is_at_display = creature.is_some_and(|id| {
+            use protocol::EntityKind::*;
+            let kind = self.creatures.0.get(&id).map(|creature| &creature.kind);
+            matches!(kind, Some(Frame { .. } | ArmorStand { .. }))
+        });
+        if button == MouseButton::Right && is_worn && !is_at_display {
             self.held_button = None;
             let slot = self.selected as u8;
             return self.connection.send(ToServer::Wear { slot });
