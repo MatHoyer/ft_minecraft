@@ -1,6 +1,9 @@
-use world::{Block, Levels, Power};
+use world::{Block, Levels, POWERS, Power};
 
-use crate::Wire;
+use crate::{
+    Wire,
+    wire::{read_number, write_number},
+};
 
 /// Things of the same kind in a slot.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +23,7 @@ impl Stack {
             block,
             count,
             wear: 0,
-            levels: [0; 4],
+            levels: [0; POWERS],
             name: String::new(),
         }
     }
@@ -30,7 +33,10 @@ impl Stack {
     pub fn boxed(number: u32) -> Self {
         Self {
             wear: (number & 0xfff) as u16,
-            levels: std::array::from_fn(|place| (number >> (12 + place * 3) & 7) as u8),
+            levels: std::array::from_fn(|place| match place < FIRST_LEVELS {
+                true => (number >> (12 + place * 3) & 7) as u8,
+                false => 0,
+            }),
             ..Self::new(Block::ShulkerBox, 1)
         }
     }
@@ -57,7 +63,9 @@ impl Stack {
     }
 
     pub fn is_enchanted(&self) -> bool {
-        self.levels != [0; 4] && self.block.effect().is_none() && self.block != Block::ShulkerBox
+        self.levels != [0; POWERS]
+            && self.block.effect().is_none()
+            && self.block != Block::ShulkerBox
     }
 
     /// The one it was given, or the one of its kind.
@@ -177,34 +185,60 @@ fn repair(first: &Stack, second: &Stack) -> Option<Forged> {
 /// for each level. Worlds from
 /// before tools could wear out only have the count, and this is the same number.
 const NAMED: u32 = 0x80;
+/// How many levels fit there. When there are others, this is added to the number
+/// of the block, and they come last.
+const FIRST_LEVELS: usize = 4;
+const MORE_LEVELS: u16 = 0x8000;
 
 impl Wire for Stack {
     fn write(&self, out: &mut Vec<u8>) {
-        self.block.write(out);
+        let (first, others) = self.levels.split_at(FIRST_LEVELS);
+        let pack = |levels: &[u8]| {
+            levels
+                .iter()
+                .rev()
+                .fold(0, |all, level| all << 3 | (level & 7) as u32)
+        };
+        let has_more = others.iter().any(|level| *level > 0);
+        let number = self.block as u16 | if has_more { MORE_LEVELS } else { 0 };
+        write_number(number, out);
         let mut packed = self.count.min(0x7f) | (self.wear.min(0xfff) as u32) << 8;
-        for (place, level) in self.levels.iter().enumerate() {
-            packed |= ((level & 7) as u32) << (20 + place * 3);
-        }
+        packed |= pack(first) << 20;
         if self.name.is_empty() {
             packed.write(out);
         } else {
             (packed | NAMED).write(out);
             self.name.write(out);
         }
+        if has_more {
+            pack(others).write(out);
+        }
     }
 
     fn read(input: &mut &[u8]) -> Option<Self> {
-        let block = Wire::read(input)?;
+        let number = read_number(input)?;
+        let block = Block::from_number(number & !MORE_LEVELS)?;
         let packed = u32::read(input)?;
+        let name = match packed & NAMED {
+            0 => String::new(),
+            _ => Wire::read(input)?,
+        };
+        let others = match number & MORE_LEVELS {
+            0 => 0,
+            _ => u32::read(input)?,
+        };
         Some(Self {
             block,
             count: packed & 0x7f,
             wear: (packed >> 8 & 0xfff) as u16,
-            levels: std::array::from_fn(|place| (packed >> (20 + place * 3) & 7) as u8),
-            name: match packed & NAMED {
-                0 => String::new(),
-                _ => Wire::read(input)?,
-            },
+            levels: std::array::from_fn(|place| {
+                let (levels, place) = match place.checked_sub(FIRST_LEVELS) {
+                    Some(place) => (others, place),
+                    None => (packed >> 20, place),
+                };
+                (levels >> (place * 3) & 7) as u8
+            }),
+            name,
         })
     }
 }
@@ -216,9 +250,9 @@ mod tests {
     #[test]
     fn anvils_repair_and_put_powers_together() {
         let forge = |first: &Stack, second: &Stack| super::forge(first, second, "");
-        let tool = |wear, levels| Stack {
+        let tool = |wear, [a, b, c, d]: [u8; 4]| Stack {
             wear,
-            levels,
+            levels: [a, b, c, d, 0, 0, 0, 0],
             ..Stack::new(Block::IronPickaxe, 1)
         };
         let iron = |count| Stack::new(Block::IronIngot, count);
@@ -260,7 +294,7 @@ mod tests {
             block: Block::DiamondSword,
             count: 1,
             wear: 1560,
-            levels: [5, 3, 2, 0],
+            levels: [5, 3, 2, 0, 1, 2, 1, 0],
             name: "Biter".into(),
         };
         let mut bytes = Vec::new();
@@ -268,6 +302,15 @@ mod tests {
         assert_eq!(Stack::read(&mut bytes.as_slice()), Some(sword.clone()));
         assert_eq!(sword.level(Power::Looting), 2);
         assert_eq!(sword.level(Power::Fortune), 0);
+        assert_eq!(sword.level(Power::FireAspect), 2);
+        let plain = Stack {
+            levels: [5, 3, 2, 0, 0, 0, 0, 0],
+            ..sword.clone()
+        };
+        let mut shorter = Vec::new();
+        plain.write(&mut shorter);
+        assert_eq!(Stack::read(&mut shorter.as_slice()), Some(plain));
+        assert!(shorter.len() < bytes.len());
         assert!(sword.title().contains("Sharpness 5"));
         assert!(sword.title().starts_with("Biter: "));
         let old = [&[Block::Dirt as u8][..], &64_u32.to_le_bytes()].concat();

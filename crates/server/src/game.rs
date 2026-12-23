@@ -15,6 +15,7 @@ mod horses;
 mod names;
 mod outer_end;
 mod potions;
+mod powers;
 mod shields;
 mod signs;
 mod trees;
@@ -88,6 +89,8 @@ const WAKING_RADIUS: i32 = 6;
 const CRYSTAL_DAMAGE: u8 = 10;
 const DRAGON_DAMAGE: u8 = 8;
 const DRAGON_POINTS: u32 = 12_000;
+/// With each level of `Power::FireAspect`.
+const SECONDS_OF_FIRE: f64 = 4.0;
 const SECONDS_OF_FUSE: f64 = 4.0;
 /// Before water, lava and sand move.
 const SECONDS_TO_FLOW: f64 = 0.25;
@@ -877,7 +880,13 @@ impl Game {
                 }
             });
         for (index, points) in taken {
-            self.players[index].earn(points);
+            let player = &mut self.players[index];
+            let selected = player.selected();
+            let left = player.pockets.mend(selected, points);
+            if left < points {
+                player.send_inventory();
+            }
+            player.earn(left);
             self.make_noise(Noise::Chime {}, self.players[index].eyes());
         }
     }
@@ -1817,6 +1826,8 @@ impl Game {
         let damage = held.block.damage() + sharpness.div_ceil(2) + (sharpness > 0) as u8;
         let damage = player.effects.strike(damage);
         let looting = held.level(Power::Looting);
+        let knockback = held.level(Power::Knockback);
+        let fire = held.level(Power::FireAspect);
         // Swords are made for this.
         let uses = match held.block.tool() {
             Some((Tool::Sword, _)) => 1,
@@ -1865,7 +1876,10 @@ impl Game {
             self.use_tool(attacker, uses);
             let attacker = self.players[attacker].id;
             self.rouse(attacker, target);
+            self.ignite(target, fire as f64 * SECONDS_OF_FIRE);
             self.strike(target, damage, from);
+            self.push_back(target, from, knockback);
+            self.prick(target, attacker);
         }
     }
 
@@ -2356,6 +2370,7 @@ impl Game {
                     };
                     self.rouse(id, target);
                     self.strike(target, damage, position);
+                    self.prick(target, id);
                     if kind == MonsterKind::WitherSkeleton && wolf.is_none() {
                         self.affect(player, Effect::Wither, world::PLAIN, 1.0);
                     } else if kind == MonsterKind::CaveSpider && wolf.is_none() {
@@ -2532,6 +2547,8 @@ impl Game {
                 };
                 let strength = player.held().level(Power::Strength);
                 let is_endless = player.held().level(Power::Infinity) > 0;
+                let punch = player.held().level(Power::Punch);
+                let burns = player.held().level(Power::Flame) > 0;
                 if !is_endless {
                     player.pockets.take_one(slot);
                 }
@@ -2541,6 +2558,7 @@ impl Game {
                 if let Some(shot) = self.shots.last_mut() {
                     shot.is_free = !is_endless;
                     shot.strength = strength;
+                    (shot.punch, shot.burns) = (punch, burns);
                 }
                 self.use_tool(index, 1);
             }
@@ -2698,6 +2716,10 @@ impl Game {
                     }
                     self.rouse(shot.owner, id);
                     self.strike(id, shot.damage(), from);
+                    self.push_back(id, from, shot.punch);
+                    if shot.burns {
+                        self.ignite(id, SECONDS_OF_FIRE + 1.0);
+                    }
                     let player = self.players.iter().position(|p| p.id == id);
                     if let Some(player) = player.filter(|_| shot.slows) {
                         self.affect(player, Effect::Slowness, world::PLAIN, 0.33);

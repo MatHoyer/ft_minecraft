@@ -262,6 +262,8 @@ pub struct Monster {
     /// Wants to be somewhere else.
     is_startled: bool,
     is_burning: bool,
+    /// Seconds before the fire on it goes out.
+    pub fire: f64,
     /// Of shulkers: about to shoot.
     is_open: bool,
     /// How many it shot.
@@ -297,6 +299,7 @@ impl Monster {
             carried: None,
             is_startled: false,
             is_burning: false,
+            fire: 0.0,
             is_open: false,
             shots: 0,
             drink: None,
@@ -641,7 +644,12 @@ impl Monster {
             self.is_burning = false;
             return;
         }
-        self.is_burning = self.body.in_lava || is_undead && is_sunny && !self.body.in_water;
+        self.fire = match self.body.in_water {
+            true => 0.0,
+            false => (self.fire - seconds).max(0.0),
+        };
+        let is_lit = is_undead && is_sunny && !self.body.in_water || self.fire > 0.0;
+        self.is_burning = self.body.in_lava || is_lit;
         let is_melting = self.kind == MonsterKind::Enderman && self.body.in_water;
         if !self.is_burning && !is_melting {
             return;

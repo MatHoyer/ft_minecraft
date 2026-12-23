@@ -1505,7 +1505,7 @@ fn new_screens_are_drawn() {
     let mut slots = vec![Stack::new(Block::Air, 0); protocol::SHOWN_SLOTS];
     slots[0] = Stack::new(Block::DiamondPickaxe, 1);
     slots[0].wear = 900;
-    slots[0].levels = [4, 2, 0, 1];
+    slots[0].levels = [4, 2, 0, 1, 0, 0, 1, 0];
     slots[protocol::OFF_HAND] = Stack::new(Block::Shield, 1);
     for (i, block) in [
         Block::Lapis,

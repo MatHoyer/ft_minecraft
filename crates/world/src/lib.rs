@@ -31,7 +31,7 @@ pub use block::Block;
 pub use chunk::Chunk;
 pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};
 pub use dyes::{COLORS, Dyed, crafted};
-pub use enchant::{Levels, Power};
+pub use enchant::{Levels, POWERS, Power};
 pub use farming::{can_hold_cane, can_hold_sapling};
 pub use food::{Food, SLICE_OF_CAKE};
 pub use items::Tool;
