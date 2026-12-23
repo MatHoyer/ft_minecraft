@@ -1,6 +1,7 @@
 use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind, Noise};
 use world::{Block, Body, Effect, Effects, Motion, PLAIN, World};
+use worldgen::Biome;
 
 const SIGHT: f64 = 16.0;
 const WANDER_SPEED: f64 = 1.0;
@@ -48,6 +49,12 @@ pub enum MonsterKind {
     Wither,
     /// Lives in bricks. See `Game::call_silverfish`.
     Silverfish,
+    /// A skeleton in the snow: its arrows slow down.
+    Stray,
+    /// A zombie in the desert: the sun doesn't burn it.
+    Husk,
+    /// Small and poisonous, in mines.
+    CaveSpider,
 }
 
 struct Traits {
@@ -63,10 +70,11 @@ struct Traits {
 impl MonsterKind {
     fn traits(self) -> Traits {
         let (half_width, height, health, speed, reach, damage) = match self {
-            Self::Zombie => (0.3, 1.7, 20, 3.0, 1.3, 3),
+            Self::Zombie | Self::Husk => (0.3, 1.7, 20, 3.0, 1.3, 3),
             Self::Creeper => (0.3, 1.7, 20, 3.0, CREEPER_REACH, 0),
-            Self::Skeleton => (0.3, 1.7, 20, 3.0, 0.0, 0),
+            Self::Skeleton | Self::Stray => (0.3, 1.7, 20, 3.0, 0.0, 0),
             Self::Spider => (0.6, 0.85, 16, 3.8, 1.6, 2),
+            Self::CaveSpider => (0.35, 0.5, 12, 3.8, 1.4, 2),
             Self::Enderman => (0.3, 2.8, 40, 5.5, 1.8, 7),
             Self::Piglin => (0.3, 1.8, 20, 4.0, 1.4, 6),
             Self::Ghast => (1.9, 3.8, 10, 2.5, 0.0, 0),
@@ -99,13 +107,26 @@ impl MonsterKind {
     /// How far it sees, and stops coming closer when it shoots.
     fn shooting(self) -> Option<(f64, std::ops::Range<f64>)> {
         match self {
-            Self::Skeleton => Some((SIGHT, 4.0..12.0)),
+            Self::Skeleton | Self::Stray => Some((SIGHT, 4.0..12.0)),
             Self::Ghast => Some((48.0, 12.0..34.0)),
             Self::Blaze => Some((32.0, 4.0..14.0)),
             Self::Shulker => Some((20.0, 0.0..20.0)),
             Self::Witch => Some((SIGHT, 3.0..10.0)),
             Self::Wither => Some((48.0, 5.0..20.0)),
             _ => None,
+        }
+    }
+
+    fn is_spider(self) -> bool {
+        matches!(self, Self::Spider | Self::CaveSpider)
+    }
+
+    /// What it is in this land, under the sky.
+    pub fn at_home(self, biome: Biome) -> Self {
+        match (self, biome) {
+            (Self::Skeleton, Biome::SnowyForest) => Self::Stray,
+            (Self::Zombie, Biome::Desert) => Self::Husk,
+            _ => self,
         }
     }
 
@@ -118,11 +139,11 @@ impl MonsterKind {
 
     pub fn voice(self) -> Noise {
         match self {
-            Self::Zombie => Noise::Groan {},
+            Self::Zombie | Self::Husk => Noise::Groan {},
             Self::Creeper => Noise::Hiss {},
-            Self::Skeleton | Self::WitherSkeleton => Noise::Rattle {},
+            Self::Skeleton | Self::Stray | Self::WitherSkeleton => Noise::Rattle {},
             Self::Wither => Noise::Moan {},
-            Self::Spider | Self::Silverfish => Noise::Chirp {},
+            Self::Spider | Self::CaveSpider | Self::Silverfish => Noise::Chirp {},
             Self::Enderman => Noise::Warp {},
             Self::Piglin => Noise::Snort {},
             Self::Ghast => Noise::Moan {},
@@ -137,7 +158,13 @@ impl MonsterKind {
     pub fn is_undead(self) -> bool {
         matches!(
             self,
-            Self::Zombie | Self::Skeleton | Self::Piglin | Self::WitherSkeleton | Self::Wither
+            Self::Zombie
+                | Self::Husk
+                | Self::Skeleton
+                | Self::Stray
+                | Self::Piglin
+                | Self::WitherSkeleton
+                | Self::Wither
         )
     }
 
@@ -146,18 +173,20 @@ impl MonsterKind {
         let (some, more) = (luck % 3, luck / 3 % 3);
         match self {
             // The only way to get the first carrot.
-            Self::Zombie => [
+            Self::Zombie | Self::Husk => [
                 (Block::RottenFlesh, some),
                 (Block::Carrot, luck.is_multiple_of(40) as u32),
             ],
             Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
-            Self::Skeleton => [(Block::Bone, some), (Block::Arrow, more)],
+            Self::Skeleton | Self::Stray => [(Block::Bone, some), (Block::Arrow, more)],
             Self::WitherSkeleton => [
                 (Block::Coal, luck % 2),
                 (Block::WitherSkull, luck.is_multiple_of(25) as u32),
             ],
             Self::Wither => [(Block::NetherStar, 1), (Block::Air, 0)],
-            Self::Spider => [(Block::String, some), (Block::SpiderEye, more % 2)],
+            Self::Spider | Self::CaveSpider => {
+                [(Block::String, some), (Block::SpiderEye, more % 2)]
+            }
             Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
@@ -429,7 +458,7 @@ impl Monster {
         }
         let traits = self.kind.traits();
         let is_calm = match self.kind {
-            MonsterKind::Spider => is_sunny && !self.is_angry,
+            kind if kind.is_spider() => is_sunny && !self.is_angry,
             MonsterKind::Creeper => self.scare.is_some(),
             MonsterKind::Enderman | MonsterKind::Piglin => !self.is_angry,
             _ => false,
@@ -521,11 +550,11 @@ impl Monster {
                 || self.body.in_water
                 || self.body.in_lava
                 || self.body.blocked && walk != DVec3::ZERO && !is_slime,
-            weaves: self.kind == MonsterKind::Spider,
+            weaves: self.kind.is_spider(),
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
-        if self.kind == MonsterKind::Spider && walk != DVec3::ZERO {
+        if self.kind.is_spider() && walk != DVec3::ZERO {
             if self.body.blocked {
                 self.body.velocity.y = CLIMB_SPEED;
             } else if sees && self.body.on_ground && LEAP.contains(&distance) && passes(1.0) {
@@ -544,6 +573,7 @@ impl Monster {
                 Deed::Shoot(player)
             }
             MonsterKind::Skeleton
+            | MonsterKind::Stray
             | MonsterKind::Ghast
             | MonsterKind::Blaze
             | MonsterKind::Wither
@@ -560,7 +590,9 @@ impl Monster {
                 Deed::Shoot(player)
             }
             MonsterKind::Zombie
+            | MonsterKind::Husk
             | MonsterKind::Spider
+            | MonsterKind::CaveSpider
             | MonsterKind::Enderman
             | MonsterKind::Piglin
             | MonsterKind::WitherSkeleton
@@ -600,7 +632,10 @@ impl Monster {
     /// A heart per second: everyone in lava, the undead in the sun, endermen
     /// in water.
     fn burn(&mut self, is_sunny: bool, seconds: f64) {
-        let is_undead = matches!(self.kind, MonsterKind::Zombie | MonsterKind::Skeleton);
+        let is_undead = matches!(
+            self.kind,
+            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Stray
+        );
         let resists = self.effects.level(Effect::FireResistance) > 0;
         if self.kind.is_fireproof() || resists {
             self.is_burning = false;
@@ -630,6 +665,9 @@ impl Monster {
                     charged: self.is_charged,
                 },
                 MonsterKind::Skeleton => EntityKind::Skeleton {},
+                MonsterKind::Stray => EntityKind::Stray {},
+                MonsterKind::Husk => EntityKind::Husk {},
+                MonsterKind::CaveSpider => EntityKind::CaveSpider {},
                 MonsterKind::WitherSkeleton => EntityKind::WitherSkeleton {},
                 MonsterKind::Wither => EntityKind::Wither {
                     growing: self.is_growing(),
@@ -857,5 +895,24 @@ mod tests {
         assert_eq!(hits(&mut piglin), 0);
         piglin.is_angry = true;
         assert!(hits(&mut piglin) > 1);
+    }
+
+    #[test]
+    fn each_land_has_its_own() {
+        let (stray, husk) = (MonsterKind::Stray, MonsterKind::Husk);
+        assert!(MonsterKind::Skeleton.at_home(Biome::SnowyForest) == stray);
+        assert!(MonsterKind::Zombie.at_home(Biome::Desert) == husk);
+        assert!(MonsterKind::Zombie.at_home(Biome::SnowyForest) == MonsterKind::Zombie);
+        let world = world();
+        let start = DVec3::new(4.5, 32.0, 16.5);
+        let far = [start + DVec3::X * 60.0];
+        for (kind, burns) in [(stray, true), (husk, false), (MonsterKind::Zombie, true)] {
+            let mut monster = Monster::new(1, kind, start);
+            for _ in 0..60 {
+                monster.tick(&world, &far, true, 0.05);
+            }
+            assert_eq!(monster.entity().burning, burns);
+            assert_eq!(monster.health() < 20, burns);
+        }
     }
 }

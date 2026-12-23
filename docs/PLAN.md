@@ -124,6 +124,7 @@ Part 6, a richer world:
 70. [x] Repeaters that lock each other
 71. [x] Hay that softens falls and heals horses
 72. [x] Snowy forests, ice
+73. [x] Strays, husks and cave spiders
 
 ## Rules
 

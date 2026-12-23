@@ -283,6 +283,10 @@ wire! {
         Skull { },
         ChestMinecart { },
         Silverfish { },
+        /// A skeleton of the snow, a zombie of the desert, and a spider of mines.
+        Stray { },
+        Husk { },
+        CaveSpider { },
     }
 }
 

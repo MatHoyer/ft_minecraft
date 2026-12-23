@@ -924,13 +924,17 @@ impl Boxes {
         if let EntityKind::WitherSkeleton {} = creature.kind {
             feet *= Mat4::from_scale(Vec3::splat(1.27));
         }
+        if let EntityKind::CaveSpider {} = creature.kind {
+            feet *= Mat4::from_scale(Vec3::splat(0.65));
+        }
         if creature.burning {
             self.flames(feet, creature.size(), creature.age);
         }
-        let tint = if creature.is_hurt() {
-            HURT_TINT
-        } else {
-            NO_TINT
+        let tint = match creature.kind {
+            _ if creature.is_hurt() => HURT_TINT,
+            EntityKind::Stray {} => [176, 206, 222],
+            EntityKind::CaveSpider {} => [120, 190, 210],
+            _ => NO_TINT,
         };
         let is_gliding = matches!(creature.kind, EntityKind::Player { gliding: true, .. });
         let mut pitch = creature.pitch;
@@ -1877,7 +1881,7 @@ impl Boxes {
                     part(neck, [-half, 0.0, -half], [half, half * 2.0, half], face);
                 }
             }
-            EntityKind::Skeleton {} | EntityKind::WitherSkeleton {} => {
+            EntityKind::Skeleton {} | EntityKind::Stray {} | EntityKind::WitherSkeleton {} => {
                 let is_dark = matches!(creature.kind, EntityKind::WitherSkeleton {});
                 let (bone, rib, face, held) = match is_dark {
                     true => {
@@ -1917,6 +1921,22 @@ impl Boxes {
                     Vec3::new(0.22, 1.37, 0.1),
                     look(rib, rib),
                 );
+                if let EntityKind::Stray {} = creature.kind {
+                    // What is left of a coat, and a hood.
+                    let cloth = plain([54, 72, 84]);
+                    self.part(
+                        feet,
+                        Vec3::new(-0.25, 0.5, -0.13),
+                        Vec3::new(0.25, 1.2, 0.13),
+                        cloth,
+                    );
+                    self.part(
+                        feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
+                        Vec3::new(-0.25, 0.3, -0.2),
+                        Vec3::new(0.25, 0.48, 0.25),
+                        cloth,
+                    );
+                }
                 self.part(
                     feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
                     Vec3::new(-0.22, 0.0, -0.22),
@@ -2044,7 +2064,7 @@ impl Boxes {
                 );
                 self.part(feet, min, max, look(Skin::SlimeFace, Skin::SlimeHide));
             }
-            EntityKind::Spider {} => {
+            EntityKind::Spider {} | EntityKind::CaveSpider {} => {
                 let hide = look(Skin::SpiderHide, Skin::SpiderHide);
                 for i in 0..8 {
                     let side = if i % 2 == 0 { 1.0 } else { -1.0 };
@@ -2114,12 +2134,20 @@ impl Boxes {
                     look(Skin::EndermanFace, Skin::EndermanHide),
                 );
             }
-            EntityKind::Player { .. } | EntityKind::Zombie {} | EntityKind::Piglin { .. } => {
+            EntityKind::Player { .. }
+            | EntityKind::Zombie {}
+            | EntityKind::Husk {}
+            | EntityKind::Piglin { .. } => {
                 let is_piglin = matches!(creature.kind, EntityKind::Piglin { .. });
-                let is_zombie = is_piglin || matches!(creature.kind, EntityKind::Zombie {});
+                let is_husk = matches!(creature.kind, EntityKind::Husk {});
+                let is_zombie =
+                    is_piglin || is_husk || matches!(creature.kind, EntityKind::Zombie {});
                 let (face, back, arm, shirt) = if is_piglin {
                     let hide = Skin::PiglinHide;
                     (Skin::PiglinFace, hide, hide, hide)
+                } else if is_husk {
+                    let hide = Skin::HuskHide;
+                    (Skin::HuskFace, hide, hide, Skin::HuskShirt)
                 } else if is_zombie {
                     (
                         Skin::ZombieFace,
@@ -2132,11 +2160,15 @@ impl Boxes {
                 };
                 // Zombies keep their arms in front of them.
                 let arms = match creature.kind {
-                    EntityKind::Zombie {} | EntityKind::Piglin { angry: true } => 1.4,
+                    EntityKind::Zombie {}
+                    | EntityKind::Husk {}
+                    | EntityKind::Piglin { angry: true } => 1.4,
                     _ => 0.0,
                 };
                 let legs = if is_piglin {
                     Skin::PiglinHide
+                } else if is_husk {
+                    Skin::HuskShirt
                 } else {
                     Skin::Trousers
                 };

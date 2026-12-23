@@ -322,6 +322,57 @@ mod tests {
     }
 
     #[test]
+    fn strays_slow_down_and_cave_spiders_poison() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_strays_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: true,
+        });
+        let message = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message { client: 1, message });
+        let bob = DVec3::new(5.5, 32.0, 5.5);
+        for (kind, far, effect) in [
+            (MonsterKind::Skeleton, 6.0, None),
+            (MonsterKind::Stray, 6.0, Some(Effect::Slowness)),
+            (MonsterKind::Spider, 1.0, None),
+            (MonsterKind::CaveSpider, 1.0, Some(Effect::Poison)),
+        ] {
+            game.monsters.clear();
+            game.monsters
+                .push(Monster::new(90, kind, bob + DVec3::X * far));
+            game.players[0].effects = Effects::default();
+            let is_touched = |game: &Game| {
+                let effects = &game.players[0].effects;
+                [Effect::Slowness, Effect::Poison].map(|effect| effects.level(effect) > 0)
+            };
+            for _ in 0..20 * 15 {
+                // It is night for them, and Bob never dies.
+                game.time = world::DAY_SECONDS * 0.75;
+                (game.players[0].health, game.players[0].body.position) = (MAX_HEALTH, bob);
+                game.move_monsters(0.05);
+                game.move_shots(0.05);
+                if is_touched(&game) != [false; 2] {
+                    break;
+                }
+            }
+            let wanted = [Effect::Slowness, Effect::Poison].map(|e| Some(e) == effect);
+            assert_eq!(is_touched(&game), wanted);
+        }
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn witches_pick_potions_and_throw_them_at_us() {
         let folder =
             std::env::temp_dir().join(format!("ft_minecraft_witch_{}", std::process::id()));

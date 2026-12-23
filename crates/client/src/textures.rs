@@ -128,6 +128,9 @@ pub enum Skin {
     Robe,
     GolemFace,
     GolemHide,
+    HuskFace,
+    HuskHide,
+    HuskShirt,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -136,7 +139,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 54] = [
+    const ALL: [Self; 57] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -187,6 +190,9 @@ impl Skin {
         Self::Robe,
         Self::GolemFace,
         Self::GolemHide,
+        Self::HuskFace,
+        Self::HuskHide,
+        Self::HuskShirt,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -2098,6 +2104,9 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
         Skin::Trousers if y > 12 => [70, 70, 74],
         Skin::Trousers => rough([78, 82, 138], x, y, 0.12),
         Skin::ZombieFace => face([84, 134, 70], [20; 3], [10; 3], [50, 80, 44]),
+        Skin::HuskFace => face([172, 146, 100], [30, 24, 18], [20, 14, 10], [120, 96, 62]),
+        Skin::HuskHide => rough([172, 146, 100], x, y, 0.2),
+        Skin::HuskShirt => rough([92, 70, 48], x, y, 0.3),
         Skin::ZombieArm => rough([84, 134, 70], x, y, 0.2),
         Skin::ZombieShirt => rough([58, 102, 108], x, y, 0.25),
         Skin::CreeperFace => match (x, y) {
