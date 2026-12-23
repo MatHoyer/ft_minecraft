@@ -110,12 +110,16 @@ impl Generator {
                 return draft.finish();
             }
         }
+        let mut snowy = Vec::new();
         for i in 0..CHUNK_SIZE * CHUNK_SIZE {
             let (x, z) = (
                 draft.origin.x + i % CHUNK_SIZE,
                 draft.origin.y + i / CHUNK_SIZE,
             );
-            self.fill(&mut draft, x, z);
+            let surface = self.fill(&mut draft, x, z);
+            if surface.biome == Biome::SnowyForest {
+                snowy.push(IVec3::new(x, surface.ground, z));
+            }
         }
         let around = || (-1..2).flat_map(|x| (-1..2).map(move |z| position + IVec2::new(x, z)));
         for column in around() {
@@ -124,6 +128,7 @@ impl Generator {
         for column in around() {
             features::add_trees(self, &mut draft, column);
         }
+        features::cover_trees(&mut draft, &snowy);
         if let Some(mine) = self.mineshaft(position) {
             mine.draw(self.seed, &mut draft);
         }
@@ -207,7 +212,7 @@ impl Generator {
         }
     }
 
-    fn fill(&self, draft: &mut Draft, x: i32, z: i32) {
+    fn fill(&self, draft: &mut Draft, x: i32, z: i32) -> Surface {
         let surface = self.surface(x, z);
         let ground = surface.ground;
         // Moves borders between two kinds of ground a bit, or they'd look drawn.
@@ -224,14 +229,14 @@ impl Generator {
             }
             has_top |= y == ground;
             if let Some(place) = draft.at(IVec3::new(x, y, z)) {
-                *place = if y > ground {
-                    Block::Water
-                } else {
-                    ground_block(surface, y, jitter)
+                *place = match y > ground {
+                    true if y == SEA_LEVEL && surface.biome == Biome::SnowyForest => Block::Ice,
+                    true => Block::Water,
+                    false => ground_block(surface, y, jitter),
                 };
             }
         }
-        if has_top && ground == SEA_LEVEL {
+        if has_top && ground == SEA_LEVEL && surface.biome != Biome::SnowyForest {
             self.add_cane(draft, x, z);
         }
         if has_top
@@ -244,6 +249,7 @@ impl Generator {
         // Thin, where the ground isn't made of snow yet.
         let above = IVec3::new(x, ground + 1, z);
         if has_top
+            && ground >= SEA_LEVEL
             && surface.biome.fall(above.y - jitter) == Fall::Snow
             && draft
                 .at(above - IVec3::Y)
@@ -252,6 +258,7 @@ impl Generator {
         {
             *place = Block::SnowLayer;
         }
+        surface
     }
 }
 
@@ -359,7 +366,7 @@ mod tests {
             eprintln!("steps: {inside} inside, {border} on borders");
             assert!(steps[1].1 > 100 && border < inside * 1.5 + 0.1);
             eprintln!("seed {seed}: {counts:?}, water {}", wet as f32 / 40_000.0);
-            assert_eq!(counts.len(), 9);
+            assert_eq!(counts.len(), 10);
             assert!(counts.values().all(|count| *count > 400), "{counts:?}");
         }
     }
@@ -395,6 +402,27 @@ mod tests {
             assert!(together as f32 > all as f32 * 0.8);
         }
         assert!(counts[&Block::DiamondOre].0 < counts[&Block::CoalOre].0 / 4);
+    }
+
+    #[test]
+    fn cold_forests_have_snow_on_trees_and_ice_on_rivers() {
+        let generator = Generator::new(42);
+        let is_river = |p: &IVec2| {
+            let surface = generator.surface(p.x, p.y);
+            surface.biome == Biome::SnowyForest && surface.ground < SEA_LEVEL
+        };
+        let mut all = (0..160_000).map(|i| IVec2::new(i % 400, i / 400) * CHUNK_SIZE);
+        let world = generate(42, all.find(is_river).unwrap() / CHUNK_SIZE, 1);
+        let (mut ice, mut white_leaves) = (0, 0);
+        for (place, block) in blocks(&world) {
+            let below = world.block(place - IVec3::Y);
+            ice += (block == Block::Ice) as u32;
+            if block == Block::SnowLayer {
+                white_leaves += below.is_leaves() as u32;
+                assert!(world.is_held(place), "{place} on {below:?}");
+            }
+        }
+        assert!(ice > 50 && white_leaves > 50, "{ice} {white_leaves}");
     }
 
     #[test]

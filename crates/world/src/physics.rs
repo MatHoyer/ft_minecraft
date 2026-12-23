@@ -20,6 +20,8 @@ const LAVA_SLOWDOWN: f64 = 0.35;
 const SAND_SLOWDOWN: f64 = 0.5;
 /// Of boats, in blocks per second.
 const ROW_SPEED: f64 = 8.0;
+/// Of boats too: ice is the fastest road.
+const ICE_SPEED: f64 = 12.0;
 const DRAG_SPEED: f64 = 1.2;
 /// How deep the bottom of a boat is.
 const DRAFT: f64 = 0.12;
@@ -104,6 +106,11 @@ impl Body {
         middle
     }
 
+    fn is_on_ice(&self, world: &World) -> bool {
+        let ground = (self.position - DVec3::Y * 0.1).floor().as_ivec3();
+        matches!(world.block(ground), Block::Ice | Block::PackedIce)
+    }
+
     pub fn step(&mut self, world: &World, motion: Motion, seconds: f64) {
         let middle = self.soak(world);
         let in_liquid = self.in_water || self.in_lava;
@@ -129,7 +136,9 @@ impl Body {
 
         // Quickly reach the wanted speed, but let knockback be felt.
         // In the air there is less to push on: jumps keep their speed.
-        let hold = if self.on_ground || in_liquid || motion.fly {
+        let hold = if self.on_ground && !motion.fly && self.is_on_ice(world) {
+            2.5
+        } else if self.on_ground || in_liquid || motion.fly {
             12.0
         } else {
             5.0
@@ -204,6 +213,7 @@ impl Body {
         } else {
             self.velocity.y = (self.velocity.y - GRAVITY * seconds).max(-MAX_FALL_SPEED);
             match self.on_ground {
+                true if self.is_on_ice(world) => (push * ICE_SPEED, 0.8),
                 true => (push * DRAG_SPEED, 6.0),
                 false => (self.velocity, 0.0),
             }
@@ -581,6 +591,31 @@ mod tests {
             }
             assert!((body.position.y - 10.0).abs() < 0.01, "{}", body.position);
         }
+    }
+
+    #[test]
+    fn ice_is_slippery_and_boats_like_it() {
+        let slide = |ground| {
+            let mut world = flat_world();
+            for i in 0..32 * 32 {
+                world.set_block(IVec3::new(i % 32, 9, i / 32), ground);
+            }
+            let mut body = Body::new(DVec3::new(2.5, 10.0, 5.5), 0.3, 1.8);
+            simulate(&mut body, &world, walk(4.0), 2.0);
+            let before = body.position.x;
+            simulate(&mut body, &world, Motion::default(), 2.0);
+            let mut boat = Body::new(DVec3::new(2.5, 10.0, 5.5), 0.7, 0.6);
+            for _ in 0..60 {
+                boat.float(&world, DVec3::X, 1.0 / 60.0);
+            }
+            (body.position.x - before, boat.position.x - 2.5)
+        };
+        let ([stone, ice], [on_stone, on_ice]) = {
+            let (a, b) = (slide(Block::Stone), slide(Block::PackedIce));
+            ([a.0, b.0], [a.1, b.1])
+        };
+        assert!(stone < 0.5 && ice > 1.0, "{stone} {ice}");
+        assert!(on_ice > on_stone * 2.0, "{on_stone} {on_ice}");
     }
 
     #[test]

@@ -50,6 +50,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Tnt, &["gSg", "SgS", "gSg"]),
     recipe(1, Block::Snow, &["44", "44"]),
     recipe(6, Block::SnowLayer, &["777"]),
+    recipe(1, Block::PackedIce, &["^^^", "^^^", "^^^"]),
     recipe(3, Block::Paper, &["ccc"]),
     recipe(1, Block::Book, &["aa", "al"]),
     recipe(1, Block::Bookshelf, &["PPP", "BBB", "PPP"]),
@@ -179,6 +180,7 @@ fn matches(letter: u8, block: Block) -> bool {
         b'%' => block == QuartzBlock,
         b'4' => block == Snowball,
         b'7' => block == Snow,
+        b'^' => block == Ice,
         b'5' => block == StonePressurePlate,
         b'2' => block == GoldBlock,
         b'3' => block == DiamondBlock,
@@ -321,6 +323,8 @@ mod tests {
             Snowball,
             Emerald,
             CocoaBeans,
+            // With silk touch.
+            Ice,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {

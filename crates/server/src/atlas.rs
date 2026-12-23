@@ -278,6 +278,7 @@ fn color(block: Block) -> [u8; 3] {
         CoalBlock => [38, 38, 42],
         HayBale => [204, 172, 72],
         Snow => [240, 244, 246],
+        Ice | PackedIce => [168, 200, 232],
         Cactus => [86, 126, 70],
         OakLog | JungleLog | SequoiaLog | AcaciaLog => [112, 86, 58],
         Planks | CraftingTable | Chest | Door | Bookshelf => [176, 142, 98],

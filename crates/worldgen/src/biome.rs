@@ -17,6 +17,8 @@ pub enum Biome {
     /// Not on the surface: see `Realm`.
     Nether,
     End,
+    /// Where the sequoias are the coldest.
+    SnowyForest,
 }
 
 /// What comes from the clouds.
@@ -28,7 +30,7 @@ pub enum Fall {
 }
 
 impl Biome {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Islands,
         Self::Plains,
         Self::Desert,
@@ -40,6 +42,7 @@ impl Biome {
         Self::Mountains,
         Self::Nether,
         Self::End,
+        Self::SnowyForest,
     ];
 
     /// When it rains somewhere.
@@ -48,6 +51,7 @@ impl Biome {
         const COLD: i32 = 125;
         match self {
             Self::Desert | Self::Canyon | Self::Savanna | Self::Nether | Self::End => Fall::Nothing,
+            Self::SnowyForest => Fall::Snow,
             Self::Mountains if y > COLD => Fall::Snow,
             _ => Fall::Rain,
         }
@@ -65,6 +69,8 @@ const CLIMATES: [(Biome, f32, f32); 8] = [
     (Biome::SequoiaForest, -0.45, 0.3),
     (Biome::Mountains, -0.45, -0.25),
 ];
+/// Under this temperature, sequoias are in the snow.
+const COLDEST: f32 = -0.5;
 /// Higher makes the border between two biomes thinner.
 const SHARPNESS: f32 = 25.0;
 
@@ -125,9 +131,15 @@ pub fn surface(seed: u32, x: i32, z: i32) -> Surface {
         let valley = 0.09 + (height - bed) * 0.0035;
         height += (bed - height) * smoothstep(valley, 0.022, river);
     }
+    // The same ground, only colder.
+    let luck = hash(seed ^ 15, x, 0, z) as f32 / u32::MAX as f32;
+    let biome = match best.1 {
+        Biome::SequoiaForest if temperature + 0.03 * luck < COLDEST => Biome::SnowyForest,
+        biome => biome,
+    };
     Surface {
         ground: (height as i32).clamp(4, 220),
-        biome: if sea > 0.5 { Biome::Islands } else { best.1 },
+        biome: if sea > 0.5 { Biome::Islands } else { biome },
     }
 }
 
@@ -150,7 +162,7 @@ fn height(biome: Biome, noise: &impl Fn(u32, f64, u32) -> f32) -> f32 {
         Biome::Jungle => 76.0 + noise(26, 90.0, 4) * 24.0,
         Biome::Nether | Biome::End => 0.0,
         Biome::Swamp => 64.6 + noise(27, 45.0, 3) * 4.0,
-        Biome::SequoiaForest => 84.0 + noise(28, 190.0, 4) * 28.0,
+        Biome::SequoiaForest | Biome::SnowyForest => 84.0 + noise(28, 190.0, 4) * 28.0,
         Biome::Mountains => {
             // Folding the noise around zero turns smooth bumps into sharp ridges.
             let ridges = 1.0 - noise(29, 240.0, 5).abs() * 2.4;

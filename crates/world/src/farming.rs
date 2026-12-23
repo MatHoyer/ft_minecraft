@@ -127,6 +127,7 @@ impl Block {
             || self.is_cocoa()
             || self.is_lava()
             || self.layers() > 0
+            || self == Self::Ice
             || matches!(self, Self::Fire | Self::SugarCane | Self::ChorusFlower)
     }
 

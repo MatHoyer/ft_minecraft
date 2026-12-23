@@ -24,6 +24,9 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
     if block.layers() > 0 {
         return is_warm(world, position).then_some((position, Block::Air));
     }
+    if block == Block::Ice {
+        return is_warm(world, position).then_some((position, Block::Water));
+    }
     if block.is_lava() {
         return lava(world, position, luck).map(|place| (place, Block::Fire));
     }

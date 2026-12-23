@@ -221,7 +221,8 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         Biome::Swamp => (0.2, &[TallGrass, Fern], &[BrownMushroom, BlueFlower]),
         Biome::SequoiaForest => (0.25, &[Fern], &[BrownMushroom, RedMushroom]),
         Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
-        Biome::Nether | Biome::End => return None,
+        // Under the snow.
+        Biome::SnowyForest | Biome::Nether | Biome::End => return None,
     };
     if surface.biome == Biome::Jungle && hash(seed ^ 0xf3, x, 0, z).is_multiple_of(900) {
         return Some(Melon);
@@ -270,7 +271,7 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
             Biome::Savanna => (0.15, acacia),
             Biome::Jungle => (0.95, jungle_tree),
             Biome::Swamp => (0.35, swamp_oak),
-            Biome::SequoiaForest => (0.7, sequoia),
+            Biome::SequoiaForest | Biome::SnowyForest => (0.7, sequoia),
             Biome::Mountains if surface.ground < 115 => (0.25, sequoia),
             Biome::Mountains | Biome::Nether | Biome::End => continue,
         };
@@ -302,6 +303,20 @@ fn hang_cocoa(draft: &mut Draft, base: IVec3, random: &mut Random) {
                 let pod = Block::CocoaRipe.facing_to(side);
                 draft.put_in_air(base + IVec3::Y * y + side, pod);
             }
+        }
+    }
+}
+
+/// On the highest leaves above each of these places, on the ground.
+pub fn cover_trees(draft: &mut Draft, places: &[IVec3]) {
+    const TALLEST: i32 = 40;
+    for place in places {
+        let above = (1..TALLEST).rev().map(|y| place + IVec3::Y * y);
+        let is_there = |at: &IVec3| draft.at(*at).is_some_and(|block| *block != Block::Air);
+        if let Some(top) = above.into_iter().find(is_there)
+            && draft.at(top).is_some_and(|block| block.is_leaves())
+        {
+            draft.put_in_air(top + IVec3::Y, Block::SnowLayer);
         }
     }
 }

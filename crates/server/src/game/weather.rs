@@ -125,12 +125,16 @@ impl Game {
                     continue;
                 };
                 let ground = self.world.block(place - IVec3::Y);
-                if ground.is_ground()
+                let (at, cold) = match ground {
+                    Block::Water => (place - IVec3::Y, Block::Ice),
+                    _ => (place, Block::SnowLayer),
+                };
+                if (ground.is_ground() || ground.is_leaves() || ground == Block::Water)
                     && ground != Block::Snow
                     && self.weather.falls_on(&self.world, &self.generator, place) == Fall::Snow
                     && !nature::is_warm(&self.world, place)
                 {
-                    self.set_block(place, Block::SnowLayer);
+                    self.set_block(at, cold);
                 }
             }
         }
@@ -237,6 +241,9 @@ mod tests {
         game.handle(Event::Message { client: 1, message });
         game.players[0].body.position = ground.as_dvec3() + DVec3::Y;
 
+        let (puddle, tree) = (ground + IVec3::Z * 4, ground + IVec3::Z * 6);
+        game.set_block(puddle, Block::Water);
+        game.set_block(tree, Block::SequoiaLeaves);
         // Under a roof, and beside a torch.
         let (roofed, torch) = (ground + up + IVec3::X * 3, ground + up - IVec3::X * 3);
         game.set_block(roofed + up * 2, Block::Stone);
@@ -250,6 +257,11 @@ mod tests {
         let square = (0..1024).map(|i| IVec3::new(at.x * 32 + i % 32, 128, at.y * 32 + i / 32));
         let count = square.filter(|place| is_snowy(&game, *place)).count();
         assert!(count > 900, "{count}");
+        assert_eq!(game.world.block(puddle), Block::Ice);
+        assert!(is_snowy(&game, tree + up) && game.world.is_held(tree + up));
+        assert_eq!(nature::change(&game.world, puddle, 0), None);
+        game.break_block(puddle, &protocol::Stack::new(Block::WoodPickaxe, 1));
+        assert_eq!(game.world.block(puddle), Block::Water);
         assert!(is_snowy(&game, roofed + up * 3) && !is_snowy(&game, torch + IVec3::X));
 
         let place = ground + up * 1 + IVec3::Z * 5;

@@ -88,8 +88,8 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
-            Cake | Glass | InfestedStoneBrick | Fire | Spawner | Bedrock | Portal
-            | PortalAlongZ | EndFrame | FullEndFrame | EndPortal | EndGateway => Air,
+            Cake | Glass | Ice | PackedIce | InfestedStoneBrick | Fire | Spawner | Bedrock
+            | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
@@ -119,10 +119,9 @@ impl Block {
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock | EnchantingTable
             | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil | DamagedAnvil
-            | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail
-            | PoweredRail | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock | Observer => {
-                Some(Tool::Pickaxe)
-            }
+            | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | Ice
+            | PackedIce | PoweredRail | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock
+            | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
