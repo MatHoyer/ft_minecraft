@@ -69,6 +69,7 @@ impl Chunks {
             label: "chunks",
             source: concat!(
                 include_str!("shaders/view.wgsl"),
+                include_str!("shaders/unpack.wgsl"),
                 include_str!("shaders/chunks.wgsl")
             )
             .into(),
@@ -99,6 +100,7 @@ impl Chunks {
                         include_str!("shaders/view.wgsl"),
                         include_str!("shaders/surfaces.wgsl"),
                         include_str!("shaders/shadow.wgsl"),
+                        include_str!("shaders/unpack.wgsl"),
                         include_str!("shaders/water.wgsl")
                     ),
                     world::COLORS

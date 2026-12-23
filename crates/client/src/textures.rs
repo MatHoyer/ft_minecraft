@@ -562,9 +562,9 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             Dyed::Powder => rough(light, x, y, 0.2),
             Dyed::Concrete => rough(shade(light, 0.94), x, y, 0.03),
             // In hands. In the world, see water.wgsl.
-            Dyed::Glass if is_edge => shade(light, 0.86),
-            Dyed::Glass if (x + y) % 11 < 2 => shade(light, 1.16),
-            Dyed::Glass => light,
+            Dyed::Glass | Dyed::Pane if is_edge => shade(light, 0.86),
+            Dyed::Glass | Dyed::Pane if (x + y) % 11 < 2 => shade(light, 1.16),
+            Dyed::Glass | Dyed::Pane => light,
         });
     }
     if matches!(block, Lantern | Chain) {

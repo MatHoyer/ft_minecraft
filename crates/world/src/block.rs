@@ -1000,11 +1000,27 @@ pub enum Block {
     OpenIronDoorWest,
     EnchantedBook,
     Lead,
+    WhiteStainedGlassPane,
+    OrangeStainedGlassPane,
+    MagentaStainedGlassPane,
+    LightBlueStainedGlassPane,
+    YellowStainedGlassPane,
+    LimeStainedGlassPane,
+    PinkStainedGlassPane,
+    GrayStainedGlassPane,
+    LightGrayStainedGlassPane,
+    CyanStainedGlassPane,
+    PurpleStainedGlassPane,
+    BlueStainedGlassPane,
+    BrownStainedGlassPane,
+    GreenStainedGlassPane,
+    RedStainedGlassPane,
+    BlackStainedGlassPane,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 994] = {
+    pub const ALL: [Self; 1010] = {
         use Block::*;
         [
             Air,
@@ -2001,6 +2017,22 @@ impl Block {
             OpenIronDoorWest,
             EnchantedBook,
             Lead,
+            WhiteStainedGlassPane,
+            OrangeStainedGlassPane,
+            MagentaStainedGlassPane,
+            LightBlueStainedGlassPane,
+            YellowStainedGlassPane,
+            LimeStainedGlassPane,
+            PinkStainedGlassPane,
+            GrayStainedGlassPane,
+            LightGrayStainedGlassPane,
+            CyanStainedGlassPane,
+            PurpleStainedGlassPane,
+            BlueStainedGlassPane,
+            BrownStainedGlassPane,
+            GreenStainedGlassPane,
+            RedStainedGlassPane,
+            BlackStainedGlassPane,
         ]
     };
 
@@ -2165,7 +2197,7 @@ impl Block {
                 Dyed::Terracotta => 1.25,
                 Dyed::Powder => 0.5,
                 Dyed::Concrete => 1.8,
-                Dyed::Glass => 0.3,
+                Dyed::Glass | Dyed::Pane => 0.3,
             },
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
@@ -2220,7 +2252,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Lead), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::BlackStainedGlassPane),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }
