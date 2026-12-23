@@ -72,7 +72,7 @@ Part 5, the way to the dragon:
 
 Part 6, a richer world:
 
-21. [ ] Villages and trading
+21. [x] Villages and trading
 22. [ ] Experience and enchanting
 23. [ ] Redstone
 24. [ ] Online map

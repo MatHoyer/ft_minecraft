@@ -473,6 +473,70 @@ impl Boxes {
                 self.block(place, *block, 0.25, light);
             }
             EntityKind::Animal {
+                species: Species::Villager { job },
+                ..
+            } => {
+                let robe = Look {
+                    tint: match (creature.is_hurt(), job) {
+                        (true, _) => HURT_TINT,
+                        (_, 0) => [150, 104, 58],
+                        (_, 1) => [62, 62, 68],
+                        (_, 2) => [196, 184, 176],
+                        (_, 3) => [70, 104, 56],
+                        _ => [116, 56, 138],
+                    },
+                    ..look(Skin::Robe, Skin::Robe)
+                };
+                limb(
+                    -0.1,
+                    0.7,
+                    0.0,
+                    step * 0.7,
+                    0.1,
+                    0.7,
+                    look(Skin::Trousers, Skin::Trousers),
+                );
+                limb(
+                    0.1,
+                    0.7,
+                    0.0,
+                    step * -0.7,
+                    0.1,
+                    0.7,
+                    look(Skin::Trousers, Skin::Trousers),
+                );
+                self.part(
+                    feet,
+                    Vec3::new(-0.26, 0.35, -0.17),
+                    Vec3::new(0.26, 1.42, 0.17),
+                    robe,
+                );
+                // Their arms are always crossed.
+                let arms = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 1.1, -0.2))
+                    * Mat4::from_rotation_x(0.7);
+                self.part(
+                    arms,
+                    Vec3::new(-0.4, -0.12, -0.14),
+                    Vec3::new(0.4, 0.12, 0.14),
+                    robe,
+                );
+                let neck = feet * Mat4::from_translation(Vec3::Y * 1.42) * head;
+                let face = look(Skin::VillagerFace, Skin::VillagerHead);
+                self.part(
+                    neck,
+                    Vec3::new(-0.23, 0.0, -0.23),
+                    Vec3::new(0.23, 0.56, 0.23),
+                    face,
+                );
+                self.part(
+                    neck,
+                    Vec3::new(-0.06, 0.04, -0.33),
+                    Vec3::new(0.06, 0.26, -0.23),
+                    look(Skin::VillagerHead, Skin::VillagerHead),
+                );
+            }
+            EntityKind::Animal {
                 species: Species::Cow {},
                 ..
             } => {

@@ -4,6 +4,7 @@ mod features;
 mod nether;
 mod noise;
 mod stronghold;
+mod village;
 
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
@@ -14,6 +15,7 @@ use features::Draft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
 pub use stronghold::Stronghold;
+pub use village::{JOBS, Village};
 
 /// Snow falls above this, more or less.
 const SNOW_LEVEL: i32 = 136;
@@ -111,7 +113,23 @@ impl Generator {
             features::add_trees(self, &mut draft, column);
         }
         Stronghold::near(self.seed, position).draw(&mut draft);
+        if let Some(village) = Village::near(self, position) {
+            village.draw(self, &mut draft);
+        }
         draft.finish()
+    }
+
+    /// Who lives in a column: where they start, and their job.
+    pub fn villagers(&self, column: IVec2) -> Vec<(IVec3, u8)> {
+        if Realm::at(column.x * CHUNK_SIZE) != Realm::Overworld {
+            return Vec::new();
+        }
+        let places = Village::near(self, column).map_or(Vec::new(), |village| village.places);
+        let is_here = |(place, _): &(IVec3, u8)| {
+            IVec2::new(place.x, place.z).div_euclid(IVec2::splat(CHUNK_SIZE)) == column
+        };
+        let villagers = places.iter().filter_map(|place| place.villager());
+        villagers.filter(is_here).collect()
     }
 
     /// The monster spawners around a column.
@@ -457,6 +475,35 @@ mod tests {
         for up in 0..4 {
             assert_eq!(block_at(exit + IVec3::Y * up), Block::Bedrock);
         }
+    }
+
+    #[test]
+    fn villages_have_houses_and_people() {
+        let generator = Generator::new(42);
+        let squares = world::columns_around(6);
+        let villages: Vec<Village> = squares
+            .iter()
+            .filter_map(|square| Village::near(&generator, square * 24))
+            .collect();
+        eprintln!("{} villages in {} squares", villages.len(), squares.len());
+        assert!(villages.len() > squares.len() / 12);
+        let village = &villages[0];
+        let block_at = |position: IVec3| {
+            let (chunk, local) = world::split(position);
+            let column = generator.column(IVec2::new(chunk.x, chunk.z));
+            column[chunk.y as usize].get(local)
+        };
+        assert_eq!(block_at(village.center), Block::Water);
+        let mut people = 0;
+        for (place, job) in village.places.iter().filter_map(|place| place.villager()) {
+            assert!(job < JOBS);
+            assert!(!block_at(place).is_solid(), "{:?}", block_at(place));
+            let column = world::split(place).0;
+            let there = generator.villagers(IVec2::new(column.x, column.z));
+            assert!(there.contains(&(place, job)));
+            people += 1;
+        }
+        assert!(people > 2);
     }
 
     #[test]

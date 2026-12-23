@@ -5,8 +5,8 @@ use std::{
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{
-    Click, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient,
-    ToServer,
+    Click, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH, Stack,
+    ToClient, ToServer,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, DAY_SECONDS, Hit, MORNING, Realm};
@@ -77,6 +77,8 @@ pub struct Game {
     bubbles: u8,
     /// What is left of the dragon, up to 255. 0 without one.
     boss: u8,
+    /// Of the last villager we talked to.
+    offers: Vec<Offer>,
     burning: bool,
     /// Seconds spent in a portal.
     portal: f64,
@@ -125,6 +127,7 @@ impl Game {
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
             boss: 0,
+            offers: Vec::new(),
             burning: false,
             portal: 0.0,
             eating: 0.0,
@@ -304,6 +307,12 @@ impl Game {
             ToClient::Players { names } => self.names = names,
             ToClient::Message { text } => self.message = (text, SECONDS_OF_MESSAGE),
             ToClient::Time { seconds } => self.time = seconds,
+            ToClient::Offers { offers } => {
+                self.offers = offers;
+                if self.pockets.is_none() {
+                    self.open_pockets(hud::Window::Trade);
+                }
+            }
             ToClient::Boss { left } => self.boss = left,
             ToClient::Biome { number } => self.audio.enter_biome(number),
             ToClient::Sound { noise, position } => {
@@ -329,6 +338,7 @@ impl Game {
                     Noise::Moan {} => Effect::Moan,
                     Noise::Snort {} => Effect::Snort,
                     Noise::Roar {} => Effect::Roar,
+                    Noise::Hum {} => Effect::Hum,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -437,6 +447,8 @@ impl Game {
             && let Some(target) = creature
         {
             self.swing = SWING_SECONDS;
+            // Once per press.
+            self.held_button = None;
             return self.connection.send(ToServer::Use { target });
         }
         if button == MouseButton::Right
@@ -600,6 +612,11 @@ impl Game {
         };
         let ui = Ui::new(width, height);
         let mouse = ui.to_big_pixels(pockets.mouse);
+        if pockets.window == hud::Window::Trade
+            && let Some(offer) = hud::offer_at(&ui, &self.offers, mouse)
+        {
+            return self.connection.send(ToServer::Trade { offer });
+        }
         if let Some(slot) = hud::slot_at(&ui, pockets.window, mouse) {
             self.connection.send(ToServer::Click { slot, click });
         }
@@ -779,6 +796,9 @@ impl Game {
         if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
             hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
+            if pockets.window == hud::Window::Trade {
+                hud::offers(&mut ui, &self.inventory, &self.offers, mouse);
+            }
         } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");
         } else if self.message.1 > 0.0 {

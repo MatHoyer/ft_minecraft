@@ -64,8 +64,10 @@ wire! {
         Drop { slot: u8 },
         /// Moves the arm. With a target, also hits it.
         Swing { target: u32 },
-        /// Uses what is in hand on an animal.
+        /// Uses what is in hand on an animal, or talks to a villager.
         Use { target: u32 },
+        /// With the villager whose offers are shown.
+        Trade { offer: u8 },
         /// Takes a bite of what is in a slot.
         Eat { slot: u8 },
         /// Puts on the armor in a slot.
@@ -88,6 +90,8 @@ wire! {
         Inventory { slots: Vec<Stack> },
         /// Of the open furnace: the fire left and the work done, up to 255.
         Furnace { fire: u8, done: u8 },
+        /// Of a villager: opens their screen.
+        Offers { offers: Vec<Offer> },
         Health { health: u8 },
         /// Out of 20 too.
         Hunger { food: u8 },
@@ -138,6 +142,7 @@ wire! {
         Warp { },
         Moan { },
         Snort { },
+        Hum { },
         Roar { },
     }
 
@@ -146,6 +151,7 @@ wire! {
         Cow { },
         Pig { },
         Chicken { },
+        Villager { job: u8 },
     }
 
     pub enum EntityKind {
@@ -193,6 +199,13 @@ wire! {
         pub chestplate: Block,
         pub leggings: Block,
         pub boots: Block,
+    }
+
+    pub struct Offer {
+        pub wants: Stack,
+        pub gives: Stack,
+        /// How many times it can still be done.
+        pub left: u8,
     }
 
     pub struct Stack {
