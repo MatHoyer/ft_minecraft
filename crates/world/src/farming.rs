@@ -5,7 +5,7 @@ use glam::IVec3;
 use crate::{Block, Tool, World};
 
 /// From just planted to ripe.
-const CROPS: [&[Block]; 2] = {
+const CROPS: [&[Block]; 4] = {
     use Block::*;
     [
         &[
@@ -19,6 +19,8 @@ const CROPS: [&[Block]; 2] = {
             WheatStage7,
         ],
         &[CarrotStage0, CarrotStage1, CarrotStage2, CarrotStage3],
+        &[MelonStem0, MelonStem1, MelonStem2, MelonStem3],
+        &[NetherWartStage0, NetherWartStage1, NetherWartStage2],
     ]
 };
 
@@ -51,11 +53,25 @@ impl Block {
         self.crop().map_or(0, |(stages, _)| stages.len())
     }
 
-    /// The crop that comes out of it, on farmland.
+    pub fn is_wart(self) -> bool {
+        CROPS[3].contains(&self)
+    }
+
+    /// Whether a crop can grow on it.
+    pub fn feeds(self, crop: Self) -> bool {
+        match crop.is_wart() {
+            true => self == Self::SoulSand,
+            false => self.is_farmland(),
+        }
+    }
+
+    /// The crop that comes out of it, on the ground it needs.
     pub fn planted(self) -> Option<Self> {
         match self {
             Self::Seeds => Some(Self::WheatStage0),
             Self::Carrot => Some(Self::CarrotStage0),
+            Self::MelonSeeds => Some(Self::MelonStem0),
+            Self::NetherWart => Some(Self::NetherWartStage0),
             _ => None,
         }
     }
@@ -112,6 +128,10 @@ impl Block {
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
+            Melon => [(MelonSlice, 3 + luck % 5), (Air, 0)],
+            _ if CROPS[2].contains(&self) => [(MelonSeeds, 1 + luck % 2), (Air, 0)],
+            NetherWartStage2 => [(NetherWart, 2 + luck % 3), (Air, 0)],
+            _ if self.is_wart() => [(NetherWart, 1), (Air, 0)],
             _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],
             _ if is_ripe => [(Wheat, 1), (Seeds, 1 + luck % 3)],
             _ if self.is_crop() => [(Seeds, 1), (Air, 0)],

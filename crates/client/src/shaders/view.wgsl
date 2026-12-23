@@ -30,6 +30,8 @@ struct View {
     /// 0 for the overworld, 1 for the Nether, 2 for the End.
     realm: u32,
     sun: vec3<f32>,
+    /// Nothing is dark with 1.
+    night_vision: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;

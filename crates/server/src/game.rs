@@ -2,6 +2,7 @@ mod chat;
 mod circuits;
 mod fires;
 mod outer_end;
+mod potions;
 mod trees;
 
 use std::collections::{HashMap, HashSet};
@@ -12,8 +13,8 @@ use protocol::{
     ToServer,
 };
 use world::{
-    Block, Body, Column, DAY_SECONDS, FACINGS, Pool, Power, Realm, Tool, VIEW_COLUMNS, World,
-    background_threads, columns_around,
+    Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
+    VIEW_COLUMNS, World, background_threads, columns_around,
 };
 use worldgen::{ARRIVAL, Biome, Generator, Stronghold};
 
@@ -33,6 +34,7 @@ use crate::{
     pockets::{EMPTY, Window},
     save::{Fight, Save, SavedPlayer},
     shots::{End, FULL_SPEED, SECONDS_OF_EYE, Shot, ShotKind, aim},
+    stands::{SLOTS, Stand},
 };
 
 use circuits::Circuits;
@@ -98,6 +100,7 @@ pub struct Game {
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
     furnaces: HashMap<IVec3, Furnace>,
+    stands: HashMap<IVec3, Stand>,
     chests: HashMap<IVec3, Vec<Stack>>,
     /// The lowest corner of each one to the Nether.
     portals: Vec<IVec3>,
@@ -163,6 +166,7 @@ impl Game {
             fires: Fires::default(),
             withering: HashMap::new(),
             furnaces: save.load_furnaces(),
+            stands: save.load_stands(),
             chests: save.load_chests(),
             portals: save.load_portals(),
             dragon: None,
@@ -228,6 +232,7 @@ impl Game {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         });
         self.tell_all(&format!("{name} joined"));
         let mut player = Player::new(client, name, outbox, saved);
@@ -243,6 +248,7 @@ impl Game {
             creative: player.creative,
         });
         player.send(ToClient::Time { seconds: self.time });
+        player.send_effects();
         player.send_inventory();
         self.players.push(player);
         self.send_player_list();
@@ -287,7 +293,10 @@ impl Game {
                     let (items, orbs) = (self.items.len(), self.orbs.len());
                     let is_creative = player.creative;
                     self.break_block(block, &held);
-                    if is_creative && kind.base() != Block::Chest && !kind.is_furnace() {
+                    let is_empty = kind.base() != Block::Chest
+                        && kind != Block::BrewingStand
+                        && !kind.is_furnace();
+                    if is_creative && is_empty {
                         // They have as many as they want.
                         self.items.truncate(items);
                         self.orbs.truncate(orbs);
@@ -334,6 +343,14 @@ impl Game {
                             self.show_furnace(position);
                         }
                     }
+                    Window::Stand(position) => {
+                        if let Some(stand) = self.stands.get_mut(&position) {
+                            stand
+                                .slots
+                                .clone_from_slice(&player.pockets.chest()[..SLOTS]);
+                            self.show_stand(position);
+                        }
+                    }
                     Window::Chest(first, second) => {
                         let halves = player.pockets.chest().as_chunks::<CHEST_SLOTS>().0;
                         for (chest, half) in [Some(first), second].into_iter().flatten().zip(halves)
@@ -375,6 +392,10 @@ impl Game {
                     self.fill_chest(first);
                     second.into_iter().for_each(|chest| self.fill_chest(chest));
                     self.show_chest(first);
+                } else if kind == Block::BrewingStand {
+                    player.pockets.window = Window::Stand(block);
+                    self.stands.entry(block).or_default();
+                    self.show_stand(block);
                 } else if kind.is_furnace() {
                     player.pockets.window = Window::Furnace(block);
                     self.furnaces.entry(block).or_default();
@@ -425,6 +446,9 @@ impl Game {
             ToServer::UseOn { .. } => {}
             ToServer::Shoot { power } => self.shoot_from_hand(index, power),
             ToServer::Trade { offer } => self.trade(index, offer),
+            ToServer::Eat { slot } if player.pockets.block(slot).is_some_and(Block::is_drink) => {
+                self.drink(index, slot);
+            }
             ToServer::Eat { slot } => {
                 if let Some(block) = player.pockets.block(slot)
                     && let Some(food) = block.food()
@@ -436,6 +460,8 @@ impl Game {
                     self.make_noise(Noise::Eat {}, position);
                     if block == Block::ChorusFruit {
                         self.jump_around(index);
+                    } else if block == Block::SpiderEye {
+                        self.affect(index, Effect::Poison, world::PLAIN, 0.12);
                     }
                 }
             }
@@ -623,6 +649,12 @@ impl Game {
             let left = player.pockets.give(Stack::new(full, 1));
             player.send_inventory();
             self.throw(index, left);
+        } else if held == Block::GlassBottle && block.is_water() {
+            let player = &mut self.players[index];
+            player.take_from_hand();
+            let left = player.pockets.give(Stack::new(Block::WaterBottle, 1));
+            player.send_inventory();
+            self.throw(index, left);
         } else if held == Block::EyeOfEnder && block == Block::EndFrame {
             self.set_block(position, Block::FullEndFrame);
             self.players[index].take_from_hand();
@@ -783,7 +815,7 @@ impl Game {
             return;
         };
         let below = self.world.block(position - IVec3::Y);
-        if block.is_crop() && !below.is_farmland() {
+        if block.is_crop() && !below.feeds(block) {
             return;
         }
         let side = player.side();
@@ -1190,7 +1222,7 @@ impl Game {
     fn empty(&mut self, position: IVec3, stacks: Vec<Stack>) {
         for index in 0..self.players.len() {
             let is_there = match self.players[index].pockets.window {
-                Window::Furnace(place) => place == position,
+                Window::Furnace(place) | Window::Stand(place) => place == position,
                 Window::Chest(first, second) => first == position || second == Some(position),
                 _ => false,
             };
@@ -1234,6 +1266,11 @@ impl Game {
             && let Some(furnace) = self.furnaces.remove(&position)
         {
             self.empty(position, furnace.slots.into());
+        }
+        if block != Block::BrewingStand
+            && let Some(stand) = self.stands.remove(&position)
+        {
+            self.empty(position, stand.slots.into());
         }
         if block.base() != Block::Chest
             && let Some(stacks) = self.chests.remove(&position)
@@ -1369,6 +1406,7 @@ impl Game {
         let (from, held) = (player.body.position, player.held());
         let sharpness = held.level(Power::Sharpness);
         let damage = held.block.damage() + sharpness.div_ceil(2) + (sharpness > 0) as u8;
+        let damage = player.effects.strike(damage);
         let looting = held.level(Power::Looting);
         // Swords are made for this.
         let uses = match held.block.tool() {
@@ -1687,6 +1725,8 @@ impl Game {
         player.health = MAX_HEALTH;
         player.hunger = Hunger::new(MOST, RESERVE);
         player.fire = 0.0;
+        player.effects = Effects::default();
+        player.send_effects();
         player.asleep = None;
         player.teleport(home);
         player.send_inventory();
@@ -1723,7 +1763,12 @@ impl Game {
 
     fn move_monsters(&mut self, seconds: f64) {
         // Too far to be seen: nobody hunts those who can't be hurt.
-        let place = |player: &Player| match player.creative {
+        // Nor those who can't be seen.
+        let is_hidden = |player: &Player| {
+            let is_bare = player.pockets.armor() == [Block::Air; 4];
+            is_bare && player.effects.level(Effect::Invisibility) > 0
+        };
+        let place = |player: &Player| match player.creative || is_hidden(player) {
             true => DVec3::splat(1e9),
             false => player.body.position,
         };
@@ -1930,6 +1975,12 @@ impl Game {
                 };
                 self.shoot(ShotKind::Eye, eyes, step / SECONDS_OF_EYE, id);
             }
+            potion if potion.is_splash() => {
+                let power = player.held().levels[0];
+                player.take_from_hand();
+                let speed = look * 14.0 + DVec3::Y * 3.0;
+                self.shoot(ShotKind::Splash(potion, power), eyes, speed, id);
+            }
             Block::EnderPearl => {
                 player.take_from_hand();
                 self.shoot(ShotKind::Pearl, eyes, look * PEARL_SPEED, id);
@@ -1976,6 +2027,9 @@ impl Game {
                     self.cross_gateway(index, gateway);
                 }
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Pearl => self.land_pearl(&shot),
+                End::Hit(_) | End::Wall if let ShotKind::Splash(potion, power) = shot.kind => {
+                    self.splash(shot.position, potion, power);
+                }
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Breath => {
                     self.add_cloud(shot.position);
                 }
@@ -2478,6 +2532,7 @@ impl Game {
             .retain_mut(|item| item.tick(&self.world, seconds));
         self.pick_up_items();
         self.tick_furnaces(seconds);
+        self.tick_stands(seconds);
         self.move_monsters(seconds);
         self.move_shots(seconds);
         self.move_orbs(seconds);
@@ -2682,6 +2737,9 @@ impl Game {
         if let Err(error) = self.save.save_portals(&self.portals) {
             log::error!("cannot save the portals: {error}");
         }
+        if let Err(error) = self.save.save_stands(&self.stands) {
+            log::error!("cannot save the brewing stands: {error}");
+        }
         if let Err(error) = self.save.save_furnaces(&self.furnaces) {
             log::error!("cannot save the furnaces: {error}");
         }
@@ -2706,6 +2764,7 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
         (IronSword, 1),
         (EnderPearl, 2),
         (GoldNugget, 12),
+        (NetherWart, 5),
     ];
     let stronghold = [
         (Bread, 4),
@@ -2734,10 +2793,10 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
         (Emerald, 2),
     ];
     let all = match Realm::at(chest.x) {
-        Realm::Nether => fortress,
+        Realm::Nether => &fortress[..],
         // Under the sea level.
-        _ if chest.y < 60 => stronghold,
-        _ => house,
+        _ if chest.y < 60 => &stronghold,
+        _ => &house,
     };
     let (block, most) = all[luck as usize % all.len()];
     let count = 1 + (luck >> 6) % most;
@@ -2776,6 +2835,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2823,6 +2883,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2873,6 +2934,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -2936,6 +2998,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3014,6 +3077,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3079,6 +3143,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3217,6 +3282,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3339,6 +3405,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Alex".into(), outbox, saved));
@@ -3428,6 +3495,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3496,6 +3564,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3543,6 +3612,7 @@ mod tests {
                 food: (MOST, RESERVE),
                 experience: (0, 0),
                 creative: false,
+                effects: Effects::default(),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -3741,6 +3811,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         let player = Player::new(1, "Steve".to_string(), outbox, saved);
         game.players.push(player);
@@ -3816,6 +3887,7 @@ mod tests {
                 food: (MOST, RESERVE),
                 experience: (0, 0),
                 creative: false,
+                effects: Effects::default(),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -3931,6 +4003,7 @@ mod tests {
             food: (6, 0.0),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3977,6 +4050,7 @@ mod tests {
             food: (MOST, RESERVE),
             experience: (0, 0),
             creative: false,
+            effects: Effects::default(),
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);

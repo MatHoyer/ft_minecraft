@@ -11,7 +11,12 @@ pub struct Food {
 impl Block {
     /// Even without being hungry.
     pub fn is_always_eaten(self) -> bool {
-        self == Self::ChorusFruit
+        self == Self::ChorusFruit || self.is_drink()
+    }
+
+    /// By holding the button.
+    pub fn is_swallowed(self) -> bool {
+        self.is_drink() || self.food().is_some()
     }
 
     /// None if it can't be eaten. The numbers are those of Minecraft.
@@ -27,6 +32,9 @@ impl Block {
             Bread => (5, 6.0),
             Carrot => (3, 3.6),
             Apple | ChorusFruit => (4, 2.4),
+            GoldenCarrot => (6, 14.4),
+            MelonSlice => (2, 1.2),
+            SpiderEye => (2, 3.2),
             _ => return None,
         };
         Some(Food { points, reserve })

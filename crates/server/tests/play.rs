@@ -104,7 +104,11 @@ impl Client {
                 | ToClient::Said { .. }
                 | ToClient::Mode { .. }
                 | ToClient::Message { .. } => {}
-                ToClient::Breath { .. } | ToClient::Burn { .. } | ToClient::Boss { .. } => {}
+                ToClient::Breath { .. }
+                | ToClient::Burn { .. }
+                | ToClient::Effects { .. }
+                | ToClient::Splash { .. }
+                | ToClient::Boss { .. } => {}
                 ToClient::Offers { .. } | ToClient::Experience { .. } => {}
                 ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,

@@ -6,14 +6,15 @@ use std::{
 };
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{CHEST_SLOTS, Stack, Wire};
-use world::{Block, Column, DAY_SECONDS, MORNING, split};
+use protocol::{Affected, CHEST_SLOTS, Stack, Wire};
+use world::{Block, Column, DAY_SECONDS, Effect, Effects, MORNING, split};
 
 use crate::{
     animals::Animal,
     furnaces::Furnace,
     hunger::{MOST, RESERVE},
     pockets::EMPTY,
+    stands::Stand,
 };
 
 /// What is kept between two runs: the seed, the changed blocks, the players.
@@ -42,6 +43,7 @@ pub struct SavedPlayer {
     /// Their level, and the points toward the next one.
     pub experience: (u32, u32),
     pub creative: bool,
+    pub effects: Effects,
 }
 
 /// What is remembered of the dragon.
@@ -174,6 +176,7 @@ impl Save {
         player.experience.0.write(&mut bytes);
         player.experience.1.write(&mut bytes);
         player.creative.write(&mut bytes);
+        affected(&player.effects).write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -190,6 +193,21 @@ impl Save {
         let bytes = fs::read(self.folder.join("furnaces")).unwrap_or_default();
         let mut input = bytes.as_slice();
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Furnace::read(&mut input)?))).collect()
+    }
+
+    pub fn save_stands(&self, stands: &HashMap<IVec3, Stand>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for (position, stand) in stands {
+            position.write(&mut bytes);
+            stand.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("stands"), &bytes)
+    }
+
+    pub fn load_stands(&self) -> HashMap<IVec3, Stand> {
+        let bytes = fs::read(self.folder.join("stands")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Stand::read(&mut input)?))).collect()
     }
 
     pub fn save_chests(&self, chests: &HashMap<IVec3, Vec<Stack>>) -> io::Result<()> {
@@ -304,8 +322,29 @@ impl Save {
                 Wire::read(&mut input).unwrap_or(0),
             ),
             creative: Wire::read(&mut input).unwrap_or(false),
+            effects: {
+                let mut effects = Effects::default();
+                let all: Vec<Affected> = Wire::read(&mut input).unwrap_or_default();
+                for affected in all {
+                    if let Some(effect) = Effect::ALL.get(affected.effect as usize) {
+                        effects.add(*effect, affected.level, affected.seconds);
+                    }
+                }
+                effects
+            },
         })
     }
+}
+
+/// As it is sent and saved.
+pub fn affected(effects: &Effects) -> Vec<Affected> {
+    let all = effects.all();
+    all.map(|(effect, level, seconds)| Affected {
+        effect: effect as u8,
+        level,
+        seconds,
+    })
+    .collect()
 }
 
 fn read_edit(input: &mut &[u8]) -> Option<(IVec3, Block)> {

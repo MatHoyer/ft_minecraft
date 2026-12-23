@@ -37,6 +37,21 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         };
         return (block != wanted).then_some((position, wanted));
     }
+    if block.is_wart() {
+        // Without any light.
+        let grown = block.grown()?;
+        return luck.is_multiple_of(10).then_some((position, grown));
+    }
+    if block == Block::MelonStem3 {
+        let sides = world::FACINGS.map(|side| position + side);
+        let has_one = sides.iter().any(|side| world.block(*side) == Block::Melon);
+        let side = sides[(luck >> 5) as usize % 4];
+        let ground = world.block(side - IVec3::Y);
+        let has_room =
+            world.block(side) == Block::Air && (ground.is_farmland() || ground.can_be_tilled());
+        let grows = luck.is_multiple_of(8) && !has_one && has_room;
+        return grows.then_some((side, Block::Melon));
+    }
     let grown = block.grown()?;
     let is_lit = is_lit(world, position);
     // 8 stages, whatever the number of images.

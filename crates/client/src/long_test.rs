@@ -107,6 +107,7 @@ fn a_long_session_stays_light_and_smooth() {
             camera: &game.player.camera,
             boxes: &boxes,
             under_water: game.is_under_water(),
+            night_vision: game.has_night_vision(),
             time: game.time,
             ui: &ui,
         };

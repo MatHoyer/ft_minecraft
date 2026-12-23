@@ -2,16 +2,16 @@ use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
 use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, Stack, ToClient};
-use world::{Block, Body, FACINGS, Power, Realm, World};
+use world::{Block, Body, Effect, Effects, FACINGS, Power, Realm, World};
 
 use worldgen::Biome;
 
 use crate::{
-    hunger::{Effect, Hunger},
+    hunger::{self, Hunger},
     network::Outbox,
     orbs::points_to_next,
     pockets::Pockets,
-    save::SavedPlayer,
+    save::{SavedPlayer, affected},
 };
 
 /// Fastest allowed move: flying and sprinting, plus some margin for the network.
@@ -76,6 +76,7 @@ pub struct Player {
     /// The last one they were told about.
     pub biome: Option<Biome>,
     pub creative: bool,
+    pub effects: Effects,
     /// Can use commands.
     pub is_operator: bool,
     /// The connection is dead: remove them.
@@ -115,6 +116,7 @@ impl Player {
             shown_boss: 0,
             biome: None,
             creative: saved.creative,
+            effects: saved.effects,
             is_operator: false,
             gone: false,
         }
@@ -126,15 +128,29 @@ impl Player {
 
     pub fn tick(&mut self, seconds: f64) {
         self.allowance = (self.allowance + MAX_SPEED * seconds).min(MAX_SPEED);
+        let (won, lost) = self.effects.pulse(seconds as f32);
+        if self.effects.pass(seconds as f32) {
+            self.send_effects();
+        }
         if self.creative {
             return;
         }
+        if won > 0 {
+            self.heal(won);
+        }
+        // Poison alone doesn't kill.
+        if lost > 0 && self.health > 1 {
+            self.health -= 1;
+            self.hurts = self.hurts.wrapping_add(1);
+            let health = self.health;
+            self.send(ToClient::Health { health });
+        }
         let is_hurt = self.health < MAX_HEALTH;
         let health = match self.hunger.tick(is_hurt, seconds as f32) {
-            Effect::Nothing => self.health,
-            Effect::Heal => self.health + 1,
+            hunger::Effect::Nothing => self.health,
+            hunger::Effect::Heal => self.health + 1,
             // Hunger alone doesn't kill.
-            Effect::Starve => self.health.saturating_sub(1).max(1),
+            hunger::Effect::Starve => self.health.saturating_sub(1).max(1),
         };
         if health != self.health {
             self.health = health;
@@ -145,6 +161,17 @@ impl Player {
             self.shown_food = food;
             self.send(ToClient::Hunger { food });
         }
+    }
+
+    pub fn heal(&mut self, health: u8) {
+        self.health = (self.health + health).min(MAX_HEALTH);
+        let health = self.health;
+        self.send(ToClient::Health { health });
+    }
+
+    pub fn send_effects(&mut self) {
+        let effects = affected(&self.effects);
+        self.send(ToClient::Effects { effects });
     }
 
     /// Fire, lava and water. Returns how much they hurt.
@@ -176,7 +203,9 @@ impl Player {
             self.send(ToClient::Burn { burning: air.1 });
         }
         self.until_wound -= seconds;
-        let (damage, pause) = match (self.body.in_lava, bubbles == 0, self.fire > 0.0) {
+        let burns = self.effects.level(Effect::FireResistance) == 0;
+        let (in_lava, on_fire) = (self.body.in_lava && burns, self.fire > 0.0 && burns);
+        let (damage, pause) = match (in_lava, bubbles == 0, on_fire) {
             (true, ..) => (4, 0.5),
             (_, true, _) => (2, 1.0),
             (.., true) => (1, 1.0),
@@ -209,7 +238,7 @@ impl Player {
         self.allowance -= distance;
         let travel = position - self.body.position;
         let flat = travel.with_y(0.0).length();
-        let sprints = SPRINT_STEP.contains(&flat);
+        let sprints = SPRINT_STEP.contains(&(flat / self.effects.speed().max(0.1)));
         if sprints {
             self.hunger.tire(flat as f32 * 0.1);
         }
@@ -343,6 +372,7 @@ impl Player {
             home: self.home,
             experience: self.experience,
             creative: self.creative,
+            effects: self.effects.clone(),
             food: (self.hunger.food, self.hunger.reserve),
         }
     }
@@ -353,6 +383,7 @@ impl Player {
             id: self.id,
             kind: EntityKind::Player {
                 held: self.in_hand(),
+                hidden: self.effects.level(Effect::Invisibility) > 0,
                 armor: Armor {
                     helmet,
                     chestplate,

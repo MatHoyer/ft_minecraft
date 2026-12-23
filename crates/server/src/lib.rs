@@ -16,6 +16,7 @@ mod player;
 mod pockets;
 mod save;
 mod shots;
+mod stands;
 mod trades;
 
 use std::{

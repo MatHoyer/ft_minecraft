@@ -1,7 +1,7 @@
 use glam::IVec3;
 use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
-use world::{Block, Tool};
+use world::{Block, Effect, Tool};
 
 use crate::gpu::{self, Resource};
 
@@ -321,6 +321,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     if block == Anvil && side != Side::Around {
         return opaque(rough([74, 74, 80], x, y, 0.12));
     }
+    if block == BrewingStand && side != Side::Around {
+        let is_rod = (7..9).contains(&x);
+        let color = if is_rod {
+            [240, 190, 84]
+        } else {
+            [122, 122, 124]
+        };
+        return opaque(rough(color, x, y, 0.2));
+    }
     if block.is_chorus() && side != Side::Around {
         let is_flower = block == ChorusFlower;
         let color = match (soft(x, y, 51), is_flower) {
@@ -348,11 +357,14 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             },
             ChorusPlant => (5..11).contains(&x) || (9..13).contains(&y) && x < 11,
             ChorusFlower => (2..14).contains(&x) && (2..14).contains(&y),
+            BrewingStand => {
+                (7..9).contains(&x) && y > 1 || y > 12 && (1..15).contains(&x) && x % 7 != 0
+            }
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
             _ => (5..12).contains(&y),
         };
-        let shown = if block == Anvil || block.is_chorus() {
+        let shown = if matches!(block, Anvil | BrewingStand) || block.is_chorus() {
             Side::Top
         } else {
             Side::Around
@@ -755,6 +767,37 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(rough(shade(color, furrow), x, y, 0.25))
         }
+        Melon => {
+            let is_stripe = match side {
+                Side::Around => (x + (soft(x, y, 53) * 2.0) as i32) % 5 < 2,
+                _ => ((x * 2 - 15).abs() + (y * 2 - 15).abs()) % 10 < 4,
+            };
+            let color = if is_stripe {
+                [84, 124, 48]
+            } else {
+                [136, 164, 70]
+            };
+            opaque(rough(color, x, y, 0.2))
+        }
+        _ if block.is_wart() => {
+            let ripe = block.ripeness().unwrap_or(0.0);
+            let height = 4 + (ripe * 7.0) as i32 - (random(x / 3, 0, 54) * 3.0) as i32;
+            let up = 15 - y;
+            let is_cap = up > height - 3;
+            let is_there = up < height && (x % 5 < 4 && is_cap || x % 5 == 1 || x % 5 == 2);
+            let color = if is_cap { [158, 40, 44] } else { [104, 28, 38] };
+            let [r, g, b] = rough(color, x, y, 0.3);
+            [r, g, b, if is_there { 255 } else { 0 }]
+        }
+        MelonStem0 | MelonStem1 | MelonStem2 | MelonStem3 => {
+            let ripe = block.ripeness().unwrap_or(0.0);
+            let up = 15 - y;
+            let sway = ((up as f32 * 0.7).sin() * 1.5) as i32;
+            let is_stem = (x - 7 - sway).abs() < 1 && up < 4 + (ripe * 10.0) as i32;
+            let is_leaf = is_stem || up % 4 == 1 && (x - 7).abs() < 4 && up < (ripe * 12.0) as i32;
+            let [r, g, b] = rough([112 + (ripe * 60.0) as u8, 156, 70], x, y, 0.2);
+            [r, g, b, if is_leaf { 255 } else { 0 }]
+        }
         _ if block.is_crop() => {
             let ripe = block.ripeness().unwrap_or(0.0);
             let is_carrot = block.stages() == 4;
@@ -964,6 +1007,68 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ if distance < 100 => opaque(rough(shade([200, 58, 50], light), x, y, 0.15)),
                 _ => [0; 4],
             };
+        }
+        _ if block == Block::GlassBottle || block.is_bottled() => return bottle(block, x, y),
+        Block::Sugar => return heap([242, 242, 246], x, y),
+        Block::NetherWart => {
+            let spots = [(5, 6), (10, 5), (7, 10), (11, 10), (4, 12)];
+            let is_there = spots
+                .iter()
+                .any(|(a, b)| (x - a).pow(2) + (y - b).pow(2) < 6);
+            let color = rough([156, 38, 44], x, y, 0.35);
+            return if is_there { opaque(color) } else { [0; 4] };
+        }
+        Block::MelonSeeds => {
+            let spots = [(4, 6), (8, 4), (11, 8), (6, 10), (9, 12), (12, 12)];
+            let is_seed = spots.iter().any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
+            return if is_seed { [58, 46, 38, 255] } else { [0; 4] };
+        }
+        Block::MelonSlice | Block::GlisteringMelon => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 6).pow(2);
+            let is_gold = block == Block::GlisteringMelon;
+            let color = match distance {
+                _ if y < 4 => return [0; 4],
+                0..110 if (x * 3 + y * 5) % 11 == 0 => [58, 34, 34],
+                0..110 if is_gold && (x + y * 3) % 5 < 2 => [246, 214, 104],
+                0..110 => [216, 76, 66],
+                110..145 => [206, 214, 158],
+                145..200 if is_gold => [236, 196, 84],
+                145..200 => [96, 140, 56],
+                _ => return [0; 4],
+            };
+            return opaque(rough(color, x, y, 0.14));
+        }
+        Block::GoldenCarrot => {
+            let [r, g, b, a] = paint_item(Block::Carrot, x, y);
+            let light = (r as f32 + g as f32 + b as f32) / 480.0;
+            let [r, g, b] = shade([246, 208, 92], light.min(1.05));
+            return [r, g, b, a];
+        }
+        Block::SpiderEye | Block::FermentedSpiderEye => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let is_fresh = block == Block::SpiderEye;
+            let color = match distance {
+                0..20 => [38, 12, 18],
+                20..60 if is_fresh => [214, 62, 66],
+                20..60 => [176, 118, 92],
+                60..130 if is_fresh => [140, 30, 44],
+                60..130 => [124, 74, 74],
+                _ => return [0; 4],
+            };
+            return opaque(rough(color, x, y, 0.2));
+        }
+        Block::MagmaCream => {
+            let [r, g, b, a] = paint_item(Block::SlimeBall, x, y);
+            if a == 0 {
+                return [0; 4];
+            }
+            let is_hot = soft(x, y, 55) > 0.55;
+            let color = if is_hot {
+                [244, 158, 58]
+            } else {
+                [150, 96, 50]
+            };
+            return opaque(shade(color, (r as f32 + g as f32 + b as f32) / 440.0));
         }
         Block::EndCrystal => {
             let distance = (x * 2 - 15).abs().max((y * 2 - 13).abs());
@@ -1361,6 +1466,44 @@ fn bucket(content: Option<Color>, x: i32, y: i32) -> [u8; 4] {
         (true, true, Some(color)) => opaque(rough(color, x, y, 0.12)),
         (true, true, None) => [92, 92, 96, 255],
         (true, ..) => opaque(rough(shade([200, 200, 202], light), x, y, 0.1)),
+        _ => [0; 4],
+    }
+}
+
+/// Round to drink, with a thin neck to throw.
+fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
+    let is_splash = block.is_splash();
+    let from_center = (x * 2 - 15).abs();
+    let round = (x * 2 - 15).pow(2) + (y * 2 - 20).pow(2);
+    let is_neck = (3..7).contains(&y) && from_center < 4;
+    let is_lip = (if is_splash { 1..4 } else { 2..4 }).contains(&y) && from_center < 7;
+    let color = match (block.effect(), block) {
+        (Some(effect), _) => match effect {
+            Effect::Speed => [124, 190, 214],
+            Effect::Strength => [160, 48, 46],
+            Effect::Healing => [236, 64, 72],
+            Effect::Regeneration => [214, 104, 178],
+            Effect::Poison => [92, 154, 62],
+            Effect::FireResistance => [232, 156, 66],
+            Effect::NightVision => [54, 64, 168],
+            Effect::Weakness => [92, 98, 92],
+            Effect::Slowness => [104, 122, 146],
+            Effect::Harming => [88, 28, 44],
+            Effect::Invisibility => [172, 182, 196],
+        },
+        (_, Block::GlassBottle) => [226, 236, 240],
+        (_, Block::WaterBottle) => [70, 116, 206],
+        _ => [84, 96, 178],
+    };
+    let is_empty = block == Block::GlassBottle;
+    match round {
+        _ if is_lip && is_splash => opaque(rough([196, 196, 200], x, y, 0.1)),
+        _ if is_lip => opaque([176, 136, 92]),
+        _ if is_neck => [206, 220, 226, 255],
+        0..70 if (x, y) == (6, 8) || (x, y) == (5, 9) => [250, 252, 255, 255],
+        0..70 if is_empty => [214, 228, 234, 90],
+        0..70 => opaque(rough(color, x, y, 0.12)),
+        70..130 => [196, 212, 220, 255],
         _ => [0; 4],
     }
 }

@@ -1,6 +1,6 @@
 use glam::DVec3;
 use protocol::{Entity, EntityKind, Noise};
-use world::{Block, Body, Motion, World};
+use world::{Block, Body, Effect, Effects, Motion, World};
 
 const SIGHT: f64 = 16.0;
 const WANDER_SPEED: f64 = 1.0;
@@ -102,6 +102,11 @@ impl MonsterKind {
         }
     }
 
+    /// Potions do the opposite to them.
+    pub fn is_undead(self) -> bool {
+        matches!(self, Self::Zombie | Self::Skeleton | Self::Piglin)
+    }
+
     /// What it leaves behind. `luck` is any number.
     pub fn loot(self, luck: u32) -> [(Block, u32); 2] {
         let (some, more) = (luck % 3, luck / 3 % 3);
@@ -113,7 +118,7 @@ impl MonsterKind {
             ],
             Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
             Self::Skeleton => [(Block::Bone, some), (Block::Arrow, more)],
-            Self::Spider => [(Block::String, some), (Block::Air, 0)],
+            Self::Spider => [(Block::String, some), (Block::SpiderEye, more % 2)],
             Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
@@ -166,6 +171,7 @@ pub struct Monster {
     is_burning: bool,
     /// How many it shot.
     shots: u32,
+    pub effects: Effects,
     /// The level of `Power::Looting` of who hit it last, if somebody did.
     pub hunter: Option<u8>,
 }
@@ -189,6 +195,7 @@ impl Monster {
             is_startled: false,
             is_burning: false,
             shots: 0,
+            effects: Effects::default(),
             hunter: None,
         }
     }
@@ -200,6 +207,10 @@ impl Monster {
         self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
         self.is_angry = true;
         self.is_startled = self.kind == MonsterKind::Enderman;
+    }
+
+    pub fn heal(&mut self, health: u8) {
+        self.health = (self.health + health).min(self.kind.traits().health);
     }
 
     pub fn eyes(&self) -> DVec3 {
@@ -225,6 +236,13 @@ impl Monster {
         }
 
         self.burn(is_sunny, seconds);
+        let (won, lost) = self.effects.pulse(seconds as f32);
+        self.effects.pass(seconds as f32);
+        self.heal(won);
+        if lost > 0 && self.health > 1 {
+            self.health -= 1;
+            self.hurts = self.hurts.wrapping_add(1);
+        }
         if std::mem::take(&mut self.is_startled) {
             return Deed::Teleport;
         }
@@ -261,7 +279,8 @@ impl Monster {
             let flat = toward.with_y(0.0);
             self.pitch = (toward.y as f32).atan2(flat.length() as f32);
             // Close enough: don't walk into the player.
-            let forward = flat.normalize_or_zero() * traits.speed;
+            let speed = traits.speed * self.effects.speed();
+            let forward = flat.normalize_or_zero() * speed;
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
             if can_shoot && distance < range.start {
                 -forward
@@ -341,7 +360,7 @@ impl Monster {
                 self.swings = self.swings.wrapping_add(1);
                 Deed::Hit {
                     player,
-                    damage: traits.damage,
+                    damage: self.effects.strike(traits.damage),
                 }
             }
             MonsterKind::Creeper if distance < CREEPER_REACH || swells => {
@@ -368,7 +387,9 @@ impl Monster {
     /// in water.
     fn burn(&mut self, is_sunny: bool, seconds: f64) {
         let is_undead = matches!(self.kind, MonsterKind::Zombie | MonsterKind::Skeleton);
-        if self.kind.is_fireproof() {
+        let resists = self.effects.level(Effect::FireResistance) > 0;
+        if self.kind.is_fireproof() || resists {
+            self.is_burning = false;
             return;
         }
         self.is_burning = self.body.in_lava || is_undead && is_sunny && !self.body.in_water;

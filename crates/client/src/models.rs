@@ -1225,20 +1225,35 @@ impl Boxes {
                     Skin::Trousers
                 };
                 let legs = look(legs, legs);
-                limb(-0.13, 0.72, 0.0, step, 0.12, 0.72, legs);
-                limb(0.13, 0.72, 0.0, -step, 0.12, 0.72, legs);
+                let is_hidden = matches!(creature.kind, EntityKind::Player { hidden: true, .. });
                 let quiet = if is_zombie { 0.15 } else { 1.0 };
-                limb(
-                    -0.35,
-                    1.35,
-                    0.0,
-                    arms - step * quiet,
-                    0.1,
-                    0.65,
-                    look(arm, arm),
-                );
                 let right = arms + step * quiet + hit * 1.6;
-                limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
+                if !is_hidden {
+                    limb(-0.13, 0.72, 0.0, step, 0.12, 0.72, legs);
+                    limb(0.13, 0.72, 0.0, -step, 0.12, 0.72, legs);
+                    limb(
+                        -0.35,
+                        1.35,
+                        0.0,
+                        arms - step * quiet,
+                        0.1,
+                        0.65,
+                        look(arm, arm),
+                    );
+                    limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
+                    self.part(
+                        feet,
+                        Vec3::new(-0.25, 0.72, -0.13),
+                        Vec3::new(0.25, 1.37, 0.13),
+                        look(shirt, shirt),
+                    );
+                    self.part(
+                        feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
+                        Vec3::new(-0.22, 0.0, -0.22),
+                        Vec3::new(0.22, 0.44, 0.22),
+                        look(face, back),
+                    );
+                }
                 if let EntityKind::Player { held, .. } = creature.kind
                     && held != Block::Air
                 {
@@ -1255,18 +1270,6 @@ impl Boxes {
                         self.block(hand * ahead, held, 0.25, light);
                     }
                 }
-                self.part(
-                    feet,
-                    Vec3::new(-0.25, 0.72, -0.13),
-                    Vec3::new(0.25, 1.37, 0.13),
-                    look(shirt, shirt),
-                );
-                self.part(
-                    feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
-                    Vec3::new(-0.22, 0.0, -0.22),
-                    Vec3::new(0.22, 0.44, 0.22),
-                    look(face, back),
-                );
                 if is_piglin {
                     let neck = feet * Mat4::from_translation(Vec3::Y * 1.37) * head;
                     let hide = look(Skin::PigHide, Skin::PigHide);
