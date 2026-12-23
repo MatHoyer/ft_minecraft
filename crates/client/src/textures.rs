@@ -721,6 +721,10 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         YellowFlower => flower([232, 206, 100], x, y),
         BlueFlower => flower([116, 138, 208], x, y),
         RedMushroom => mushroom([188, 74, 64], x, y),
+        OakSapling => sapling([96, 134, 72], 11, x, y),
+        JungleSapling => sapling([76, 128, 62], 13, x, y),
+        SequoiaSapling => sapling([72, 106, 78], 7, x, y),
+        AcaciaSapling => sapling([126, 140, 78], 15, x, y),
         BrownMushroom => mushroom([150, 112, 80], x, y),
         Planks => {
             // Four boards, each with an end somewhere.
@@ -880,6 +884,16 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::Apple => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 19).pow(2);
+            let light = 1.2 - (x + y - 8) as f32 * 0.03;
+            return match (x, y) {
+                (8, 1..=5) => [110, 80, 52, 255],
+                (9..=11, 2 | 3) => [98, 150, 72, 255],
+                _ if distance < 100 => opaque(rough(shade([200, 58, 50], light), x, y, 0.15)),
+                _ => [0; 4],
+            };
+        }
         Block::SlimeBall => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 16).pow(2);
             let light = 1.2 - (x + y) as f32 * 0.02;
@@ -1097,6 +1111,19 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         (true, _) => opaque(rough(shade(head, light), x, y, 0.12)),
         (_, true) => opaque(rough(shade([132, 100, 66], light), x, y, 0.12)),
         _ => [132, 100, 66, 0],
+    }
+}
+
+/// A small crown on a stem. `wide` is that of its bottom, twice.
+fn sapling(green: Color, wide: i32, x: i32, y: i32) -> [u8; 4] {
+    let from_center = (x * 2 - 15).abs();
+    let is_crown = (2..11).contains(&y) && from_center <= wide * (y + 2) / 12;
+    let is_there = is_crown && random(x, y, 61) > 0.18;
+    match (is_there, x, y) {
+        (true, ..) => opaque(shade(green, 0.8 + 0.4 * random(x, y, 62))),
+        (_, 7, 8..) => [122, 92, 60, 255],
+        (_, 8, 8..) => [100, 74, 48, 255],
+        _ => [0; 4],
     }
 }
 

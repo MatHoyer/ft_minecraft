@@ -38,7 +38,7 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         return (block != wanted).then_some((position, wanted));
     }
     let grown = block.grown()?;
-    let is_lit = world.sees_sky(position) || has_lamp(world, position);
+    let is_lit = is_lit(world, position);
     // 8 stages, whatever the number of images.
     let chance = growth(world, position) * block.stages() as f32 / 8.0;
     let is_time = (luck % 1000) as f32 / 1000.0 < chance;
@@ -71,6 +71,11 @@ fn has_water(world: &World, position: IVec3) -> bool {
             )
         })
         .any(|offset| world.block(position + offset).is_water())
+}
+
+/// Enough for what grows.
+pub fn is_lit(world: &World, position: IVec3) -> bool {
+    world.sees_sky(position) || has_lamp(world, position)
 }
 
 fn has_lamp(world: &World, position: IVec3) -> bool {

@@ -78,6 +78,7 @@ impl Block {
         self.is_grass()
             || self.is_farmland()
             || self.is_crop()
+            || self.is_sapling()
             || matches!(self, Self::Fire | Self::SugarCane)
     }
 
@@ -88,6 +89,21 @@ impl Block {
         Some(match self {
             TallGrass | DryGrass | Fern if held == Shears => return None,
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
+            _ if self.is_leaves() && held != Shears => {
+                let sapling = match self {
+                    OakLeaves => OakSapling,
+                    JungleLeaves => JungleSapling,
+                    SequoiaLeaves => SequoiaSapling,
+                    _ => AcaciaSapling,
+                };
+                // Of 200: the numbers of Minecraft.
+                match luck % 200 {
+                    0..10 => [(sapling, 1), (Air, 0)],
+                    10..14 => [(Stick, 1 + luck / 200 % 2), (Air, 0)],
+                    14 if self == OakLeaves => [(Apple, 1), (Air, 0)],
+                    _ => [(Air, 0); 2],
+                }
+            }
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
             LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
             RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
@@ -101,6 +117,12 @@ impl Block {
             _ => return None,
         })
     }
+}
+
+/// What saplings grow in.
+pub fn can_hold_sapling(world: &World, position: IVec3) -> bool {
+    let ground = world.block(position - IVec3::Y);
+    ground.is_grass() || ground.is_farmland() || matches!(ground, Block::Dirt | Block::Mud)
 }
 
 /// Sugar cane grows on itself, or on soft ground beside water.

@@ -263,6 +263,29 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
     }
 }
 
+/// The tree a sapling grows into, from its lowest trunk. Empty for the rest.
+pub fn tree(sapling: Block, base: IVec3, seed: u32) -> Vec<(IVec3, Block)> {
+    let draw: fn(&mut Draft, IVec3, &mut Random) = match sapling {
+        Block::OakSapling => oak,
+        Block::JungleSapling => jungle_tree,
+        Block::SequoiaSapling => sequoia,
+        Block::AcaciaSapling => acacia,
+        _ => return Vec::new(),
+    };
+    // In the middle of an empty column.
+    let middle = IVec3::new(CHUNK_SIZE / 2, 4, CHUNK_SIZE / 2);
+    let mut draft = Draft::new(IVec2::ZERO);
+    draw(&mut draft, middle, &mut Random(seed));
+    (0..CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 2)
+        .filter_map(|i| {
+            let (y, z) = (i / CHUNK_SIZE / CHUNK_SIZE, i / CHUNK_SIZE % CHUNK_SIZE);
+            let place = IVec3::new(i % CHUNK_SIZE, y, z);
+            let block = *draft.at(place)?;
+            (block != Block::Air).then_some((base + place - middle, block))
+        })
+        .collect()
+}
+
 /// A ball of leaves, more or less flat, with holes near its surface.
 fn leaves(draft: &mut Draft, center: IVec3, radius: IVec3, block: Block, density: f32, salt: u32) {
     for y in -radius.y..=radius.y {

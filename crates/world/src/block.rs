@@ -248,11 +248,16 @@ pub enum Block {
     StickyPistonWest,
     StickyPistonUp,
     StickyPistonDown,
+    OakSapling,
+    JungleSapling,
+    SequoiaSapling,
+    AcaciaSapling,
+    Apple,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 244] = {
+    pub const ALL: [Self; 249] = {
         use Block::*;
         [
             Air,
@@ -499,6 +504,11 @@ impl Block {
             StickyPistonWest,
             StickyPistonUp,
             StickyPistonDown,
+            OakSapling,
+            JungleSapling,
+            SequoiaSapling,
+            AcaciaSapling,
+            Apple,
         ]
     };
 
@@ -513,6 +523,7 @@ impl Block {
             || matches!(self, Self::Torch | Self::Fire | Self::SugarCane)
             || matches!(self, Self::RedstoneTorch | Self::OffRedstoneTorch)
             || self.is_crop()
+            || self.is_sapling()
     }
 
     /// Looks like an image in hands, not like a cube.
@@ -526,6 +537,10 @@ impl Block {
 
     pub fn is_log(self) -> bool {
         (Self::OakLog as u8..=Self::AcaciaLog as u8).contains(&(self as u8))
+    }
+
+    pub fn is_sapling(self) -> bool {
+        (Self::OakSapling as u8..=Self::AcaciaSapling as u8).contains(&(self as u8))
     }
 
     pub fn is_leaves(self) -> bool {
@@ -561,6 +576,7 @@ impl Block {
         !self.is_solid()
             && !matches!(self, Self::Torch | Self::SugarCane)
             && self.base() != Self::RedstoneTorch
+            && !self.is_sapling()
             && !self.is_crop()
             && !self.is_model()
     }
@@ -630,11 +646,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::StickyPistonDown),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Apple), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

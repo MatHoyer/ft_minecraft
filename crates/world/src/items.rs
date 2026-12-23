@@ -23,7 +23,7 @@ impl Block {
             || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
             || self.armor().is_some()
             || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
-            || matches!(self, Self::Emerald | Self::SlimeBall)
+            || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
             || (Self::Lapis as u8..=Self::Book as u8).contains(&(self as u8))
             || (Self::GlowstoneDust as u8..=Self::EyeOfEnder as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))

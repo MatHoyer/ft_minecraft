@@ -727,7 +727,13 @@ fn new_screens_are_drawn() {
         Block::Emerald,
     ]
     .into_iter()
-    .chain([Block::Bookshelf, Block::EnchantingTable, Block::LapisOre])
+    .chain([
+        Block::OakSapling,
+        Block::SequoiaSapling,
+        Block::AcaciaSapling,
+    ])
+    .chain([Block::Bookshelf, Block::EnchantingTable, Block::Apple])
+    .take(protocol::HAND_SLOTS + 2)
     .enumerate()
     {
         slots[i + 1] = Stack::new(block, 9 + i as u32);
