@@ -550,12 +550,20 @@ impl Boxes {
     }
 
     /// Our own arm, or what it holds. `swing` goes from 0 to 1 during a hit.
-    pub fn hand(&mut self, from_camera: Mat4, held: Option<Block>, swing: f32, light: Light) {
+    pub fn hand(
+        &mut self,
+        from_camera: Mat4,
+        held: Option<Block>,
+        swing: f32,
+        guards: bool,
+        light: Light,
+    ) {
         let hit = (swing * std::f32::consts::PI).sin();
         let place = from_camera
             * Mat4::from_translation(Vec3::new(0.42 - hit * 0.2, -0.36 + hit * 0.12, -0.75))
             * Mat4::from_rotation_x(-hit * 1.1);
         match held {
+            Some(Block::Shield) => self.held_shield(from_camera, 1.0, guards, light),
             // Tools point forward.
             Some(block) if block.is_flat() => {
                 let turn = Mat4::from_rotation_y(1.2) * Mat4::from_rotation_z(0.1);
@@ -578,6 +586,83 @@ impl Boxes {
                 );
             }
         }
+    }
+
+    /// On the left of our eyes.
+    pub fn other_hand(&mut self, from_camera: Mat4, held: Block, guards: bool, light: Light) {
+        let place = from_camera * Mat4::from_translation(Vec3::new(-0.42, -0.36, -0.75));
+        match held {
+            Block::Air => {}
+            Block::Shield => self.held_shield(from_camera, -1.0, guards, light),
+            _ if held.is_flat() => {
+                let turn = Mat4::from_rotation_y(1.9) * Mat4::from_rotation_z(0.1);
+                let grip = Mat4::from_translation(Vec3::new(0.12, 0.14, 0.0));
+                self.item(place * turn * grip, held, 0.55, light);
+            }
+            _ => self.block(place * Mat4::from_rotation_y(-0.7), held, 0.28, light),
+        }
+    }
+
+    /// Before our eyes. `side` is -1 on the left.
+    fn held_shield(&mut self, from_camera: Mat4, side: f32, guards: bool, light: Light) {
+        let (place, turn) = if guards {
+            (Vec3::new(0.3 * side, -0.52, -0.74), -0.2)
+        } else {
+            (Vec3::new(0.8 * side, -0.84, -0.9), -0.9)
+        };
+        let place = Mat4::from_translation(place) * Mat4::from_rotation_y(turn * side);
+        let look = Look {
+            front: 0,
+            rest: 0,
+            tint: NO_TINT,
+            light,
+        };
+        self.shield(from_camera * place, 0.8, look);
+    }
+
+    /// Of wood with an iron rim, its front toward -z.
+    fn shield(&mut self, transform: Mat4, size: f32, look: Look) {
+        let transform = transform * Mat4::from_scale(Vec3::splat(size));
+        let (half, high) = (0.32, 0.5);
+        let wood = Look {
+            front: block_layer(Block::Planks, IVec3::X),
+            rest: block_layer(Block::Planks, IVec3::X),
+            ..look
+        };
+        let min = Vec3::new(-half, -high, -0.03);
+        self.part(transform, min, -min, wood);
+        let iron = Look {
+            front: Skin::White.layer(),
+            rest: Skin::White.layer(),
+            tint: match look.tint {
+                NO_TINT => [150, 152, 158],
+                hurt => hurt,
+            },
+            ..look
+        };
+        let rim = 0.05;
+        for (x, y) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            let middle = Vec3::new(x * half, y * high, 0.0);
+            let side = match x == 0.0 {
+                true => Vec3::new(half + rim, rim, 0.05),
+                false => Vec3::new(rim, high + rim, 0.05),
+            };
+            self.part(transform, middle - side, middle + side, iron);
+        }
+        let boss = Vec3::new(0.09, 0.09, 0.0);
+        self.part(
+            transform,
+            -boss - Vec3::Z * 0.09,
+            boss - Vec3::Z * 0.03,
+            iron,
+        );
+        // To hold it.
+        self.part(
+            transform,
+            Vec3::new(-0.03, -0.14, 0.03),
+            Vec3::new(0.03, 0.14, 0.1),
+            wood,
+        );
     }
 
     /// Four cards around someone on fire.
@@ -1594,19 +1679,29 @@ impl Boxes {
                 let legs = look(legs, legs);
                 let is_hidden = matches!(creature.kind, EntityKind::Player { hidden: true, .. });
                 let quiet = if is_zombie { 0.15 } else { 1.0 };
-                let right = arms + step * quiet + hit * 1.6;
+                let mut right = arms + step * quiet + hit * 1.6;
+                let mut left = arms - step * quiet;
+                let mut in_hands = [(Block::Air, 1.0, false), (Block::Air, -1.0, false)];
+                if let EntityKind::Player {
+                    held,
+                    other,
+                    guards,
+                    ..
+                } = creature.kind
+                {
+                    let in_right = held == Block::Shield;
+                    if guards {
+                        *(if in_right { &mut right } else { &mut left }) = 0.9;
+                    }
+                    in_hands = [
+                        (held, 1.0, guards && in_right),
+                        (other, -1.0, guards && !in_right),
+                    ];
+                }
                 if !is_hidden {
                     limb(-0.13, 0.72, 0.0, legs_step[0], 0.12, 0.72, legs);
                     limb(0.13, 0.72, 0.0, legs_step[1], 0.12, 0.72, legs);
-                    limb(
-                        -0.35,
-                        1.35,
-                        0.0,
-                        arms - step * quiet,
-                        0.1,
-                        0.65,
-                        look(arm, arm),
-                    );
+                    limb(-0.35, 1.35, 0.0, left, 0.1, 0.65, look(arm, arm));
                     limb(0.35, 1.35, 0.0, right, 0.1, 0.65, look(arm, arm));
                     self.part(
                         feet,
@@ -1621,12 +1716,24 @@ impl Boxes {
                         look(face, back),
                     );
                 }
-                if let EntityKind::Player { held, .. } = creature.kind
-                    && held != Block::Air
-                {
+                for (held, side, guards) in in_hands {
+                    if held == Block::Air {
+                        continue;
+                    }
+                    if held == Block::Shield {
+                        let place = if guards {
+                            Mat4::from_translation(Vec3::new(0.12 * side, 1.0, -0.5))
+                        } else {
+                            Mat4::from_translation(Vec3::new(0.52 * side, 0.85, -0.05))
+                                * Mat4::from_rotation_y(-side * std::f32::consts::FRAC_PI_2)
+                        };
+                        self.shield(feet * place, 0.95, look(Skin::White, Skin::White));
+                        continue;
+                    }
+                    let angle = if side > 0.0 { right } else { left };
                     let hand = feet
-                        * Mat4::from_translation(Vec3::new(0.35, 1.35, 0.0))
-                        * Mat4::from_rotation_x(right)
+                        * Mat4::from_translation(Vec3::new(0.35 * side, 1.35, 0.0))
+                        * Mat4::from_rotation_x(angle)
                         * Mat4::from_translation(Vec3::new(0.0, -0.62, -0.05))
                         * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
                     if held.is_flat() {
@@ -1648,7 +1755,7 @@ impl Boxes {
                     );
                 }
                 if let EntityKind::Player { armor, .. } = &creature.kind {
-                    let angles = [legs_step[0], legs_step[1], -step, right];
+                    let angles = [legs_step[0], legs_step[1], left, right];
                     self.armor(armor, feet, head, angles, light);
                     if armor.chestplate == Block::Elytra {
                         self.wings(feet, is_gliding, plain([176, 168, 190]));

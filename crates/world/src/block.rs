@@ -641,11 +641,12 @@ pub enum Block {
     RedCarpet,
     BlackCarpet,
     Cobweb,
+    Shield,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 637] = {
+    pub const ALL: [Self; 638] = {
         use Block::*;
         [
             Air,
@@ -1285,6 +1286,7 @@ impl Block {
             RedCarpet,
             BlackCarpet,
             Cobweb,
+            Shield,
         ]
     };
 
@@ -1452,7 +1454,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Cobweb), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::Shield), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

@@ -9,6 +9,7 @@ mod golems;
 mod guards;
 mod outer_end;
 mod potions;
+mod shields;
 mod signs;
 mod trees;
 mod wolves;
@@ -605,6 +606,11 @@ impl Game {
                 let position = player.eyes();
                 self.make_noise(Noise::Place {}, position);
             }
+            ToServer::SwapHands {} => {
+                player.pockets.swap_hands(player.selected());
+                player.send_inventory();
+            }
+            ToServer::Guard { up } => player.guards = up,
             ToServer::Land { blocks } => {
                 let softer = player.pockets.armor_level(Power::FeatherFalling) as f32 * 0.12;
                 let damage = world::fall_damage(blocks) as f32 * (1.0 - softer);
@@ -1890,9 +1896,10 @@ impl Game {
 
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
         let player = &self.players[index];
-        if player.creative {
+        if player.creative || self.is_blocked(index, damage, from) {
             return;
         }
+        let player = &self.players[index];
         let points = player.pockets.armor().map(Block::protection).iter().sum();
         let damage_left = world::soften(damage, points);
         let magic = player.pockets.armor_level(Power::Protection);

@@ -77,7 +77,10 @@ When you die, what you had stays there for 5 minutes.
 | Left Shift | Dive, fly down, get out of a boat |
 | Space in the air, with elytra on | Glide. Look down to go faster, up to climb. Right button with a firework rocket: go faster |
 | Left Ctrl, or forward twice | Sprint |
-| F | Fly, in creative mode |
+| Space twice | Fly, in creative mode. Again to stop |
+| F | Exchange what is in both hands |
+| Right button (hold) with a shield, in either hand | Stop what comes from ahead |
+| Right button with a tool in hand | Place or eat what is in the other hand |
 | T, or / for a command | Talk to everyone |
 | E | Inventory, with a crafting grid of 2 x 2. In creative mode, every block: left click takes many, right click one |
 | Right button on a crafting table | Crafting grid of 3 x 3 |

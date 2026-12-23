@@ -87,6 +87,8 @@ pub struct Player {
     pub seat: Option<DVec3>,
     /// Pushes the minecart they are in.
     pub leans: bool,
+    /// Holds a shield up, if they have one.
+    pub guards: bool,
     pub gone: bool,
 }
 
@@ -129,6 +131,7 @@ impl Player {
             is_operator: false,
             seat: None,
             leans: false,
+            guards: false,
             gone: false,
         }
     }
@@ -339,6 +342,10 @@ impl Player {
         self.pockets.block(self.selected).unwrap_or(Block::Air)
     }
 
+    pub fn selected(&self) -> u8 {
+        self.selected
+    }
+
     pub fn held(&self) -> &Stack {
         self.pockets.stack(self.selected)
     }
@@ -407,6 +414,11 @@ impl Player {
             id: self.id,
             kind: EntityKind::Player {
                 held: self.in_hand(),
+                other: self
+                    .pockets
+                    .block(protocol::OFF_HAND as u8)
+                    .unwrap_or(Block::Air),
+                guards: self.guards,
                 gliding: self.gliding,
                 sitting: self.seat.is_some(),
                 hidden: self.effects.level(Effect::Invisibility) > 0,

@@ -87,7 +87,7 @@ fn a_long_session_stays_light_and_smooth() {
         let wants_to_fly = time % 40.0 < 30.0;
         if wants_to_fly != flies {
             flies = wants_to_fly;
-            game.key(KeyCode::KeyF, true);
+            game.player.flying = flies;
         }
         game.key(
             KeyCode::Space,

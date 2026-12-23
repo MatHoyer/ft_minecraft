@@ -2,8 +2,8 @@
 
 use protocol::{
     ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FORGED_SLOTS, FURNACE_START, Forged,
-    GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS,
-    SIGN_LETTERS, SIGN_LINES, Stack, forge,
+    GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OFF_HAND, OUTSIDE, Offer, RESULT_SLOT,
+    SHOWN_SLOTS, SIGN_LETTERS, SIGN_LINES, Stack, forge,
 };
 
 use world::{Block, Effects};
@@ -61,11 +61,12 @@ pub enum Window {
 
 const FUEL_SLOT: usize = FURNACE_START + 1;
 const OUTPUT_SLOT: usize = FURNACE_START + 2;
-const SHADOWS: [Block; 4] = [
+const SHADOWS: [Block; 5] = [
     Block::IronHelmet,
     Block::IronChestplate,
     Block::IronLeggings,
     Block::IronBoots,
+    Block::Shield,
 ];
 const PANEL_WIDTH: f32 = HAND_SLOTS as f32 * SLOT + 15.0;
 
@@ -101,10 +102,10 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let margin = (3 - size) as f32 * SLOT / 2.0;
     let place = |slot: usize| {
         let (column, row) = match slot {
-            // Two by two, on the left.
+            // Two by two, on the left, over the other hand.
             ARMOR_START.. if window == Window::Inventory => {
                 let piece = slot - ARMOR_START;
-                ((piece % 2) as f32, (piece / 2) as f32 + 0.5)
+                ((piece % 2) as f32, (piece / 2) as f32 - 0.1)
             }
             ARMOR_START.. => return None,
             CHEST_START.. if matches!(window, Window::Chest { .. } | Window::Box) => {
@@ -457,6 +458,11 @@ pub fn hint(ui: &mut Ui, text: &str) {
 }
 
 pub fn inventory(ui: &mut Ui, slots: &[Stack], selected: usize) {
+    if let Some(other) = slots.get(OFF_HAND).filter(|slot| slot.count > 0) {
+        let (x, y) = (hand_left(ui) - SLOT - 6.0, ui.height - SLOT - 2.0);
+        ui.rectangle(x, y, SLOT - 1.0, SLOT - 1.0, [60, 60, 60, 220]);
+        stack(ui, x, y, other);
+    }
     let slots = &slots[..slots.len().min(HAND_SLOTS)];
     let left = hand_left(ui);
     let top = ui.height - SLOT - 2.0;
@@ -759,7 +765,7 @@ mod tests {
             let ui = Ui::new(size.0, size.1);
             let furnace = Window::Furnace { fire: 0, done: 0 };
             for (window, more) in [
-                (Window::Inventory, 4 + 1 + 4),
+                (Window::Inventory, 4 + 1 + 5),
                 (Window::Table, 9 + 1),
                 (furnace, 3),
                 (Window::Chest { is_double: false }, 27),
