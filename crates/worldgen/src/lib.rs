@@ -12,6 +12,7 @@ use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 pub use biome::{Biome, Surface};
 pub use end::{ARRIVAL, exit, exit_portal, pillars};
 use features::Draft;
+pub use features::tree;
 pub use nether::Fortress;
 use noise::{hash, noise3};
 pub use stronghold::Stronghold;

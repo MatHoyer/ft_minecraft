@@ -21,6 +21,7 @@ impl Block {
             RottenFlesh => (4, 0.8),
             Bread => (5, 6.0),
             Carrot => (3, 3.6),
+            Apple => (4, 2.4),
             _ => return None,
         };
         Some(Food { points, reserve })

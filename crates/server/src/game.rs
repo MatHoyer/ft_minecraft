@@ -1,4 +1,5 @@
 mod circuits;
+mod trees;
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,6 +83,8 @@ pub struct Game {
     /// or sand may move there.
     stirred: HashMap<IVec3, f64>,
     circuits: Circuits,
+    /// Leaves without a trunk, and for how many seconds more.
+    withering: HashMap<IVec3, f64>,
     animals: Vec<Animal>,
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
@@ -138,6 +141,7 @@ impl Game {
             falling: Vec::new(),
             stirred: HashMap::new(),
             circuits: Circuits::default(),
+            withering: HashMap::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
             portals: save.load_portals(),
@@ -555,6 +559,12 @@ impl Game {
                 }
                 self.make_noise(Noise::Warp {}, middle.as_dvec3());
             }
+        } else if held == Block::BoneMeal && block.is_sapling() {
+            // Often more than one is needed.
+            if self.luck() % 100 < 45 {
+                self.grow_tree(position);
+            }
+            self.players[index].take_from_hand();
         } else if held == Block::BoneMeal && (block.grown().is_some() || block.is_grass()) {
             self.fertilize(position);
             self.players[index].take_from_hand();
@@ -718,6 +728,9 @@ impl Game {
                 && !(block.is_solid() && self.is_someone_in(*place))
         });
         if block == Block::SugarCane && !world::can_hold_cane(&self.world, position) {
+            return;
+        }
+        if block.is_sapling() && !world::can_hold_sapling(&self.world, position) {
             return;
         }
         let needs_floor = block.needs_floor() && block != Block::SugarCane || block == Block::Door;
@@ -1086,6 +1099,9 @@ impl Game {
                 self.set_block(head, Block::Air);
             }
         }
+        if before.is_log() && !block.is_log() {
+            self.wither(position);
+        }
         // Half a door or half a bed can't stay alone.
         if let Some(half) = before.other_half().map(|half| position + half)
             && block.base() != before.base()
@@ -1442,7 +1458,7 @@ impl Game {
             .iter()
             .map(|player| column_of(player.body.position))
             .collect();
-        let mut changes = Vec::new();
+        let (mut changes, mut saplings) = (Vec::new(), Vec::new());
         for (column, chunks) in &self.world.columns {
             let is_far = |center: &IVec2| (center - column).abs().max_element() > NEAR;
             if centers.iter().all(is_far) {
@@ -1464,12 +1480,18 @@ impl Game {
                         continue;
                     }
                     let corner = IVec3::new(column.x, y as i32, column.y) * world::CHUNK_SIZE;
+                    if chunk.get(local).is_sapling() && luck.is_multiple_of(14) {
+                        saplings.push(corner + local);
+                    }
                     changes.extend(nature::change(&self.world, corner + local, luck));
                 }
             }
         }
         for (position, block) in changes {
             self.set_block(position, block);
+        }
+        for sapling in saplings {
+            self.grow_tree(sapling);
         }
     }
 
@@ -2264,6 +2286,7 @@ impl Game {
         self.endure(seconds);
         self.move_animals(seconds);
         self.grow();
+        self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
         self.tick_spawners(seconds);
         self.cross_portals(seconds);
@@ -2933,6 +2956,54 @@ mod tests {
         let (_, animals) = game.save.load_animals(1);
         assert_eq!(animals[0].kind, farmer);
         assert_eq!(animals[0].home, place + DVec3::X);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn saplings_become_trees_and_leaves_fall_without_a_trunk() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_trees_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Dirt));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let place = IVec3::new(16, 32, 16);
+        let count = |game: &Game, wanted: fn(Block) -> bool| {
+            let all = (0..32 * 32 * 60).map(|i| IVec3::new(i % 32, 32 + i / 1024, i / 32 % 32));
+            all.filter(|place| wanted(game.world.block(*place))).count()
+        };
+        for sapling in [
+            Block::OakSapling,
+            Block::JungleSapling,
+            Block::SequoiaSapling,
+            Block::AcaciaSapling,
+        ] {
+            game.set_block(place, sapling);
+            // Under a roof there is no room.
+            game.set_block(place + IVec3::Y * 2, Block::Glass);
+            assert!(!game.grow_tree(place));
+            game.set_block(place + IVec3::Y * 2, Block::Air);
+            assert!(game.grow_tree(place), "{sapling:?}");
+            let leaves = count(&game, Block::is_leaves);
+            assert!(count(&game, Block::is_log) > 3 && leaves > 20);
+            // From the bottom: what is left still holds the leaves.
+            game.break_block(place, &EMPTY);
+            game.drop_leaves(20.0);
+            for i in 0..32 * 32 * 60 {
+                let log = IVec3::new(i % 32, 32 + i / 1024, i / 32 % 32);
+                if game.world.block(log).is_log() {
+                    game.break_block(log, &EMPTY);
+                }
+            }
+            game.drop_leaves(20.0);
+            let left = count(&game, Block::is_leaves);
+            assert!(left * 10 <= leaves, "{sapling:?}: {left} of {leaves} left");
+            for i in 0..32 * 32 * 60 {
+                let place = IVec3::new(i % 32, 32 + i / 1024, i / 32 % 32);
+                game.world.set_block(place, Block::Air);
+            }
+        }
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

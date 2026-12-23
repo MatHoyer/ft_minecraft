@@ -25,7 +25,7 @@ pub use block::Block;
 pub use chunk::Chunk;
 pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};
 pub use enchant::{Levels, Power};
-pub use farming::can_hold_cane;
+pub use farming::{can_hold_cane, can_hold_sapling};
 pub use food::Food;
 pub use items::Tool;
 pub use liquids::{current, flow};
