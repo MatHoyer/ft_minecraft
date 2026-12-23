@@ -61,6 +61,7 @@ impl Block {
                     | Self::EnchantedBook
                     | Self::Lead
                     | Self::PhantomMembrane
+                    | Self::SweetBerries
                     | Self::SlowFallingPotion
                     | Self::SplashSlowFallingPotion
                     | Self::Crossbow

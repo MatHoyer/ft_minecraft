@@ -266,6 +266,7 @@ impl Generator {
                 .at(above - IVec3::Y)
                 .is_some_and(|block| *block != Block::Snow)
             && let Some(place) = draft.at(above)
+            && !place.is_bush()
         {
             *place = Block::SnowLayer;
         }

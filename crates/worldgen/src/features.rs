@@ -229,7 +229,8 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         Biome::Swamp => (0.2, &[TallGrass, Fern], &[BrownMushroom, BlueFlower]),
         Biome::SequoiaForest => (0.25, &[Fern], &[BrownMushroom, RedMushroom]),
         Biome::Mountains => (0.05, &[TallGrass], &[BlueFlower]),
-        // Under the snow.
+        // The rest is under the snow.
+        Biome::SnowyForest if group > 0.45 => (0.12, &[BerryBush3], &[BerryBush3]),
         Biome::SnowyForest | Biome::Nether | Biome::End => return None,
     };
     if surface.biome == Biome::Jungle && hash(seed ^ 0xf3, x, 0, z).is_multiple_of(900) {
@@ -239,6 +240,10 @@ pub fn plant(seed: u32, x: i32, z: i32, surface: Surface) -> Option<Block> {
         && hash(seed ^ 0xf4, x, 0, z).is_multiple_of(1600)
     {
         return Some(Pumpkin);
+    }
+    if surface.biome == Biome::SequoiaForest && group > 0.4 && random.part() < 0.1 {
+        // Already ripe: new land doesn't change.
+        return Some(BerryBush3);
     }
     if random.part() > density {
         return None;

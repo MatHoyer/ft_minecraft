@@ -63,6 +63,7 @@ pub fn map_color(block: Block) -> [u8; 3] {
     match block.material() {
         _ if block.is_water() => [62, 108, 176],
         _ if block.is_lava() => [226, 116, 40],
+        _ if block.is_bush() => [70, 106, 58],
         _ if block.is_crop() => [186, 172, 84],
         Air => [24, 28, 34],
         Grass => [108, 148, 82],

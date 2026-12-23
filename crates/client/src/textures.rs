@@ -1263,6 +1263,22 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let [r, g, b] = rough([112 + (ripe * 60.0) as u8, 156, 70], x, y, 0.2);
             [r, g, b, if is_leaf { 255 } else { 0 }]
         }
+        _ if block.is_bush() => {
+            let ripe = block.ripeness().unwrap_or(0.0);
+            let (up, from_center) = (15 - y, (x * 2 - 15).abs());
+            let (wide, high) = (5.0 + ripe * 11.0, 5.0 + ripe * 9.0);
+            let round = (from_center as f32 / wide).powi(2) + (up as f32 / high).powi(2);
+            let is_leaf = round < 1.0 && random(x, y, 71) > round * 0.55;
+            // Two pixels wide each.
+            let is_berry = is_leaf && round < 0.8 && random(x / 2, y / 2, 72) < 0.24;
+            let color = match block.berries() {
+                Some(1) if is_berry => [206, 122, 106],
+                Some(_) if is_berry => [190, 54, 58],
+                _ => [76, 116, 66],
+            };
+            let [r, g, b] = rough(color, x, y, 0.22);
+            [r, g, b, if is_leaf { 255 } else { 0 }]
+        }
         _ if block.is_crop() => {
             let ripe = block.ripeness().unwrap_or(0.0);
             let is_carrot = block.stages() == 4;
@@ -2047,6 +2063,17 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             return if is_seed { opaque(green) } else { [0; 4] };
         }
         Block::Bread => return bread(x, y),
+        Block::SweetBerries => {
+            let is_in = |(a, b): &(i32, i32)| (x - a).pow(2) + (y - b).pow(2) < 7;
+            let berries = [(4, 10), (10, 12), (11, 6)];
+            let is_stem = matches!((x, y), (5, 7) | (6, 6) | (7, 5) | (8, 4) | (9, 4) | (7, 3));
+            return match berries.iter().find(|berry| is_in(berry)) {
+                Some((a, b)) if (x, y) == (a - 1, b - 1) => opaque([232, 150, 146]),
+                Some(_) => opaque(rough([188, 52, 58], x, y, 0.16)),
+                None if is_stem => opaque(rough([92, 124, 66], x, y, 0.12)),
+                None => [0; 4],
+            };
+        }
         Block::Cookie => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
             let chips = [(5, 5), (10, 4), (8, 8), (4, 10), (11, 10), (8, 12)];

@@ -137,6 +137,7 @@ impl Block {
     /// Something happens when clicking on it with anything in hand.
     pub fn is_used_by_hand(self) -> bool {
         self.is_bed()
+            || self.berries().is_some()
             || matches!(
                 self.base(),
                 Self::Door

@@ -189,7 +189,8 @@ impl AnimalKind {
             // Only follows it. See `feed`.
             Self::SnowGolem => Block::Snowball,
             // Nothing: nobody can feed them.
-            Self::Fish | Self::Squid | Self::PolarBear | Self::Fox => Block::Air,
+            Self::Fox => Block::SweetBerries,
+            Self::Fish | Self::Squid | Self::PolarBear => Block::Air,
         }
     }
 
