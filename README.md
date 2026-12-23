@@ -74,7 +74,8 @@ When you die, what you had stays there for 5 minutes.
 | Space | Jump, swim up, fly up |
 | Right button with a fishing rod | Throw the line. Again when the bobber dives: pull |
 | Right button on a sign | Write on it. Enter: next line, Escape: done |
-| Left Shift | Dive, fly down, get out of a boat |
+| Left Shift | Dive, fly down, get out of a boat, off a horse |
+| Right button on a horse | Ride it. A wild one throws its riders until it trusts them, sooner with wheat or apples. With a saddle, move and jump as if on foot |
 | Space in the air, with elytra on | Glide. Look down to go faster, up to climb. Right button with a firework rocket: go faster |
 | Left Ctrl, or forward twice | Sprint |
 | Space twice | Fly, in creative mode. Again to stop |

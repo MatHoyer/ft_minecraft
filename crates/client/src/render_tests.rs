@@ -890,7 +890,7 @@ fn minecarts_are_drawn() {
     let mut creatures = Creatures::default();
     creatures.receive(vec![
         entity(1, EntityKind::Minecart {}, ridden, 0.0),
-        entity(2, friend, ridden + protocol::seat(half, -0.2), 0.0),
+        entity(2, friend.clone(), ridden + protocol::seat(half, -0.2), 0.0),
         entity(
             3,
             EntityKind::Minecart {},
@@ -913,6 +913,47 @@ fn minecarts_are_drawn() {
         &boxes,
         &ui,
         "minecarts",
+    );
+
+    let mut camera = Camera::new(DVec3::new(20.0, 22.0, 4.0));
+    camera.turn(0.0, -0.25);
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let mut creatures = Creatures::default();
+    let horse = |i: u32| {
+        let species = Species::Horse {
+            coat: i as u8,
+            saddled: i == 1,
+        };
+        let kind = EntityKind::Animal {
+            species,
+            shorn: false,
+            young: i == 4,
+            loving: false,
+        };
+        let x = 15.6 + i as f64 * 2.2;
+        entity(i, kind, DVec3::new(x, 20.0, -0.5 - (i % 2) as f64), 0.0)
+    };
+    let mut herd: Vec<Entity> = (0..5).map(horse).collect();
+    let up = protocol::seat(half, -0.1) + DVec3::Y * 1.1;
+    herd.push(entity(9, friend, herd[1].position + up, 0.0));
+    for (i, one) in herd.iter_mut().enumerate() {
+        one.yaw = if i == 1 || i == 5 { half } else { 2.6 };
+    }
+    creatures.receive(herd);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    hud::inventory(&mut ui, &[Stack::new(Block::Saddle, 1)], 0);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "horses",
     );
 }
 

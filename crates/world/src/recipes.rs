@@ -111,6 +111,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(6, Block::PoweredRail, &["G G", "G/G", "GRG"]),
     recipe(1, Block::Minecart, &["I I", "III"]),
     recipe(1, Block::Boat, &["P P", "PPP"]),
+    recipe(1, Block::Saddle, &[" l ", "lIl"]),
     recipe(1, Block::Shield, &["PIP", "PPP", " P "]),
     recipe(1, Block::Shears, &[" I", "I "]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),

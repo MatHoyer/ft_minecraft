@@ -130,6 +130,10 @@ impl Creature {
                 species: Species::Golem {},
                 ..
             } => (0.75, 2.75),
+            EntityKind::Animal {
+                species: Species::Horse { .. },
+                ..
+            } => (0.7, 1.7),
             EntityKind::Animal { .. } => (0.5, 1.35),
             EntityKind::Item { .. }
             | EntityKind::Fireball { .. }
@@ -250,6 +254,9 @@ impl Creatures {
         };
         let known = boat.last.position;
         (boat.position, boat.yaw) = (position, yaw);
+        if !matches!(boat.kind, EntityKind::Boat {}) {
+            return;
+        }
         for creature in self.0.values_mut() {
             let is_sitting = matches!(creature.kind, EntityKind::Player { sitting: true, .. });
             if is_sitting && creature.last.position.distance(known) < 1.0 {

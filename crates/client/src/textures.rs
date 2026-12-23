@@ -1282,6 +1282,19 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = rough(shade([158, 114, 160], light), x, y, 0.12);
             return if is_shell { opaque(color) } else { [0; 4] };
         }
+        Block::Saddle => {
+            let bend = (x - 7).pow(2) / 14;
+            let is_seat = (3..13).contains(&x) && (4 - bend / 2 + 2..8).contains(&y);
+            let is_flap = (4..12).contains(&x) && (8..12).contains(&y);
+            let is_strap = matches!(x, 6 | 9) && (12..14).contains(&y);
+            let is_iron = (5..11).contains(&x) && y == 14 && x != 7 && x != 8;
+            return match (is_seat, is_flap || is_strap, is_iron) {
+                (true, ..) => opaque(rough([150, 92, 54], x, y, 0.15)),
+                (_, true, _) => opaque(rough([118, 70, 42], x, y, 0.15)),
+                (.., true) => opaque(rough([176, 178, 184], x, y, 0.1)),
+                _ => [0; 4],
+            };
+        }
         Block::Shield => {
             let half = if y < 10 { 6 } else { 6 - (y - 9) };
             let far = (2 * x - 15).abs() / 2;

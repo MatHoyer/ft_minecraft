@@ -141,9 +141,18 @@ wire! {
         Burn { burning: bool },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },
-        /// In this boat or minecart now, rowing it or not, or out of it if there is
-        /// `NO_TARGET`. `ahead` is for `seat`.
-        Ride { boat: u32, rows: bool, ahead: f32, position: DVec3, yaw: f32 },
+        /// In this boat or minecart or on this horse now, steering it or not, or out
+        /// of it if there is `NO_TARGET`. `ahead` is for `seat`, and `height` above
+        /// that. `speed` is the one of a horse, in blocks per second, or 0.
+        Ride {
+            boat: u32,
+            rows: bool,
+            ahead: f32,
+            height: f32,
+            speed: f32,
+            position: DVec3,
+            yaw: f32,
+        },
         /// Adds speed to the player: they were hit.
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
@@ -208,6 +217,8 @@ wire! {
         /// `collar` is like the color of sheep, for tame ones. The tail shows
         /// their health.
         Wolf { tame: bool, sitting: bool, angry: bool, collar: u8, health: u8 },
+        /// `coat` is a number up to 4.
+        Horse { coat: u8, saddled: bool },
     }
 
     pub enum EntityKind {

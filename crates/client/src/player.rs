@@ -25,14 +25,19 @@ const STEER_SPEED: f32 = 1.7;
 const BACKWARD: f64 = 0.35;
 /// Of someone sitting in a boat.
 const SEATED_EYES: f64 = 1.2;
+/// Of a horse, high enough for two blocks.
+const HORSE_JUMP: f64 = 11.8;
 
-/// The boat we are in.
+/// The boat we are in, or the horse we are on.
 pub struct Ride {
     pub boat: u32,
     /// We move it. If not, it is where the server says.
     pub rows: bool,
     /// See `protocol::seat`.
     pub ahead: f32,
+    pub height: f32,
+    /// Of a horse, in blocks per second. 0 for the others.
+    pub speed: f32,
     pub hull: Body,
     pub yaw: f32,
 }
@@ -99,7 +104,11 @@ impl Player {
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
         if self.ride.is_some() {
             let turn = axis(KeyCode::KeyD, KeyCode::KeyA) as f32;
-            self.row(world, turn, axis(KeyCode::KeyW, KeyCode::KeyS), seconds);
+            let ahead = axis(KeyCode::KeyW, KeyCode::KeyS);
+            if self.ride.as_ref().is_some_and(|ride| ride.speed > 0.0) {
+                self.gallop(world, turn as f64, ahead, held(KeyCode::Space), seconds);
+            }
+            self.row(world, turn, ahead, seconds);
             return 0.0;
         }
         let wants = self.sprinting || held(KeyCode::ControlLeft);
@@ -173,11 +182,37 @@ impl Player {
         }
     }
 
+    /// A horse goes where we look, and jumps over what is low by itself.
+    fn gallop(&mut self, world: &World, side: f64, ahead: f64, jumps: bool, seconds: f64) {
+        let direction = self.camera.direction_of(DVec3::new(side * 0.5, 0.0, ahead));
+        let Some(ride) = self.ride.as_mut().filter(|ride| ride.rows) else {
+            return;
+        };
+        ride.yaw = self.camera.yaw;
+        let slow = if ahead < 0.0 { BACKWARD } else { 1.0 };
+        let hull = &mut ride.hull;
+        if jumps && hull.on_ground {
+            hull.velocity.y = HORSE_JUMP;
+        }
+        // Not against what is too high.
+        let ahead = hull.position + direction.normalize_or_zero() + DVec3::Y * 1.1;
+        let climbs = hull.blocked
+            && direction != DVec3::ZERO
+            && !jumps
+            && !world.is_solid(ahead.floor().as_ivec3());
+        let motion = Motion {
+            walk: direction * ride.speed as f64 * slow,
+            jump: hull.in_water || climbs,
+            ..Default::default()
+        };
+        hull.step(world, motion, seconds);
+    }
+
     fn row(&mut self, world: &World, turn: f32, ahead: f64, seconds: f64) {
         let Some(ride) = &mut self.ride else {
             return;
         };
-        if ride.rows {
+        if ride.rows && ride.speed == 0.0 {
             let turn = turn * STEER_SPEED * seconds as f32;
             ride.yaw += turn;
             self.camera.turn(turn, 0.0);
@@ -192,7 +227,8 @@ impl Player {
         self.body.on_ground = false;
         self.top = self.body.position.y;
         let seat = protocol::seat(ride.yaw, ride.ahead);
-        self.camera.position = self.body.position + seat + DVec3::Y * SEATED_EYES;
+        self.camera.position =
+            self.body.position + seat + DVec3::Y * (SEATED_EYES + ride.height as f64);
     }
 
     /// In a boat, or out of it.
@@ -278,6 +314,8 @@ mod tests {
             boat: 1,
             rows,
             ahead: 0.0,
+            height: 0.0,
+            speed: 0.0,
             hull: Body::new(start, 0.69, 0.56),
             yaw: std::f32::consts::FRAC_PI_2,
         };
@@ -301,6 +339,45 @@ mod tests {
         player.sit(None);
         player.update(&world, &HashSet::from([KeyCode::KeyW]), 0.1);
         assert_ne!(player.body.position, start + DVec3::X);
+    }
+
+    #[test]
+    fn a_horse_goes_where_we_look_and_over_walls() {
+        let mut world = World::default();
+        let mut column: world::Column =
+            std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        world.columns.insert(IVec2::ZERO, column);
+        // One to climb, then a fence of two to jump over.
+        for z in 0..32 {
+            world.set_block(IVec3::new(9, 32, z), Block::Stone);
+            world.set_block(IVec3::new(20, 32, z), Block::Stone);
+            world.set_block(IVec3::new(20, 33, z), Block::Stone);
+        }
+        let start = DVec3::new(3.5, 32.0, 16.5);
+        let mut player = Player::new(start);
+        player.camera.yaw = std::f32::consts::FRAC_PI_2;
+        player.sit(Some(Ride {
+            boat: 1,
+            rows: true,
+            ahead: 0.0,
+            height: 1.0,
+            speed: 10.0,
+            hull: Body::new(start, 0.65, 1.6),
+            yaw: 0.0,
+        }));
+        let mut run = |keys: &[KeyCode], seconds: f64| {
+            let keys = HashSet::from_iter(keys.iter().copied());
+            for _ in 0..(seconds * 60.0) as u32 {
+                player.update(&world, &keys, 1.0 / 60.0);
+            }
+            player.body.position
+        };
+        let place = run(&[KeyCode::KeyW], 4.0);
+        assert!((18.0..19.4).contains(&place.x), "stopped by two: {place}");
+        let place = run(&[KeyCode::KeyW, KeyCode::Space], 1.0);
+        assert!(place.x > 21.0, "{place}");
+        assert!((place.z - 16.5).abs() < 0.1);
     }
 
     #[test]
