@@ -11,7 +11,7 @@ const REACH: u32 = 15;
 /// How many blocks a piston can push.
 const MOST_PUSHED: usize = 12;
 
-const AROUND: [IVec3; 6] = [
+pub const AROUND: [IVec3; 6] = [
     IVec3::X,
     IVec3::NEG_X,
     IVec3::Y,
@@ -21,7 +21,7 @@ const AROUND: [IVec3; 6] = [
 ];
 
 /// Off, then on.
-const STATES: [[Block; 2]; 10] = {
+const STATES: [[Block; 2]; 22] = {
     use Block::*;
     [
         [Redstone, LitRedstone],
@@ -34,6 +34,18 @@ const STATES: [[Block; 2]; 10] = {
         [RepeaterEast, OnRepeaterEast],
         [RepeaterNorth, OnRepeaterNorth],
         [RepeaterWest, OnRepeaterWest],
+        [WallLever, OnWallLever],
+        [WallLeverEast, OnWallLeverEast],
+        [WallLeverNorth, OnWallLeverNorth],
+        [WallLeverWest, OnWallLeverWest],
+        [WallStoneButton, OnWallStoneButton],
+        [WallStoneButtonEast, OnWallStoneButtonEast],
+        [WallStoneButtonNorth, OnWallStoneButtonNorth],
+        [WallStoneButtonWest, OnWallStoneButtonWest],
+        [OffWallRedstoneTorch, WallRedstoneTorch],
+        [OffWallRedstoneTorchEast, WallRedstoneTorchEast],
+        [OffWallRedstoneTorchNorth, WallRedstoneTorchNorth],
+        [OffWallRedstoneTorchWest, WallRedstoneTorchWest],
     ]
 };
 
@@ -60,19 +72,21 @@ impl Block {
 
     /// The flat parts of a circuit.
     pub(crate) fn is_on_floor(self) -> bool {
-        matches!(
-            self.base(),
-            Self::Redstone
-                | Self::Lever
-                | Self::StoneButton
-                | Self::StonePressurePlate
-                | Self::RedstoneRepeater
-        )
+        !self.is_hung()
+            && matches!(
+                self.base(),
+                Self::Redstone
+                    | Self::Lever
+                    | Self::StoneButton
+                    | Self::StonePressurePlate
+                    | Self::RedstoneRepeater
+            )
     }
 
     /// Drawn together with what is around it.
     pub fn is_circuit(self) -> bool {
-        self.is_on_floor() || self.is_piston() || self.is_piston_head()
+        let is_switch = matches!(self.base(), Self::Lever | Self::StoneButton);
+        self.is_on_floor() || is_switch || self.is_piston() || self.is_piston_head()
     }
 
     /// Something happens when clicking on it with anything in hand.
@@ -97,24 +111,30 @@ impl Block {
     }
 }
 
+/// Toward what it stands or hangs on.
+fn holder(block: Block) -> IVec3 {
+    block.wall().unwrap_or(IVec3::NEG_Y)
+}
+
 /// Whether what is at `from` powers what is at `to`, beside it. Not for dust.
 fn sends(world: &World, from: IVec3, to: IVec3) -> bool {
-    match world.block(from) {
-        Block::RedstoneTorch => to != from - IVec3::Y,
-        Block::OnLever | Block::OnStoneButton | Block::OnStonePressurePlate => true,
-        block if block.base() == Block::RedstoneRepeater => {
-            block.is_on() && to == from + block.facing()
-        }
+    let block = world.block(from);
+    match block.base() {
+        _ if !block.is_on() => false,
+        Block::RedstoneTorch => to != from + holder(block),
+        Block::Lever | Block::StoneButton | Block::StonePressurePlate => true,
+        Block::RedstoneRepeater => to == from + block.facing(),
         _ => false,
     }
 }
 
 /// The same, into a whole block, which then powers all that touches it.
 fn fills(world: &World, from: IVec3, to: IVec3) -> bool {
-    match world.block(from) {
-        Block::RedstoneTorch => to == from + IVec3::Y,
-        Block::OnLever | Block::OnStoneButton | Block::OnStonePressurePlate => {
-            to == from - IVec3::Y
+    let block = world.block(from);
+    match block.base() {
+        Block::RedstoneTorch => block.is_on() && to == from + IVec3::Y,
+        Block::Lever | Block::StoneButton | Block::StonePressurePlate => {
+            block.is_on() && to == from + holder(block)
         }
         _ => sends(world, from, to),
     }
@@ -278,7 +298,7 @@ pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> Vec<(IVec3, Block)> 
 pub fn react(world: &World, place: IVec3) -> Option<Block> {
     let block = world.block(place);
     let is_on = match block.base() {
-        Block::RedstoneTorch => !is_charged(world, place - IVec3::Y),
+        Block::RedstoneTorch => !is_charged(world, place + holder(block)),
         Block::RedstoneRepeater => gives(world, place - block.facing(), place),
         Block::RedstoneLamp => is_powered(world, place),
         _ => return None,
@@ -319,7 +339,12 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
     let block = world.block(place);
     let is_stuck = matches!(
         block.base(),
-        Block::Chest | Block::Door | Block::Bed | Block::EnchantingTable | Block::Spawner
+        Block::Chest
+            | Block::Door
+            | Block::Bed
+            | Block::EnchantingTable
+            | Block::Spawner
+            | Block::Ladder
     );
     !is_stuck
         && !block.is_furnace()
@@ -397,6 +422,26 @@ mod tests {
         world.set_block(at(1, 5), Block::Lever);
         wait(&mut world);
         assert!((2..30).all(|x| !is_lit(&world, x)));
+    }
+
+    #[test]
+    fn switches_and_torches_on_walls_work_through_them() {
+        let mut world = floor();
+        // A lever, its wall, then a torch on the other side.
+        world.set_block(at(5, 5), Block::Stone);
+        let lever = Block::WallLever.facing_to(IVec3::NEG_X);
+        world.set_block(at(4, 5), lever);
+        let torch = Block::WallRedstoneTorch.facing_to(IVec3::X);
+        world.set_block(at(6, 5), torch);
+        world.set_block(at(5, 6), Block::RedstoneLamp);
+        world.set_block(at(7, 5), Block::RedstoneLamp);
+        wait(&mut world);
+        let is_lit = |world: &World, x, z| world.block(at(x, z)).is_on();
+        assert!(is_lit(&world, 7, 5) && !is_lit(&world, 5, 6));
+        world.set_block(at(4, 5), lever.switched(true));
+        wait(&mut world);
+        assert!(!is_lit(&world, 7, 5) && is_lit(&world, 5, 6));
+        assert_eq!(world.block(at(6, 5)), torch.switched(false));
     }
 
     #[test]

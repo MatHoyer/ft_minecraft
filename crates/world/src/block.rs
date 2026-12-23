@@ -312,11 +312,35 @@ pub enum Block {
     WallTorchEast,
     WallTorchNorth,
     WallTorchWest,
+    WallLever,
+    WallLeverEast,
+    WallLeverNorth,
+    WallLeverWest,
+    OnWallLever,
+    OnWallLeverEast,
+    OnWallLeverNorth,
+    OnWallLeverWest,
+    WallStoneButton,
+    WallStoneButtonEast,
+    WallStoneButtonNorth,
+    WallStoneButtonWest,
+    OnWallStoneButton,
+    OnWallStoneButtonEast,
+    OnWallStoneButtonNorth,
+    OnWallStoneButtonWest,
+    WallRedstoneTorch,
+    WallRedstoneTorchEast,
+    WallRedstoneTorchNorth,
+    WallRedstoneTorchWest,
+    OffWallRedstoneTorch,
+    OffWallRedstoneTorchEast,
+    OffWallRedstoneTorchNorth,
+    OffWallRedstoneTorchWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 308] = {
+    pub const ALL: [Self; 332] = {
         use Block::*;
         [
             Air,
@@ -627,6 +651,30 @@ impl Block {
             WallTorchEast,
             WallTorchNorth,
             WallTorchWest,
+            WallLever,
+            WallLeverEast,
+            WallLeverNorth,
+            WallLeverWest,
+            OnWallLever,
+            OnWallLeverEast,
+            OnWallLeverNorth,
+            OnWallLeverWest,
+            WallStoneButton,
+            WallStoneButtonEast,
+            WallStoneButtonNorth,
+            WallStoneButtonWest,
+            OnWallStoneButton,
+            OnWallStoneButtonEast,
+            OnWallStoneButtonNorth,
+            OnWallStoneButtonWest,
+            WallRedstoneTorch,
+            WallRedstoneTorchEast,
+            WallRedstoneTorchNorth,
+            WallRedstoneTorchWest,
+            OffWallRedstoneTorch,
+            OffWallRedstoneTorchEast,
+            OffWallRedstoneTorchNorth,
+            OffWallRedstoneTorchWest,
         ]
     };
 
@@ -679,7 +727,8 @@ impl Block {
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
         ) && !self.needs_floor()
-            && !matches!(self.flat(), Self::OpenGate | Self::Ladder | Self::WallTorch)
+            && self.flat() != Self::OpenGate
+            && self.wall().is_none()
             && !self.is_liquid()
             && !self.is_portal()
             && self != Self::EndPortal
@@ -772,7 +821,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::WallTorchWest),
+            Some(&Block::OffWallRedstoneTorchWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

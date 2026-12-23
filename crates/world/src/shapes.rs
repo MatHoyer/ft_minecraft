@@ -37,6 +37,14 @@ impl Part {
         }
     }
 
+    /// What is in both.
+    fn shared(self, other: Self) -> Self {
+        Self {
+            min: self.min.max(other.min),
+            max: self.max.min(other.max),
+        }
+    }
+
     pub fn corners(self, place: IVec3) -> (DVec3, DVec3) {
         let corner = |offset: IVec3| place.as_dvec3() + offset.as_dvec3() / 16.0;
         (corner(self.min), corner(self.max))
@@ -153,7 +161,38 @@ impl Block {
 
     /// Where the wall that holds it is, for ladders and torches on walls.
     pub fn wall(self) -> Option<IVec3> {
-        matches!(self.flat(), Self::Ladder | Self::WallTorch).then(|| -self.facing())
+        (self.is_hung() || self.flat() == Self::Ladder).then(|| -self.facing())
+    }
+
+    /// Small, on the side of another block.
+    pub fn is_hung(self) -> bool {
+        self as u16 >= Self::WallTorch as u16
+            && matches!(
+                self.flat(),
+                Self::WallTorch
+                    | Self::WallLever
+                    | Self::OnWallLever
+                    | Self::WallStoneButton
+                    | Self::OnWallStoneButton
+                    | Self::WallRedstoneTorch
+                    | Self::OffWallRedstoneTorch
+            )
+    }
+
+    /// How it goes on a wall, if it can also stand on the ground.
+    pub fn hung(self) -> Option<Self> {
+        Some(match self {
+            Self::Torch => Self::WallTorch,
+            Self::RedstoneTorch => Self::WallRedstoneTorch,
+            Self::Lever => Self::WallLever,
+            Self::StoneButton => Self::WallStoneButton,
+            _ => return None,
+        })
+    }
+
+    /// Goes away with what holds it, or when something else comes.
+    pub fn is_fragile(self) -> bool {
+        self.needs_floor() || self.is_hung()
     }
 }
 
@@ -179,13 +218,36 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
     match block.shape() {
         None => vec![Part::FULL],
         Some(Shape::Slab { is_top }) => vec![half(is_top)],
-        // shortcut: no corners, each one stays straight. To add when houses need them.
         Some(Shape::Stairs { is_top }) => {
             let step = match is_top {
                 false => part([0, 8, 8], [16, 16, 16]),
                 true => part([0, 0, 8], [16, 8, 16]),
             };
-            vec![half(is_top), step.facing(facing)]
+            let ahead = step.facing(facing);
+            // Where the stairs on that side go, if they make a corner with these.
+            let corner = |side: IVec3| {
+                let other = beside(side);
+                let is_same_height = other.shape() == Some(Shape::Stairs { is_top });
+                let turn = other.facing();
+                (is_same_height && turn.dot(facing) == 0).then_some(turn)
+            };
+            // Not when these stairs go on straight there.
+            let goes_on = |side: IVec3| {
+                let other = beside(side);
+                other.shape() == Some(Shape::Stairs { is_top }) && other.facing() == facing
+            };
+            if let Some(turn) = corner(facing)
+                && !goes_on(-turn)
+            {
+                return vec![half(is_top), ahead.shared(step.facing(turn))];
+            }
+            if let Some(turn) = corner(-facing)
+                && !goes_on(turn)
+            {
+                let back = step.facing(-facing).shared(step.facing(turn));
+                return vec![half(is_top), ahead, back];
+            }
+            vec![half(is_top), ahead]
         }
         Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
         Some(Shape::Fence) => {
@@ -268,10 +330,17 @@ impl World {
             return self.block(place + wall).is_opaque();
         }
         match block {
+            Block::Fire if fuel_around(self, place) > 0 => true,
             Block::SugarCane => crate::can_hold_cane(self, place),
             _ => !block.needs_floor() || self.block(place - IVec3::Y).is_ground(),
         }
     }
+}
+
+/// How much what is around burns, up to 100: nothing for 0.
+pub fn fuel_around(world: &World, place: IVec3) -> u32 {
+    let around = crate::AROUND.map(|side| world.block(place + side).burning());
+    around.into_iter().max().unwrap_or(0)
 }
 
 /// Where a line enters a box, and through which side. `direction` has length 1.
@@ -311,6 +380,27 @@ mod tests {
             assert_eq!(material.joined(low), None);
         }
         assert_eq!(Block::Stone.raised(), Block::Stone);
+        // High toward +x, then a neighbour that turns.
+        let with = |side: IVec3, turn: IVec3| {
+            let other = Block::CobblestoneStairs.facing_to(turn);
+            let beside = |at| if at == side { other } else { Block::Air };
+            shown_parts(stairs, beside)
+        };
+        let outer = with(IVec3::X, IVec3::Z);
+        assert_eq!(outer[1..], [part([8, 8, 8], [16, 16, 16])]);
+        let inner = with(IVec3::NEG_X, IVec3::Z);
+        assert_eq!(inner[2..], [part([0, 8, 8], [8, 16, 16])]);
+        assert_eq!(with(IVec3::X, IVec3::X).len(), 2);
+        assert_eq!(with(IVec3::Z, IVec3::Z).len(), 2);
+        for block in Block::ALL {
+            let hung = block.hung().map(|hung| hung.facing_to(IVec3::X));
+            if let Some(hung) = hung {
+                assert_eq!((hung.base(), hung.wall()), (block, Some(IVec3::NEG_X)));
+                assert!(hung.is_model() && !hung.is_solid() && hung.is_passable());
+                assert!(!hung.needs_floor() && !hung.is_replaceable());
+                assert_eq!(hung.switched(true).wall(), Some(IVec3::NEG_X));
+            }
+        }
         let ladder = Block::Ladder.facing_to(IVec3::NEG_X);
         assert_eq!(ladder.wall(), Some(IVec3::X));
         let parts = shown_parts(ladder, |_| Block::Air);

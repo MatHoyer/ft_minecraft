@@ -44,10 +44,25 @@ impl Block {
         matches!(self.base(), Self::Furnace | Self::LitFurnace)
     }
 
+    /// How easily it catches fire, up to 100. 0 for most.
+    pub fn burning(self) -> u32 {
+        match self.material() {
+            _ if self.is_log() => 25,
+            Self::Planks if self.base() != Self::Ladder => 30,
+            Self::Bookshelf => 40,
+            _ if self.is_leaves() => 60,
+            Self::Wool => 70,
+            Self::TallGrass | Self::DryGrass | Self::Fern | Self::DeadBush => 100,
+            Self::RedFlower | Self::YellowFlower | Self::BlueFlower => 100,
+            Self::Tnt => 100,
+            _ => 0,
+        }
+    }
+
     /// How far its light goes, in blocks. 0 for most.
     pub fn light(self) -> u8 {
-        match self {
-            Self::RedstoneTorch => return 7,
+        match self.flat() {
+            Self::RedstoneTorch | Self::WallRedstoneTorch => return 7,
             Self::LitRedstoneLamp => return 14,
             _ => {}
         }

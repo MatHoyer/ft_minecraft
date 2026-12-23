@@ -179,13 +179,14 @@ impl Boxes {
             }
             return;
         }
-        if block.base() == Block::Torch {
+        if matches!(block.base(), Block::Torch | Block::RedstoneTorch) {
             // Leaning out of the wall behind it.
             let stick = transform
                 * Mat4::from_translation(Vec3::new(0.0, 0.2, -0.47))
                 * Mat4::from_rotation_x(0.38);
             let mut part = |bottom: f32, top: f32, block, light| {
-                let layer = block_layer(block, IVec3::X);
+                // The top of redstone is plain.
+                let layer = block_layer(block, IVec3::Y);
                 let look = Look {
                     front: layer,
                     rest: layer,
@@ -197,7 +198,11 @@ impl Boxes {
                 self.part(stick, min, max, look);
             };
             part(0.0, 0.5, Block::Planks, light);
-            return part(0.5, 0.625, Block::Glowstone, Light::FULL);
+            return match (block.base(), block.is_on()) {
+                (Block::Torch, _) => part(0.5, 0.625, Block::Glowstone, Light::FULL),
+                (_, true) => part(0.5, 0.625, Block::Redstone, Light::FULL),
+                (_, false) => part(0.5, 0.625, Block::RedstoneLamp, light),
+            };
         }
         if block.base() == Block::Door {
             let is_top = block.other_half() == Some(IVec3::NEG_Y);
@@ -236,6 +241,17 @@ impl Boxes {
         let is_on = block.is_on();
         let middle = place.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
         let ground = Mat4::from_translation((middle - camera_chunk_corner).as_vec3());
+        let quarter = std::f32::consts::FRAC_PI_2;
+        // On a wall, up is away from it.
+        let ground = match block.is_hung() {
+            true => {
+                ground
+                    * Mat4::from_rotation_y(block.turn().unwrap_or(0) as f32 * quarter)
+                    * Mat4::from_translation(Vec3::new(0.0, 0.5, -0.5))
+                    * Mat4::from_rotation_x(quarter)
+            }
+            false => ground,
+        };
         let turn =
             |turn: usize| ground * Mat4::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_2);
         let [stone, cobble, wood] = [Block::Stone, Block::Cobblestone, Block::Planks]
