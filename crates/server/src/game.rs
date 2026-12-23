@@ -384,6 +384,9 @@ impl Game {
             creative: player.creative,
         });
         player.send(ToClient::Time { seconds: self.time });
+        player.send(ToClient::Spawn {
+            position: self.spawn,
+        });
         player.send(self.weather.message());
         player.send_effects();
         player.send_inventory();

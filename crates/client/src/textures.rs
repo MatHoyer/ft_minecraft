@@ -237,6 +237,9 @@ pub fn limits() -> wgpu::Limits {
 pub struct BlockTextures {
     pub layout: wgpu::BindGroupLayout,
     pub bindings: wgpu::BindGroup,
+    images: wgpu::Texture,
+    /// What the images of `DIALS` show now, in parts of a turn.
+    dials: [u8; 2],
 }
 
 impl BlockTextures {
@@ -256,7 +259,57 @@ impl BlockTextures {
             Resource::Sampler(&sampler),
         ];
         let (layout, bindings) = gpu::bind(device, "blocks", &resources);
-        Self { layout, bindings }
+        Self {
+            layout,
+            bindings,
+            images: textures.texture().clone(),
+            dials: [0; 2],
+        }
+    }
+
+    /// Paints compasses and clocks again when they move: everywhere at once, in
+    /// pockets, in hands and on walls.
+    pub fn turn_dials(&mut self, queue: &wgpu::Queue, angles: [f32; 2]) {
+        const STEPS: f32 = 64.0;
+        for (i, block) in DIALS.into_iter().enumerate() {
+            let turns = (angles[i] / std::f32::consts::TAU).rem_euclid(1.0);
+            let step = (turns * STEPS).round() as u8 % STEPS as u8;
+            if step == self.dials[i] {
+                continue;
+            }
+            self.dials[i] = step;
+            let angle = step as f32 / STEPS * std::f32::consts::TAU;
+            let mut image = paint(&|x, y| paint_dial(block, angle, x, y));
+            for level in 0..MIP_LEVELS {
+                let size = SIZE >> level;
+                if level > 0 {
+                    image = halve(&image, size as usize);
+                }
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.images,
+                        mip_level: level,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: 0,
+                            z: block_layer(block, IVec3::Y) as u32,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    image.as_flattened(),
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(size * 4),
+                        rows_per_image: None,
+                    },
+                    wgpu::Extent3d {
+                        width: size,
+                        height: size,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+        }
     }
 }
 
@@ -325,6 +378,35 @@ fn halve(image: &[[u8; 4]], size: usize) -> Vec<[u8; 4]> {
             })
         })
         .collect()
+}
+
+/// Their images change, see `BlockTextures::turn_dials`.
+const DIALS: [Block; 2] = [Block::Compass, Block::Clock];
+
+/// Pointing at `angle`, from the top, clockwise. Its outline never changes.
+fn paint_dial(block: Block, angle: f32, x: i32, y: i32) -> [u8; 4] {
+    let from = glam::Vec2::new(x as f32, y as f32) - 7.5;
+    let ahead = glam::Vec2::new(angle.sin(), -angle.cos());
+    let (along, aside) = (from.dot(ahead), from.perp_dot(ahead).abs());
+    let is_clock = block == Block::Clock;
+    match from.length() {
+        7.6.. => [0; 4],
+        5.8.. if is_clock => opaque(rough([232, 190, 84], x, y, 0.16)),
+        5.8.. => opaque(rough([150, 152, 160], x, y, 0.16)),
+        // Day on one side, night on the other: the top is now.
+        _ if is_clock => opaque(match (along, aside) {
+            (2.0..5.0, ..1.6) => [250, 224, 124],
+            (-5.0..-2.0, ..1.3) => [226, 228, 238],
+            (0.0.., _) => [124, 172, 216],
+            _ => [44, 48, 88],
+        }),
+        _ => opaque(match (along, aside) {
+            (-0.8..0.8, ..0.8) => [70, 70, 78],
+            (0.0..5.4, ..0.9) => [206, 62, 54],
+            (-4.0..0.0, ..0.9) => [120, 122, 132],
+            _ => [222, 216, 200],
+        }),
+    }
 }
 
 fn opaque([r, g, b]: Color) -> [u8; 4] {
@@ -1577,6 +1659,7 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => [0; 4],
             };
         }
+        Block::Compass | Block::Clock => return paint_dial(block, 0.0, x, y),
         Block::ItemFrame => {
             let edge = x.min(15 - x).min(y.min(15 - y));
             return match edge {
@@ -2397,6 +2480,19 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dials_turn_without_changing_their_outline() {
+        let image = |block, angle| paint(&|x, y| paint_dial(block, angle, x, y));
+        let is_red = |angle, x: usize, y: usize| image(Block::Compass, angle)[y * 16 + x][0] == 206;
+        let quarter = std::f32::consts::FRAC_PI_2;
+        assert!(is_red(0.0, 7, 3) && !is_red(0.0, 12, 7) && !is_red(0.0, 7, 12));
+        assert!(is_red(quarter, 12, 7) && !is_red(quarter, 7, 3));
+        for block in DIALS {
+            let holes = |angle| image(block, angle).iter().map(|p| p[3]).collect::<Vec<_>>();
+            assert_eq!(holes(0.0), holes(1.0));
+        }
+    }
 
     #[test]
     fn all_images_fit() {

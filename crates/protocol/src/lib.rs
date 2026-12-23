@@ -175,6 +175,8 @@ wire! {
         Biome { number: u8 },
         /// What is left of the dragon or of a wither, up to 255. 0 without one.
         Boss { left: u8, is_wither: bool },
+        /// Where the world starts, for compasses.
+        Spawn { position: DVec3 },
     }
 
     pub enum Click {

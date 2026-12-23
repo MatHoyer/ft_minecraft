@@ -133,6 +133,7 @@ fn render_with(
                 "sunset" => world::DAY_SECONDS * 0.495,
                 _ => world::MORNING,
             },
+            dials: [0.8, 2.0],
         },
     );
     encoder.copy_texture_to_buffer(
@@ -241,6 +242,7 @@ fn frame_time(
             gloom: 0.0,
             flash: 0.0,
             time: world::MORNING,
+            dials: [0.0; 2],
         };
         renderer.draw(device, queue, &mut encoder, &target, &scene);
         queue.submit([encoder.finish()]);
@@ -1270,7 +1272,8 @@ fn frames_and_stands_are_drawn() {
         (Block::DiamondSword, 1),
         (Block::Air, 0),
         (Block::Chest, 0),
-        (Block::Bread, 0),
+        (Block::Compass, 0),
+        (Block::Clock, 0),
     ];
     for (i, (held, turn)) in shown.into_iter().enumerate() {
         let place = DVec3::new(i as f64 - 1.5, 22.125, -2.94);
