@@ -1,8 +1,8 @@
 //! What is drawn over the world.
 
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS,
-    MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS,
+    INVENTORY_SLOTS, MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 
 use world::Block;
@@ -35,7 +35,9 @@ pub enum Window {
         fire: u8,
         done: u8,
     },
-    Chest,
+    Chest {
+        is_double: bool,
+    },
     /// With a villager, see `offers`.
     Trade,
     /// Every block there is, from this row on.
@@ -53,16 +55,31 @@ const SHADOWS: [Block; 4] = [
     Block::IronBoots,
 ];
 const PANEL_WIDTH: f32 = HAND_SLOTS as f32 * SLOT + 15.0;
-const PANEL_HEIGHT: f32 = 7.0 * SLOT + 40.0;
+
+impl Window {
+    /// How many more rows than the others it has.
+    fn more_rows(self) -> f32 {
+        match self {
+            Self::Chest { is_double: true } => 3.0,
+            _ => 0.0,
+        }
+    }
+
+    fn height(self) -> f32 {
+        (7.0 + self.more_rows()) * SLOT + 40.0
+    }
+}
 
 /// The corner of the inventory screen, and of each slot in it.
 fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let left = ((ui.width - PANEL_WIDTH) / 2.0).floor();
-    let top = ((ui.height - PANEL_HEIGHT) / 2.0).floor();
+    let top = ((ui.height - window.height()) / 2.0).floor();
     let size = match window {
         Window::Inventory => 2,
         Window::Table => 3,
-        Window::Furnace { .. } | Window::Chest | Window::Trade | Window::Creative { .. } => 0,
+        Window::Furnace { .. } | Window::Chest { .. } | Window::Trade | Window::Creative { .. } => {
+            0
+        }
     };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
@@ -74,8 +91,11 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 ((piece % 2) as f32, (piece / 2) as f32 + 0.5)
             }
             ARMOR_START.. => return None,
-            CHEST_START.. if window == Window::Chest => {
+            CHEST_START.. if let Window::Chest { is_double } = window => {
                 let cell = slot - CHEST_START;
+                if cell >= CHEST_SLOTS && !is_double {
+                    return None;
+                }
                 let row = (cell / HAND_SLOTS) as f32;
                 ((cell % HAND_SLOTS) as f32, row - 0.1)
             }
@@ -95,9 +115,12 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 (2.0 + (cell % 3) as f32, (cell / 3) as f32)
             }
             // What can be held is at the bottom.
-            0..HAND_SLOTS => (slot as f32, 6.6),
+            0..HAND_SLOTS => (slot as f32, 6.6 + window.more_rows()),
             _ if matches!(window, Window::Creative { .. }) => return None,
-            _ => ((slot % HAND_SLOTS) as f32, (slot / HAND_SLOTS) as f32 + 2.4),
+            _ => (
+                (slot % HAND_SLOTS) as f32,
+                (slot / HAND_SLOTS) as f32 + 2.4 + window.more_rows(),
+            ),
         };
         let shift = if (GRID_START..RESULT_SLOT).contains(&slot) {
             margin
@@ -114,7 +137,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
 pub fn slot_at(ui: &Ui, window: Window, (x, y): (f32, f32)) -> Option<u8> {
     let (left, top, places) = places(ui, window);
     let is_inside =
-        (left..left + PANEL_WIDTH).contains(&x) && (top..top + PANEL_HEIGHT).contains(&y);
+        (left..left + PANEL_WIDTH).contains(&x) && (top..top + window.height()).contains(&y);
     if !is_inside {
         return Some(OUTSIDE);
     }
@@ -170,12 +193,13 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
     let (left, top, places) = places(ui, window);
     let hovered = slot_at(ui, window, mouse);
     ui.rectangle(0.0, 0.0, ui.width, ui.height, [0, 0, 0, 90]);
-    ui.rectangle(left, top, PANEL_WIDTH, PANEL_HEIGHT, [34, 36, 40, 235]);
+    ui.rectangle(left, top, PANEL_WIDTH, window.height(), [34, 36, 40, 235]);
     let title = match window {
         Window::Inventory => "Crafting",
         Window::Table => "Crafting table",
         Window::Furnace { .. } => "Furnace",
-        Window::Chest => "Chest",
+        Window::Chest { is_double: false } => "Chest",
+        Window::Chest { is_double: true } => "Large chest",
         // See `offers`.
         Window::Trade => "",
         Window::Creative { .. } => "Creative",
@@ -221,7 +245,8 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
             ui.icon(x + margin, y + margin, size, block);
         }
     } else {
-        ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
+        let y = top + 7.0 + (3.4 + window.more_rows()) * SLOT;
+        ui.text(left + 8.0, y, "Inventory", WHITE);
     }
     for (slot, x, y) in places {
         let color = if hovered == Some(slot as u8) {
@@ -632,7 +657,8 @@ mod tests {
                 (Window::Inventory, 4 + 1 + 4),
                 (Window::Table, 9 + 1),
                 (furnace, 3),
-                (Window::Chest, 27),
+                (Window::Chest { is_double: false }, 27),
+                (Window::Chest { is_double: true }, 54),
             ] {
                 let (_, _, places) = places(&ui, window);
                 assert_eq!(places.len(), GRID_START + more);

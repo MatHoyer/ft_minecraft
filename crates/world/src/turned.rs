@@ -2,7 +2,7 @@
 
 use glam::IVec3;
 
-use crate::Block;
+use crate::{Block, World};
 
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
@@ -213,9 +213,43 @@ impl Block {
     }
 }
 
+/// Chests side by side that face the same way open together, two by two.
+/// Returns the first of them, then the other if there is one.
+pub fn chest_pair(world: &World, chest: IVec3) -> (IVec3, Option<IVec3>) {
+    let block = world.block(chest);
+    let facing = block.facing();
+    let right = IVec3::new(facing.z, 0, -facing.x);
+    let is_same = |place: IVec3| block.base() == Block::Chest && world.block(place) == block;
+    let before = (1..).take_while(|i| is_same(chest - right * *i)).count();
+    if before % 2 == 1 {
+        return (chest - right, Some(chest));
+    }
+    (chest, Some(chest + right).filter(|other| is_same(*other)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chests_go_two_by_two() {
+        let mut world = World::default();
+        let air = std::array::from_fn(|_| std::sync::Arc::new(crate::Chunk::filled(Block::Air)));
+        world.columns.insert(glam::IVec2::ZERO, air);
+        let place = |x| IVec3::new(x, 40, 5);
+        for x in 5..8 {
+            world.set_block(place(x), Block::Chest);
+        }
+        world.set_block(place(8), Block::ChestEast);
+        for x in [5, 6] {
+            assert_eq!(chest_pair(&world, place(x)), (place(5), Some(place(6))));
+        }
+        for x in [7, 8] {
+            assert_eq!(chest_pair(&world, place(x)), (place(x), None));
+        }
+        world.set_block(place(5), Block::Air);
+        assert_eq!(chest_pair(&world, place(7)), (place(6), Some(place(7))));
+    }
 
     #[test]
     fn turning_and_opening_keep_the_block() {

@@ -31,7 +31,8 @@ pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
 pub const FURNACE_START: usize = CARRIED_SLOT + 1;
 pub const CHEST_START: usize = FURNACE_START + 3;
 pub const CHEST_SLOTS: usize = 27;
-pub const ARMOR_START: usize = CHEST_START + CHEST_SLOTS;
+/// Two chests can be open together.
+pub const ARMOR_START: usize = CHEST_START + 2 * CHEST_SLOTS;
 pub const SHOWN_SLOTS: usize = ARMOR_START + 4;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;

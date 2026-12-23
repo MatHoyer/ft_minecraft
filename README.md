@@ -70,7 +70,7 @@ When you die, what you had stays there for 5 minutes.
 | Right button on a door or a fence gate | Open or close it |
 | Forward or space on a ladder | Climb. Left shift holds on to it |
 | Right button on a bed | Come back there after dying. At night, once everyone does it, the sun rises |
-| Right button on a chest | 27 more slots, shared with friends |
+| Right button on a chest | 27 more slots, shared with friends. Two side by side that face the same way have 54 |
 | Right button on a furnace | Smelting: ore above, coal or wood below |
 | In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |
 | Right button (hold) with food | Eat. With 9 legs of meat or more, wounds heal |

@@ -3,8 +3,8 @@
 
 use glam::IVec3;
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_START, Click, FURNACE_START, GRID_START, HAND_SLOTS,
-    INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, Click, FURNACE_START, GRID_START,
+    HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 use world::{Block, Power, Recipe};
 
@@ -20,7 +20,8 @@ pub enum Window {
     /// With the whole grid.
     Table,
     Furnace(IVec3),
-    Chest(IVec3),
+    /// And the one next to it.
+    Chest(IVec3, Option<IVec3>),
     /// With this villager.
     Trade(u32),
     /// The table there.
@@ -86,7 +87,15 @@ impl Pockets {
     }
 
     pub fn show_chest(&mut self, stacks: &[Stack]) {
-        self.slots[CHEST_START..ARMOR_START].clone_from_slice(stacks);
+        self.slots[CHEST_START..CHEST_START + stacks.len()].clone_from_slice(stacks);
+    }
+
+    fn chest_slots(&self) -> usize {
+        match self.window {
+            Window::Chest(_, None) => CHEST_SLOTS,
+            Window::Chest(_, Some(_)) => 2 * CHEST_SLOTS,
+            _ => 0,
+        }
     }
 
     /// From head to feet. Air for what isn't there.
@@ -256,7 +265,7 @@ impl Pockets {
                     Window::Table => true,
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
                     Window::Furnace(_)
-                    | Window::Chest(_)
+                    | Window::Chest(..)
                     | Window::Trade(_)
                     | Window::Enchant(_) => false,
                 }
@@ -266,7 +275,7 @@ impl Pockets {
                 let fits = carried.count == 0 || armor_slot(carried.block) == Some(slot);
                 self.window == Window::Inventory && fits
             }
-            CHEST_START.. => matches!(self.window, Window::Chest(_)),
+            CHEST_START.. => slot - CHEST_START < self.chest_slots(),
             FURNACE_START.. => {
                 // Only what burns can be put with the fuel.
                 let carried = &self.slots[CARRIED_SLOT];
@@ -325,8 +334,8 @@ impl Pockets {
                     return;
                 }
             }
-            0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(_)) => {
-                CHEST_START..ARMOR_START
+            0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(..)) => {
+                CHEST_START..CHEST_START + self.chest_slots()
             }
             0..INVENTORY_SLOTS
                 if self.window == Window::Inventory
@@ -596,7 +605,8 @@ mod tests {
                 pockets.window = [
                     Window::Table,
                     Window::Furnace(IVec3::ZERO),
-                    Window::Chest(IVec3::ZERO),
+                    Window::Chest(IVec3::ZERO, None),
+                    Window::Chest(IVec3::ZERO, Some(IVec3::X)),
                 ][slot as usize % 3];
             }
             let click = [LEFT, RIGHT, SHIFT][(random >> 20) as usize % 3].clone();

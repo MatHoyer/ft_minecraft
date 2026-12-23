@@ -310,11 +310,16 @@ impl Game {
                             self.show_furnace(position);
                         }
                     }
-                    Window::Chest(position) => {
-                        if let Some(stacks) = self.chests.get_mut(&position) {
-                            stacks.clone_from_slice(player.pockets.chest());
-                            self.show_chest(position);
+                    Window::Chest(first, second) => {
+                        let halves = player.pockets.chest().as_chunks::<CHEST_SLOTS>().0;
+                        for (chest, half) in [Some(first), second].into_iter().flatten().zip(halves)
+                        {
+                            if let Some(stacks) = self.chests.get_mut(&chest) {
+                                stacks.clone_from_slice(half);
+                            }
                         }
+                        self.show_chest(first);
+                        second.into_iter().for_each(|chest| self.show_chest(chest));
                     }
                     Window::Inventory | Window::Table | Window::Trade(_) | Window::Enchant(_) => {}
                 }
@@ -335,9 +340,11 @@ impl Game {
                 } else if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
                 } else if kind.base() == Block::Chest {
-                    player.pockets.window = Window::Chest(block);
-                    self.fill_chest(block);
-                    self.show_chest(block);
+                    let (first, second) = world::chest_pair(&self.world, block);
+                    player.pockets.window = Window::Chest(first, second);
+                    self.fill_chest(first);
+                    second.into_iter().for_each(|chest| self.fill_chest(chest));
+                    self.show_chest(first);
                 } else if kind.is_furnace() {
                     player.pockets.window = Window::Furnace(block);
                     self.furnaces.entry(block).or_default();
@@ -1071,14 +1078,21 @@ impl Game {
 
     /// Tells those who look into it: friends can share one.
     fn show_chest(&mut self, position: IVec3) {
-        let Some(stacks) = self.chests.get(&position) else {
-            return;
-        };
         for player in &mut self.players {
-            if player.pockets.window == Window::Chest(position) {
-                player.pockets.show_chest(stacks);
-                player.send_inventory();
+            let Window::Chest(first, second) = player.pockets.window else {
+                continue;
+            };
+            if first != position && second != Some(position) {
+                continue;
             }
+            let halves = [Some(first), second].into_iter().flatten();
+            let stacks: Vec<Stack> = halves
+                .filter_map(|chest| self.chests.get(&chest))
+                .flatten()
+                .cloned()
+                .collect();
+            player.pockets.show_chest(&stacks);
+            player.send_inventory();
         }
     }
 
@@ -1122,8 +1136,12 @@ impl Game {
     /// What was in a furnace or a chest falls on the ground.
     fn empty(&mut self, position: IVec3, stacks: Vec<Stack>) {
         for index in 0..self.players.len() {
-            let window = self.players[index].pockets.window;
-            if window == Window::Furnace(position) || window == Window::Chest(position) {
+            let is_there = match self.players[index].pockets.window {
+                Window::Furnace(place) => place == position,
+                Window::Chest(first, second) => first == position || second == Some(position),
+                _ => false,
+            };
+            if is_there {
                 self.close_pockets(index);
             }
         }
@@ -3386,6 +3404,24 @@ mod tests {
         game.act(0, click(chest + 26, protocol::Click::Left {}));
         game.save();
         assert_eq!(game.save.load_chests()[&block][26].count, 10);
+
+        // With another one next to it, they open together. Each keeps its things.
+        let other = block + IVec3::X;
+        game.set_block(other, Block::Chest);
+        for index in 0..2 {
+            game.act(index, ToServer::Open { block: other });
+        }
+        game.act(0, click(chest + 26, protocol::Click::Left {}));
+        game.act(0, click(chest + 53, protocol::Click::Left {}));
+        assert_eq!(game.players[1].pockets.chest()[53].count, 10);
+        assert_eq!(game.chests[&other][26].count, 10);
+        game.act(1, click(chest + 53, protocol::Click::Left {}));
+        game.act(1, click(chest + 26, protocol::Click::Left {}));
+        assert_eq!(game.chests[&block][26].count, 10);
+        game.set_block(other, Block::Air);
+        assert!(game.items.is_empty());
+        assert_eq!(game.players[0].pockets.window, Window::Inventory);
+        game.act(0, ToServer::Open { block });
 
         game.set_block(block, Block::Air);
         assert!(game.chests.is_empty());

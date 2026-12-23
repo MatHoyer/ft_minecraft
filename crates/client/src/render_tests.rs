@@ -787,6 +787,21 @@ fn new_screens_are_drawn() {
         &ui,
         "creative",
     );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let window = hud::Window::Chest { is_double: true };
+    for (i, slot) in slots[protocol::CHEST_START..].iter_mut().enumerate() {
+        *slot = Stack::new(Block::Lapis, i as u32 + 1);
+    }
+    hud::pockets(&mut ui, &slots, window, mouse);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "chests",
+    );
 }
 
 #[test]
