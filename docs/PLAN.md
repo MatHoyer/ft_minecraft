@@ -101,6 +101,7 @@ Part 6, a richer world:
 47. [x] Horses
 48. [x] Names that nobody can steal, and a menu that remembers the password
 49. [x] Lava that lights fires
+50. [x] Witches
 
 ## Rules
 

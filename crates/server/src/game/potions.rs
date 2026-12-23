@@ -5,7 +5,7 @@ use protocol::{Noise, Stack, ToClient};
 use world::{Block, Effect};
 
 use super::Game;
-use crate::pockets::Window;
+use crate::{monsters::MonsterKind, pockets::Window};
 
 /// How far a thrown potion goes.
 const SPLASH: f64 = 4.0;
@@ -47,6 +47,25 @@ impl Game {
         }
     }
 
+    /// What a witch throws at someone. `player` is their place in the list of
+    /// targets: wolves come after the players.
+    pub(super) fn pick_potion(&self, witch: DVec3, player: usize, luck: u32) -> Block {
+        let Some(player) = self.players.get(player) else {
+            return Block::SplashHarmingPotion;
+        };
+        let has = |effect| player.effects.level(effect) > 0;
+        let away = player.body.position.distance(witch);
+        if away >= 8.0 && !has(Effect::Slowness) {
+            Block::SplashSlownessPotion
+        } else if player.health >= 8 && !has(Effect::Poison) {
+            Block::SplashPoisonPotion
+        } else if away <= 3.0 && !has(Effect::Weakness) && luck.is_multiple_of(4) {
+            Block::SplashWeaknessPotion
+        } else {
+            Block::SplashHarmingPotion
+        }
+    }
+
     /// A thrown potion breaks.
     pub(super) fn splash(&mut self, place: DVec3, potion: Block, power: u8) {
         self.make_noise(Noise::Break {}, place);
@@ -73,6 +92,11 @@ impl Game {
         }
         for monster in &mut self.monsters {
             let share = share(monster.body.position, monster.body.height);
+            // They are used to it.
+            let share = match (monster.kind, effect) {
+                (MonsterKind::Witch, Effect::Harming) => share * 0.15,
+                _ => share,
+            };
             let level = effect.level(power);
             // The dead are healed by what kills the others.
             let effect = match (effect, monster.kind.is_undead()) {
@@ -147,8 +171,8 @@ mod tests {
     use super::*;
     use crate::{
         hunger::{MOST, RESERVE},
-        monsters::{Monster, MonsterKind},
-        network::Outbox,
+        monsters::Monster,
+        network::{Event, Outbox},
         player::Player,
         save::{Save, SavedPlayer},
         shots::ShotKind,
@@ -293,6 +317,46 @@ mod tests {
             .map(|monster| monster.tick(&game.world, &targets, false, 0.05))
             .map(|deed| deed == crate::monsters::Deed::Die);
         assert_eq!(ends.collect::<Vec<_>>(), [true, false]);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn witches_pick_potions_and_throw_them_at_us() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_witch_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: true,
+        });
+        let message = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message { client: 1, message });
+        let bob = DVec3::new(5.5, 32.0, 5.5);
+        game.players[0].body.position = bob;
+        let (near, far) = (bob + DVec3::X * 2.0, bob + DVec3::X * 9.0);
+        assert_eq!(game.pick_potion(far, 0, 1), Block::SplashSlownessPotion);
+        assert_eq!(game.pick_potion(near, 0, 1), Block::SplashPoisonPotion);
+        game.affect(0, Effect::Poison, PLAIN, 1.0);
+        assert_eq!(game.pick_potion(near, 0, 1), Block::SplashHarmingPotion);
+        assert_eq!(game.pick_potion(near, 0, 4), Block::SplashWeaknessPotion);
+        assert_eq!(game.pick_potion(near, 9, 4), Block::SplashHarmingPotion);
+
+        let (id, kind) = (90, MonsterKind::Witch);
+        game.monsters.push(Monster::new(id, kind, far));
+        for _ in 0..20 * 3 {
+            game.move_monsters(0.05);
+            game.move_shots(0.05);
+        }
+        assert!(game.players[0].effects.level(Effect::Slowness) > 0);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

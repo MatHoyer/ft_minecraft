@@ -206,6 +206,7 @@ wire! {
         Chime { },
         Splash { },
         Roar { },
+        Cackle { },
     }
 
     pub enum Species {
@@ -238,6 +239,8 @@ wire! {
         /// Swells when about to explode.
         Creeper { swelling: bool },
         Skeleton { },
+        /// Nothing in hand, or a potion while drinking.
+        Witch { held: Block },
         Spider { },
         Enderman { angry: bool },
         Piglin { angry: bool },

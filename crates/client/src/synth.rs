@@ -34,6 +34,7 @@ pub enum Effect {
     Squish,
     Roar,
     Hum,
+    Cackle,
     Chime,
 }
 
@@ -77,6 +78,7 @@ fn loudness(effect: Effect) -> f32 {
         | Effect::Snort
         | Effect::Squish
         | Effect::Hum
+        | Effect::Cackle
         | Effect::Chime
         | Effect::Cluck
         | Effect::Eat => 0.1,
@@ -230,6 +232,14 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
         Effect::Chime => play(0.5, &mut |t, _, turn| {
             let bell = tone(turn, 1046.0) * 0.7 + (t * 2093.0 * std::f32::consts::TAU).sin() * 0.2;
             bell * (-t * 9.0).exp() * (t * 200.0).min(1.0)
+        }),
+        // Four short laughs, lower and lower.
+        Effect::Cackle => play(0.72, &mut |t, _, turn| {
+            let laugh = (t / 0.18).floor();
+            let part = t / 0.18 - laugh;
+            let pitch = 330.0 - laugh * 28.0 - part * 60.0;
+            let voice = tone(turn, pitch);
+            (voice + voice.powi(3) * 0.4) * (part * std::f32::consts::PI).sin().powi(2)
         }),
         Effect::Hum => play(0.45, &mut |t, part, turn| {
             // "Hrmm", through the nose.
@@ -566,7 +576,7 @@ mod tests {
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
             Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Squish, Roar, Hum,
-            Chime, Bark,
+            Chime, Bark, Cackle,
         ]
         .into_iter()
         .enumerate()

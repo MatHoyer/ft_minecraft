@@ -440,6 +440,10 @@ fn creatures_and_broken_blocks_are_drawn() {
         wolf(false, false),
         wolf(true, true),
         wolf(true, false),
+        EntityKind::Witch {
+            held: Block::HealingPotion,
+        },
+        EntityKind::Witch { held: Block::Air },
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
