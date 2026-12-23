@@ -24,7 +24,10 @@ impl Block {
             || self.armor().is_some()
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
-            || self == Self::PumpkinSeeds
+            || matches!(
+                self,
+                Self::PumpkinSeeds | Self::Elytra | Self::FireworkRocket
+            )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))
             || (Self::EndCrystal as u16..=Self::PoppedChorusFruit as u16).contains(&(self as u16))
@@ -36,7 +39,7 @@ impl Block {
     /// How many fit in a slot.
     pub fn most_in_slot(self) -> u32 {
         match self {
-            Self::Shears | Self::Bow => 1,
+            Self::Shears | Self::Bow | Self::Elytra => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket => 16,
             _ if self.is_bottled() => 1,
@@ -86,9 +89,8 @@ impl Block {
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
             | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable
-            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand => {
-                Some(Tool::Pickaxe)
-            }
+            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
+            | EndStoneBrick | PurpurPillar => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -159,7 +161,7 @@ impl Block {
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
                 Some(WoodPickaxe)
             }
-            RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
+            RedClay | OrangeClay | PaleClay | EndStoneBrick | PurpurPillar => Some(WoodPickaxe),
             IronOre | LapisOre => Some(StonePickaxe),
             GoldOre | DiamondOre | RedstoneOre => Some(IronPickaxe),
             Obsidian => Some(DiamondPickaxe),

@@ -67,6 +67,8 @@ fn without_accent(letter: char) -> char {
     }
 }
 
+const SECONDS_OF_ROCKET: f64 = 1.2;
+
 /// What happens on this computer. The server decides the rest.
 pub struct Game {
     pub player: Player,
@@ -101,6 +103,8 @@ pub struct Game {
     /// Of the last villager we talked to.
     offers: Vec<Offer>,
     burning: bool,
+    /// What the server knows.
+    was_gliding: bool,
     effects: Effects,
     /// Seconds spent in a portal.
     portal: f64,
@@ -154,6 +158,7 @@ impl Game {
             experience: (0, 0),
             offers: Vec::new(),
             burning: false,
+            was_gliding: false,
             effects: Effects::default(),
             portal: 0.0,
             eating: 0.0,
@@ -188,6 +193,11 @@ impl Game {
         let blocks = self
             .player
             .update(&self.terrain.world, &self.held_keys, seconds) as f32;
+        if self.player.gliding != self.was_gliding {
+            self.was_gliding = self.player.gliding;
+            let gliding = self.was_gliding;
+            self.connection.send(ToServer::Glide { gliding });
+        }
         if world::fall_damage(blocks) > 0 {
             self.connection.send(ToServer::Land { blocks });
         }
@@ -309,7 +319,11 @@ impl Game {
                 self.terrain.set_block(position, block);
             }
             ToClient::Entities { entities } => self.creatures.receive(entities),
-            ToClient::Inventory { slots } => self.inventory = slots,
+            ToClient::Inventory { slots } => {
+                let back = slots.get(protocol::ARMOR_START + 1);
+                self.player.has_wings = back.is_some_and(Stack::can_glide);
+                self.inventory = slots;
+            }
             ToClient::Furnace { fire, done } => {
                 if let Some(pockets) = &mut self.pockets {
                     pockets.window = match pockets.window {
@@ -510,7 +524,16 @@ impl Game {
             self.held_button = None;
             return self.connection.send(ToServer::UseOn { block: hit.block });
         }
-        if button == MouseButton::Right && self.in_hand().armor().is_some() {
+        if button == MouseButton::Right && self.in_hand() == Block::FireworkRocket {
+            self.held_button = None;
+            if self.player.gliding {
+                self.player.boost = SECONDS_OF_ROCKET;
+                self.shoot(1.0);
+            }
+            return;
+        }
+        let is_worn = self.in_hand().armor().is_some() || self.in_hand() == Block::Elytra;
+        if button == MouseButton::Right && is_worn {
             self.held_button = None;
             let slot = self.selected as u8;
             return self.connection.send(ToServer::Wear { slot });
@@ -794,6 +817,7 @@ impl Game {
         match key {
             KeyCode::KeyF if self.player.creative => self.player.flying = !self.player.flying,
             KeyCode::KeyF => self.message = ("Only in creative mode".into(), SECONDS_OF_MESSAGE),
+            KeyCode::Space if self.pockets.is_none() => self.player.open_wings(),
             KeyCode::KeyQ => self.throw(),
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {

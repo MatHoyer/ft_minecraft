@@ -84,6 +84,7 @@ enum Shape {
     Stem,
     Flower,
     Stand,
+    Rod,
 }
 
 impl Block {
@@ -108,6 +109,7 @@ impl Block {
             Self::ChorusPlant => Some(Shape::Stem),
             Self::ChorusFlower => Some(Shape::Flower),
             Self::BrewingStand => Some(Shape::Stand),
+            Self::EndRod => Some(Shape::Rod),
             _ => STAIRS
                 .iter()
                 .find(|(_, low, top)| *low == flat || *top == flat)
@@ -274,6 +276,7 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             part([1, 0, 1], [7, 2, 7]),
             part([1, 0, 9], [7, 2, 15]),
         ],
+        Some(Shape::Rod) => vec![part([6, 0, 6], [10, 1, 10]), part([7, 1, 7], [9, 16, 9])],
         Some(Shape::Flower) => vec![part([2, 0, 2], [14, 14, 14])],
         Some(Shape::Stem) => {
             let is_ground = |side| side == IVec3::NEG_Y && beside(side) == Block::EndStone;

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glam::{DVec3, IVec3, Vec3Swizzles};
+use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{Armor, Entity, EntityKind, Species};
 use world::{Block, CHUNK_SIZE, Chunk, World, columns_around};
 use worldgen::Generator;
@@ -398,6 +398,7 @@ fn creatures_and_broken_blocks_are_drawn() {
     let kinds = [
         EntityKind::Player {
             hidden: false,
+            gliding: false,
             held: Block::IronPickaxe,
             armor: Armor {
                 helmet: Block::IronHelmet,
@@ -722,6 +723,58 @@ fn an_outer_island_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_city_of_the_end_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let far = IVec2::new((world::Realm::End.center() + 3000) / CHUNK_SIZE, 0);
+    let city = columns_around(6)
+        .into_iter()
+        .filter_map(|square| worldgen::City::near(42, far + square * 16))
+        .find(|city| city.ship_chest().is_some())
+        .unwrap();
+    let ship = city.ship_chest().unwrap().as_dvec3();
+    let line = (ship - city.center.as_dvec3()).with_y(0.0) / 2.0;
+    let aside = DVec3::new(line.z, 0.0, -line.x).normalize() * 44.0;
+    let middle = city.center.as_dvec3() + line;
+    let place = middle + aside + DVec3::Y * 26.0;
+    let mut terrain = Terrain::new();
+    load(&mut terrain, Generator::new(42), place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    let look = -aside;
+    camera.turn((look.x as f32).atan2(-look.z as f32), -0.2);
+    let mut creatures = Creatures::default();
+    let right = line.normalize();
+    let flyer = |i: u32, side: f64, gliding| Entity {
+        id: i,
+        kind: EntityKind::Player {
+            hidden: false,
+            gliding,
+            held: Block::FireworkRocket,
+            armor: Armor {
+                helmet: Block::Air,
+                chestplate: Block::Elytra,
+                leggings: Block::Air,
+                boots: Block::Air,
+            },
+        },
+        position: place - aside.normalize() * 4.0 + right * side - DVec3::Y * 2.0,
+        yaw: camera.yaw + 0.5,
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    creatures.receive(vec![flyer(1, -1.5, true), flyer(2, 1.8, false)]);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "city");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_village_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
@@ -891,6 +944,13 @@ fn new_screens_are_drawn() {
         &ui,
         "potions",
     );
+    let mut menu = crate::menu::Menu::new("Alice".into());
+    menu.key(winit::keyboard::KeyCode::Tab, None);
+    for letter in ["s", "e", "c", "r"] {
+        menu.key(winit::keyboard::KeyCode::KeyA, Some(letter));
+    }
+    let ui = menu.ui((WIDTH, HEIGHT));
+    render_with(&device, &queue, &mut renderer, &camera, &boxes, &ui, "menu");
 }
 
 #[test]

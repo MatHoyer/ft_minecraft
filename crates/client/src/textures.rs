@@ -344,6 +344,14 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         };
         return opaque(rough(color, x, y, 0.2));
     }
+    if block == EndRod {
+        return match (side, x, y) {
+            (Side::Around, 7 | 8, 1..14) => opaque([244, 236, 226]),
+            (Side::Around, 5..11, 14 | 15) => opaque(rough([150, 118, 150], x, y, 0.12)),
+            (Side::Around, ..) => [0; 4],
+            _ => opaque(rough([240, 230, 222], x, y, 0.06)),
+        };
+    }
     if block.is_shaped() {
         // What it looks like from the side: in the world, it has its material.
         let is_there = match block {
@@ -468,6 +476,22 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let is_line = x % 8 == 0 || y % 8 == 0;
             let light = if is_line { 0.86 } else { 1.0 };
             opaque(rough(shade([170, 126, 170], light), x, y, 0.14))
+        }
+        PurpurPillar => {
+            let is_end = side != Side::Around && (x.min(15 - x).min(y.min(15 - y)) < 2);
+            let is_groove = side == Side::Around && x % 4 == 0;
+            let light = if is_end || is_groove { 0.84 } else { 1.02 };
+            opaque(rough(shade([174, 130, 174], light), x, y, 0.12))
+        }
+        EndStoneBrick => {
+            let shift = if y / 4 % 2 == 0 { 0 } else { 4 };
+            let is_joint = y % 4 == 3 || (x + shift) % 8 == 7;
+            let color = if is_joint {
+                [196, 198, 144]
+            } else {
+                [224, 226, 172]
+            };
+            opaque(rough(color, x, y, 0.1))
         }
         EndPortal | EndGateway => {
             let star = random(x, y, 38);
@@ -1108,6 +1132,25 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 9 | 10 => [206, 226, 236, 255],
                 _ => [0; 4],
             };
+        }
+        Block::Elytra => {
+            let away = (x * 2 - 15).abs() / 2;
+            // Two wings that part toward the bottom.
+            let is_wing = (2..14).contains(&y) && away <= 2 + y / 3 && away >= (y - 4) / 3;
+            let light = if (away + y) % 4 == 0 { 0.84 } else { 1.0 };
+            let color = rough(shade([164, 156, 178], light), x, y, 0.12);
+            return if is_wing { opaque(color) } else { [0; 4] };
+        }
+        Block::FireworkRocket => {
+            let is_body = (6..10).contains(&x) && (4..12).contains(&y);
+            let is_tip = (1..4).contains(&y) && (x * 2 - 15).abs() < y * 2;
+            let color = match (is_body, is_tip) {
+                (true, _) if (x + y) % 4 < 2 => [226, 222, 214],
+                (true, _) | (_, true) => [206, 86, 80],
+                _ if x == 8 && y >= 12 => [138, 104, 70],
+                _ => return [0; 4],
+            };
+            return opaque(rough(color, x, y, 0.1));
         }
         Block::GhastTear => {
             let wide = if y < 9 { (y - 2) / 2 } else { 13 - y };

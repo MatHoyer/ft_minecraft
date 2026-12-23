@@ -12,7 +12,7 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -85,6 +85,8 @@ wire! {
         Wear { slot: u8 },
         /// Touched the ground after falling this many blocks.
         Land { blocks: f32 },
+        /// Opened their wings, or closed them.
+        Glide { gliding: bool },
         /// To everyone, or a command after a `/`.
         Say { text: String },
         /// Before joining, if the player typed one.
@@ -184,7 +186,7 @@ wire! {
 
     pub enum EntityKind {
         /// Only what they wear and hold is seen when they are hidden.
-        Player { held: Block, armor: Armor, hidden: bool },
+        Player { held: Block, armor: Armor, hidden: bool, gliding: bool },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },

@@ -22,6 +22,12 @@ impl Stack {
         }
     }
 
+    /// Wings never break, but stop working just before.
+    pub fn can_glide(&self) -> bool {
+        let most = Block::Elytra.durability().unwrap_or(0);
+        self.block == Block::Elytra && self.count > 0 && self.wear + 1 < most
+    }
+
     /// 0 without it.
     pub fn level(&self, power: Power) -> u8 {
         let place = self.block.powers().iter().position(|p| *p == Some(power));

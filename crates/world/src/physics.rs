@@ -51,6 +51,10 @@ pub struct Motion {
     pub jump: bool,
     pub dive: bool,
     pub fly: bool,
+    /// Where they look, with their wings open.
+    pub glide: Option<DVec3>,
+    /// Pushed by a rocket. Only when gliding.
+    pub boost: bool,
 }
 
 impl Body {
@@ -84,6 +88,7 @@ impl Body {
     pub fn step(&mut self, world: &World, motion: Motion, seconds: f64) {
         let middle = self.soak(world);
         let in_liquid = self.in_water || self.in_lava;
+        let before_all = self.velocity;
         let mut motion = motion;
         if self.in_water && !motion.fly {
             motion.walk =
@@ -139,6 +144,10 @@ impl Body {
             travel_y = Some((before + self.velocity.y) / 2.0 * seconds);
         }
 
+        if let Some(look) = motion.glide {
+            self.velocity = glide(before_all, look, motion.boost, seconds);
+            travel_y = None;
+        }
         let mut travel = self.velocity * seconds;
         travel.y = travel_y.unwrap_or(travel.y);
         let pieces = (travel.abs().max_element() / MAX_STEP).ceil().max(1.0);
@@ -266,6 +275,38 @@ impl Body {
     }
 }
 
+/// The new speed of someone with open wings. The numbers are those of Minecraft,
+/// which counts in blocks per tick.
+fn glide(velocity: DVec3, look: DVec3, boost: bool, seconds: f64) -> DVec3 {
+    const TICKS: f64 = 20.0;
+    let ticks = seconds * TICKS;
+    let mut speed = velocity / TICKS;
+    let flat = look.with_y(0.0);
+    let ahead = flat.normalize_or_zero();
+    let lift = flat.length_squared();
+    let along = speed.with_y(0.0).length();
+    speed.y += 0.08 * (0.75 * lift - 1.0) * ticks;
+    // Falling pushes forward.
+    if speed.y < 0.0 {
+        let push = speed.y * -0.1 * lift * ticks;
+        speed += ahead * push + DVec3::Y * push;
+    }
+    // Looking up trades speed for height.
+    if look.y > 0.0 {
+        let push = along * look.y * 0.04 * ticks;
+        speed += DVec3::Y * push * 3.2 - ahead * push;
+    }
+    // Turns toward where we look.
+    let turn = (0.1 * ticks).min(1.0);
+    speed.x += (ahead.x * along - speed.x) * turn;
+    speed.z += (ahead.z * along - speed.z) * turn;
+    if boost {
+        speed += (look * 0.1 + (look * 1.5 - speed) * 0.5) * ticks.min(1.0);
+    }
+    speed *= DVec3::new(0.99, 0.98, 0.99).map(|kept| kept.powf(ticks));
+    (speed * TICKS).clamp_length_max(MAX_FALL_SPEED)
+}
+
 /// What a ray hits first.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
@@ -381,6 +422,37 @@ mod tests {
             walk: DVec3::X * x,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn wings_carry_far_and_rockets_lift() {
+        let fly = |pitch: f64, boost: bool, frames: u32, per_second: f64| {
+            let mut velocity = DVec3::new(4.0, -2.0, 0.0);
+            let mut travel = DVec3::ZERO;
+            let look = DVec3::new(pitch.cos(), pitch.sin(), 0.0);
+            for _ in 0..frames {
+                velocity = glide(velocity, look, boost, 1.0 / per_second);
+                travel += velocity / per_second;
+            }
+            (travel, velocity)
+        };
+        let (travel, velocity) = fly(-0.05, false, 60 * 20, 60.0);
+        let ratio = travel.x / -travel.y;
+        assert!(
+            (6.0..14.0).contains(&ratio),
+            "{ratio} blocks for each one down"
+        );
+        assert!(velocity.x > 5.0 && velocity.y < 0.0, "{velocity}");
+        // The same on slow computers.
+        let (slow, _) = fly(-0.05, false, 20 * 20, 20.0);
+        assert!(
+            slow.distance(travel) < travel.length() * 0.1,
+            "{slow} {travel}"
+        );
+        let (travel, velocity) = fly(0.6, true, 60, 60.0);
+        assert!(travel.y > 8.0 && velocity.length() > 25.0, "{travel}");
+        let (_, velocity) = fly(-1.5, false, 60 * 20, 60.0);
+        assert!(velocity.length() <= MAX_FALL_SPEED + 0.01);
     }
 
     #[test]

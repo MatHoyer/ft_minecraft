@@ -408,11 +408,16 @@ pub enum Block {
     JackOLanternEast,
     JackOLanternNorth,
     JackOLanternWest,
+    EndStoneBrick,
+    PurpurPillar,
+    EndRod,
+    Elytra,
+    FireworkRocket,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 404] = {
+    pub const ALL: [Self; 409] = {
         use Block::*;
         [
             Air,
@@ -819,6 +824,11 @@ impl Block {
             JackOLanternEast,
             JackOLanternNorth,
             JackOLanternWest,
+            EndStoneBrick,
+            PurpurPillar,
+            EndRod,
+            Elytra,
+            FireworkRocket,
         ]
     };
 
@@ -922,8 +932,9 @@ impl Block {
         use Block::*;
         match self.material() {
             Bedrock | EndFrame | FullEndFrame | EndGateway => f64::INFINITY,
-            EndStone | DragonEgg => 3.0,
-            Purpur => 1.5,
+            EndStone | EndStoneBrick | DragonEgg => 3.0,
+            Purpur | PurpurPillar => 1.5,
+            EndRod => 0.0,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
@@ -980,7 +991,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::JackOLanternWest),
+            Some(&Block::FireworkRocket),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

@@ -17,7 +17,7 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
     VIEW_COLUMNS, World, background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Biome, Generator, Stronghold};
+use worldgen::{ARRIVAL, Biome, City, Generator, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
@@ -511,6 +511,9 @@ impl Game {
                     self.wound(index, damage);
                 }
             }
+            ToServer::Glide { gliding } => {
+                player.gliding = gliding && player.pockets.wings().is_some();
+            }
             ToServer::Say { text } => self.say(index, &text),
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
@@ -826,6 +829,12 @@ impl Game {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
                 stacks[slot] = treasure(position, self.luck());
+            }
+            let column = world::split(position).0.xz();
+            let city =
+                City::near(self.save.seed, column).filter(|_| Realm::at(position.x) == Realm::End);
+            if city.and_then(|city| city.ship_chest()) == Some(position) {
+                stacks[CHEST_SLOTS / 2] = Stack::new(Block::Elytra, 1);
             }
         }
         self.chests.insert(position, stacks);
@@ -2030,6 +2039,10 @@ impl Game {
                 let speed = look * 14.0 + DVec3::Y * 3.0;
                 self.shoot(ShotKind::Splash(potion, power), eyes, speed, id);
             }
+            Block::FireworkRocket if player.gliding => {
+                player.take_from_hand();
+                self.make_noise(Noise::Shoot {}, eyes);
+            }
             Block::EnderPearl => {
                 player.take_from_hand();
                 self.shoot(ShotKind::Pearl, eyes, look * PEARL_SPEED, id);
@@ -2841,8 +2854,23 @@ fn treasure(chest: IVec3, luck: u32) -> Stack {
         (IronIngot, 2),
         (Emerald, 2),
     ];
+    let city = [
+        (GoldIngot, 7),
+        (IronIngot, 8),
+        (Diamond, 6),
+        (Diamond, 6),
+        (Emerald, 6),
+        (EnderPearl, 4),
+        (FireworkRocket, 12),
+        (FireworkRocket, 12),
+        (DiamondSword, 1),
+        (DiamondPickaxe, 1),
+        (DiamondHelmet, 1),
+        (DiamondBoots, 1),
+    ];
     let all = match Realm::at(chest.x) {
         Realm::Nether => &fortress[..],
+        Realm::End => &city,
         // Under the sea level.
         _ if chest.y < 60 => &stronghold,
         _ => &house,
@@ -3708,6 +3736,64 @@ mod tests {
         assert_eq!(game.items[0].stack.count, 10);
         assert_eq!(game.players[0].pockets.window, Window::Inventory);
         drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn ships_of_the_end_have_wings_that_wear_out() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_wings_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let far = IVec2::new((Realm::End.center() + 3000) / world::CHUNK_SIZE, 0);
+        let chest = world::columns_around(6)
+            .into_iter()
+            .filter_map(|square| City::near(42, far + square * 16))
+            .find_map(|city| city.ship_chest())
+            .unwrap();
+        game.fill_chest(chest);
+        let wings = game.chests[&chest]
+            .iter()
+            .find(|s| s.block == Block::Elytra);
+        let wings = wings.unwrap().clone();
+        assert!(wings.can_glide());
+
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_local: false,
+        });
+        let hello = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message {
+            client: 1,
+            message: hello,
+        });
+        let player = &mut game.players[0];
+        player.pockets.give(Stack::new(Block::FireworkRocket, 5));
+        player.pockets.give(wings);
+        let glide = |game: &mut Game| game.act(0, ToServer::Glide { gliding: true });
+        glide(&mut game);
+        assert!(!game.players[0].gliding, "not on the back");
+        game.act(0, ToServer::Shoot { power: 1.0 });
+        assert_eq!(game.players[0].pockets.stack(0).count, 5, "on the ground");
+        game.act(0, ToServer::Wear { slot: 1 });
+        glide(&mut game);
+        game.act(0, ToServer::Shoot { power: 1.0 });
+        assert_eq!(game.players[0].pockets.stack(0).count, 4);
+        for _ in 0..10 * 20 {
+            game.players[0].tick(0.05);
+        }
+        let worn = game.players[0].pockets.wings().unwrap().wear;
+        assert!((9..=10).contains(&worn), "{worn}");
+        // They stop working, but stay.
+        for _ in 0..450 * 20 {
+            game.players[0].tick(0.05);
+        }
+        assert!(!game.players[0].gliding);
+        assert_eq!(game.players[0].pockets.armor()[1], Block::Elytra);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

@@ -568,6 +568,32 @@ impl Boxes {
         }
     }
 
+    /// On the back of a player.
+    fn wings(&mut self, feet: Mat4, are_open: bool, look: Look) {
+        let (spread, back) = if are_open { (1.25, 0.1) } else { (0.2, 0.18) };
+        for side in [-1.0, 1.0] {
+            let joint = feet
+                * Mat4::from_translation(Vec3::new(side * 0.06, 1.36, 0.15))
+                * Mat4::from_rotation_z(side * spread)
+                * Mat4::from_rotation_x(-back);
+            // Narrower toward the tip.
+            for (top, bottom, wide) in [(0.0, -0.5, 0.36), (-0.5, -0.85, 0.27), (-0.85, -1.1, 0.14)]
+            {
+                let (left, right) = if side < 0.0 {
+                    (-wide, 0.0)
+                } else {
+                    (0.0, wide)
+                };
+                self.part(
+                    joint,
+                    Vec3::new(left, bottom, 0.0),
+                    Vec3::new(right, top, 0.05),
+                    look,
+                );
+            }
+        }
+    }
+
     pub fn creature(&mut self, creature: &Creature, camera_chunk_corner: DVec3, light: Light) {
         let position = (creature.position - camera_chunk_corner).as_vec3();
         let mut feet = Mat4::from_translation(position) * Mat4::from_rotation_y(-creature.yaw);
@@ -588,6 +614,15 @@ impl Boxes {
         } else {
             NO_TINT
         };
+        let is_gliding = matches!(creature.kind, EntityKind::Player { gliding: true, .. });
+        let mut pitch = creature.pitch;
+        if is_gliding {
+            // Lying in the air, the head up to see ahead.
+            let middle = Mat4::from_translation(Vec3::Y * 0.9);
+            let lean = Mat4::from_rotation_x(pitch - std::f32::consts::FRAC_PI_2);
+            feet *= middle * lean * middle.inverse();
+            pitch = 1.1;
+        }
         let look = |front: Skin, rest: Skin| Look {
             front: front.layer(),
             rest: rest.layer(),
@@ -601,7 +636,7 @@ impl Boxes {
         };
         // Legs and arms swing back and forth while walking.
         let step = creature.step.sin() * creature.step_size;
-        let head = Mat4::from_rotation_x(creature.pitch);
+        let head = Mat4::from_rotation_x(pitch);
         let hit = (creature.swing * std::f32::consts::PI).sin();
         let mut limb = |x: f32, y: f32, z: f32, angle: f32, half: f32, length: f32, look| {
             let joint = feet * Mat4::from_translation(Vec3::new(x, y, z));
@@ -1311,6 +1346,9 @@ impl Boxes {
                 }
                 if let EntityKind::Player { armor, .. } = &creature.kind {
                     self.armor(armor, feet, head, step, right, light);
+                    if armor.chestplate == Block::Elytra {
+                        self.wings(feet, is_gliding, plain([176, 168, 190]));
+                    }
                 }
             }
         }
