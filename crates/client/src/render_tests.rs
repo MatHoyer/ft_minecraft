@@ -779,11 +779,33 @@ fn boats_are_drawn() {
             full.1,
         ),
         entity(4, EntityKind::Boat {}, DVec3::new(2.4, 20.76, -4.0), 0.5),
+        entity(
+            5,
+            EntityKind::Bobber { owner: 2 },
+            DVec3::new(2.6, 20.76, -1.6),
+            0.0,
+        ),
+        entity(
+            6,
+            EntityKind::Bobber { owner: 9 },
+            DVec3::new(0.6, 20.76, -1.6),
+            0.0,
+        ),
     ]);
     let mut boxes = Boxes::default();
     for creature in creatures.0.values() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
+    let hand = camera.rod_tip();
+    for (hand, bobber) in creatures.lines(hand) {
+        boxes.line(hand, bobber, camera.chunk_corner(), Light::DAY);
+    }
+    boxes.hand(
+        camera.eyes_matrix(),
+        Some(Block::FishingRod),
+        0.0,
+        Light::DAY,
+    );
     render(&device, &queue, &mut renderer, &camera, &boxes, "boats");
 }
 

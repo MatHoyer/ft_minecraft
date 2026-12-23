@@ -136,6 +136,7 @@ impl Creature {
             | EntityKind::Orb {}
             | EntityKind::Breath {}
             | EntityKind::Cloud {}
+            | EntityKind::Bobber { .. }
             | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }
@@ -193,6 +194,22 @@ impl Creatures {
         })
     }
 
+    /// The lines of those who fish: from their hand to the bobber. `ours` starts
+    /// at our hand.
+    pub fn lines(&self, ours: DVec3) -> impl Iterator<Item = (DVec3, DVec3)> {
+        self.0.values().filter_map(move |bobber| {
+            let EntityKind::Bobber { owner } = bobber.kind else {
+                return None;
+            };
+            // We are not in the list.
+            let hand = self.0.get(&owner).map_or(ours, |owner| {
+                let (sin, cos) = (owner.yaw as f64).sin_cos();
+                owner.position + DVec3::new(cos * 0.35 + sin * 0.75, 1.25, sin * 0.35 - cos * 0.75)
+            });
+            Some((hand, bobber.position + DVec3::Y * 0.2))
+        })
+    }
+
     /// Where feet touched the ground since the last call.
     pub fn take_steps(&mut self) -> Vec<DVec3> {
         self.0
@@ -210,6 +227,7 @@ impl Creatures {
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
                         | EntityKind::Boat {}
+                        | EntityKind::Bobber { .. }
                         | EntityKind::Player { sitting: true, .. }
                         | EntityKind::Orb {}
                         | EntityKind::Breath {}

@@ -57,7 +57,7 @@ impl Block {
             Self::Shears => Some(238),
             Self::Bow => Some(384),
             Self::Elytra => Some(432),
-            Self::FlintAndSteel => Some(64),
+            Self::FlintAndSteel | Self::FishingRod => Some(64),
             _ => {
                 let tool = self.tool().map(|(_, level)| TOOLS[level as usize - 1]);
                 let armor = |(material, piece): (usize, usize)| MATERIALS[material] * PIECES[piece];

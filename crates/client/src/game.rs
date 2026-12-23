@@ -435,6 +435,7 @@ impl Game {
                     Noise::Roar {} => Effect::Roar,
                     Noise::Hum {} => Effect::Hum,
                     Noise::Chime {} => Effect::Chime,
+                    Noise::Splash {} => Effect::Swim,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -531,7 +532,8 @@ impl Game {
         }
         if button == MouseButton::Right
             && (matches!(self.in_hand(), Block::EnderPearl | Block::EyeOfEnder)
-                || self.in_hand().is_splash() && !self.is_at_window())
+                || (self.in_hand().is_splash() || self.in_hand() == Block::FishingRod)
+                    && !self.is_at_window())
         {
             self.swing = SWING_SECONDS;
             // Once per press.
@@ -963,6 +965,10 @@ impl Game {
         }
         for (crystal, dragon) in self.creatures.healers() {
             boxes.beam(crystal, dragon, corner);
+        }
+        let hand = camera.rod_tip();
+        for (hand, bobber) in self.creatures.lines(hand) {
+            boxes.line(hand, bobber, corner, self.light_at(bobber));
         }
         boxes
     }

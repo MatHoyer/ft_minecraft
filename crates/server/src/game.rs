@@ -3,6 +3,7 @@ mod boxes;
 mod chat;
 mod circuits;
 mod fires;
+mod fishing;
 mod golems;
 mod guards;
 mod outer_end;
@@ -45,6 +46,7 @@ use crate::{
 pub use boxes::Boxes;
 use circuits::Circuits;
 use fires::Fires;
+use fishing::Bobber;
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
 const MAX_WAITING_COLUMNS: usize = 24;
@@ -128,6 +130,7 @@ pub struct Game {
     until_guards: f64,
     crystals: Vec<Crystal>,
     boats: Vec<Boat>,
+    bobbers: Vec<Bobber>,
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
     spawners: HashMap<IVec3, f64>,
@@ -205,6 +208,7 @@ impl Game {
             spawners: HashMap::new(),
             next_id: id_of_boat + boats.len() as u32,
             boats,
+            bobbers: Vec::new(),
             animals,
             herds,
             random: save.seed,
@@ -2097,6 +2101,7 @@ impl Game {
                 }
                 self.use_tool(index, 1);
             }
+            Block::FishingRod => self.fish(index),
             Block::EyeOfEnder if Realm::at(eyes.x as i32) == Realm::Overworld => {
                 player.take_from_hand();
                 let goal = Stronghold::closest(self.save.seed, eyes).center.as_dvec3();
@@ -2688,6 +2693,7 @@ impl Game {
         self.endure(seconds);
         self.move_animals(seconds);
         self.move_boats(seconds);
+        self.move_bobbers(seconds);
         self.grow();
         self.tick_fires(seconds);
         self.drop_leaves(seconds);
@@ -2760,6 +2766,7 @@ impl Game {
             .chain(self.dragon.iter().map(Dragon::entity))
             .chain(self.crystals.iter().map(Crystal::entity))
             .chain(self.boats.iter().map(Boat::entity))
+            .chain(self.bobbers.iter().map(Bobber::entity))
             .chain(self.clouds.iter().map(Cloud::entity))
             .collect();
         for player in &mut self.players {

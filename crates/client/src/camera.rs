@@ -43,6 +43,14 @@ impl Camera {
         (right * relative.x + DVec3::Y * relative.y + forward * relative.z).normalize_or_zero()
     }
 
+    /// The end of the fishing rod that we hold.
+    pub fn rod_tip(&self) -> DVec3 {
+        let tip = self
+            .eyes_matrix()
+            .transform_point3(Vec3::new(0.57, 0.05, -1.1));
+        self.chunk_corner() + tip.as_dvec3()
+    }
+
     /// What the center of the screen points at. Length 1.
     pub fn look(&self) -> Vec3 {
         Vec3::new(

@@ -178,6 +178,7 @@ wire! {
         Squish { },
         Hum { },
         Chime { },
+        Splash { },
         Roar { },
     }
 
@@ -211,6 +212,8 @@ wire! {
         /// Heals the dragon.
         Crystal { },
         Boat { },
+        /// At the end of the line of this player.
+        Bobber { owner: u32 },
         /// Of the dragon: flies, then becomes a cloud.
         Breath { },
         Cloud { },
