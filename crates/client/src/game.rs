@@ -73,6 +73,9 @@ pub struct Game {
     message: (String, f64),
     health: u8,
     food: u8,
+    /// Air left under water, out of 10.
+    bubbles: u8,
+    burning: bool,
     /// Seconds spent chewing.
     eating: f64,
     /// Seconds since the sun rose.
@@ -116,6 +119,8 @@ impl Game {
             message: (String::new(), 0.0),
             health: MAX_HEALTH,
             food: MAX_HEALTH,
+            bubbles: hud::BUBBLES,
+            burning: false,
             eating: 0.0,
             time: MORNING,
             hurt: 0.0,
@@ -231,7 +236,7 @@ impl Game {
         }
         for position in self.creatures.take_steps() {
             let feet = (position + DVec3::Y * 0.4).floor().as_ivec3();
-            let is_wet = self.terrain.world.block(feet) == Block::Water;
+            let is_wet = self.terrain.world.block(feet).is_water();
             let effect = if is_wet { Effect::Swim } else { Effect::Step };
             self.audio.play(effect, Some(position), 0.6);
         }
@@ -280,6 +285,8 @@ impl Game {
                 self.food = food;
                 self.player.can_sprint = food > HUNGRY;
             }
+            ToClient::Breath { bubbles } => self.bubbles = bubbles,
+            ToClient::Burn { burning } => self.burning = burning,
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
@@ -389,6 +396,14 @@ impl Game {
             self.held_button = None;
             return self.shoot(1.0);
         }
+        if button == MouseButton::Right
+            && self.in_hand() == Block::Bucket
+            && let Some(hit) = self.pointed_source()
+        {
+            self.swing = SWING_SECONDS;
+            self.held_button = None;
+            return self.connection.send(ToServer::UseOn { block: hit.block });
+        }
         if button == MouseButton::Right && self.in_hand().armor().is_some() {
             self.held_button = None;
             let slot = self.selected as u8;
@@ -434,13 +449,19 @@ impl Game {
             }
             (MouseButton::Right, _) if self.in_hand().food().is_some() && !self.can_plant() => {}
             (MouseButton::Right, Some(hit))
-                if self.in_hand().is_hoe() || self.in_hand() == Block::BoneMeal =>
+                if self.in_hand().is_hoe()
+                    || self.in_hand() == Block::BoneMeal
+                    || self.in_hand() == Block::FlintAndSteel
+                        && self.terrain.world.block(hit.block) == Block::Tnt =>
             {
                 self.swing = SWING_SECONDS;
                 self.connection.send(ToServer::UseOn { block: hit.block });
             }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
+                if self.in_hand().left_over().is_some() {
+                    self.held_button = None;
+                }
                 // Plants are replaced, not built upon.
                 let replaces = self.terrain.world.block(hit.block).is_replaceable();
                 self.connection.send(ToServer::Place {
@@ -456,6 +477,19 @@ impl Game {
         let camera = &self.player.camera;
         let look = camera.look().as_dvec3();
         self.terrain.world.raycast(camera.position, look, REACH)
+    }
+
+    /// The water or lava that a bucket would take.
+    fn pointed_source(&self) -> Option<Hit> {
+        let camera = &self.player.camera;
+        let look = camera.look().as_dvec3();
+        let stops = |block: Block| block.is_breakable() || block.is_source();
+        let hit = self
+            .terrain
+            .world
+            .trace(camera.position, look, REACH, stops)?;
+        let is_source = self.terrain.world.block(hit.block).is_source();
+        is_source.then_some(hit)
     }
 
     /// Only if no block is in front.
@@ -670,11 +704,19 @@ impl Game {
         if self.hurt > 0.0 {
             ui.rectangle(0.0, 0.0, ui.width, ui.height, [200, 0, 0, 90]);
         }
+        let eyes = self.player.camera.position.floor().as_ivec3();
+        if self.terrain.world.block(eyes).is_lava() {
+            ui.rectangle(0.0, 0.0, ui.width, ui.height, [214, 84, 20, 225]);
+        }
+        if self.burning {
+            hud::flames(&mut ui, self.time);
+        }
         hud::crosshair(&mut ui);
         hud::inventory(&mut ui, &self.inventory, self.selected);
         hud::health(&mut ui, self.health);
         hud::hunger(&mut ui, self.food);
         hud::armor(&mut ui, &self.inventory);
+        hud::breath(&mut ui, self.bubbles);
         if self.show_stats {
             let position = self.player.body.position.floor();
             let lines = [

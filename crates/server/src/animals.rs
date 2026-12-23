@@ -240,6 +240,11 @@ impl Animal {
             self.body.velocity.y = self.body.velocity.y.max(-FLUTTER_SPEED);
         }
 
+        let passes = |every: f64| (before / every) as u64 != (self.age / every) as u64;
+        if self.body.in_lava && passes(0.5) {
+            self.health = self.health.saturating_sub(4);
+            self.hurts = self.hurts.wrapping_add(1);
+        }
         let ground = (self.body.position - DVec3::Y * 0.5).floor().as_ivec3();
         self.until_meal -= seconds;
         if self.kind == AnimalKind::Sheep
@@ -250,8 +255,7 @@ impl Animal {
             self.is_shorn = false;
             return Act::Eat(ground);
         }
-        let calls = |age: f64| (age / SECONDS_BETWEEN_CALLS) as u64;
-        if calls(before) != calls(self.age) {
+        if passes(SECONDS_BETWEEN_CALLS) {
             Act::Call
         } else {
             Act::Nothing
@@ -277,6 +281,7 @@ impl Animal {
             pitch: 0.0,
             swings: 0,
             hurts: self.hurts,
+            burning: self.body.in_lava,
         }
     }
 

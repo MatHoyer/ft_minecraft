@@ -27,6 +27,7 @@ impl Block {
     pub fn seconds_of_fire(self) -> Option<f32> {
         use Block::*;
         match self.base() {
+            LavaBucket => Some(1000.0),
             Coal | Charcoal => Some(80.0),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
                 Some(15.0)
@@ -44,7 +45,8 @@ impl Block {
     /// How far its light goes, in blocks. 0 for most.
     pub fn light(self) -> u8 {
         match self.base() {
-            Self::Torch => 14,
+            Self::Torch | Self::Fire => 14,
+            _ if self.is_lava() => 14,
             Self::LitFurnace => 13,
             _ => 0,
         }

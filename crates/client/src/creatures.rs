@@ -31,6 +31,7 @@ pub struct Creature {
     /// From 0 to 1 while hitting, 0 otherwise.
     pub swing: f32,
     pub age: f32,
+    pub burning: bool,
     hurt: f32,
     /// Its feet touched the ground since we last asked.
     stepped: bool,
@@ -48,6 +49,7 @@ impl Creature {
             step_size: 0.0,
             swing: 0.0,
             age: 0.0,
+            burning: entity.burning,
             hurt: 0.0,
             stepped: false,
             last: entity,
@@ -90,7 +92,7 @@ impl Creature {
     }
 
     /// Half width and height, for hitting it.
-    fn size(&self) -> (f64, f64) {
+    pub fn size(&self) -> (f64, f64) {
         match self.kind {
             EntityKind::Player { .. } | EntityKind::Zombie {} | EntityKind::Skeleton {} => {
                 (0.4, 1.8)
@@ -107,7 +109,7 @@ impl Creature {
                 ..
             } => (0.5, 0.9),
             EntityKind::Animal { .. } => (0.5, 1.35),
-            EntityKind::Item { .. } | EntityKind::Arrow {} => (0.0, 0.0),
+            EntityKind::Item { .. } | EntityKind::Block { .. } | EntityKind::Arrow {} => (0.0, 0.0),
         }
     }
 }
@@ -135,6 +137,7 @@ impl Creatures {
                         creature.position = entity.position;
                     }
                     creature.kind = entity.kind.clone();
+                    creature.burning = entity.burning;
                     creature.last = entity;
                     creature
                 }
@@ -189,6 +192,7 @@ mod tests {
             pitch: 0.0,
             swings: 0,
             hurts: 0,
+            burning: false,
         }
     }
 

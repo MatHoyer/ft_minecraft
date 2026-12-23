@@ -73,7 +73,7 @@ impl Block {
 
     /// See `nature.rs` in the server.
     pub fn changes_alone(self) -> bool {
-        self.is_grass() || self.is_farmland() || self.is_crop()
+        self.is_grass() || self.is_farmland() || self.is_crop() || self == Self::Fire
     }
 
     /// What falls when it breaks, if luck changes it, instead of itself. `luck` is any number.

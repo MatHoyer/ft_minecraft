@@ -287,6 +287,27 @@ impl Boxes {
         }
     }
 
+    /// Four cards around someone on fire.
+    fn flames(&mut self, feet: Mat4, (half, height): (f64, f64), age: f32) {
+        let layer = block_layer(Block::Fire, IVec3::X);
+        let look = Look {
+            front: layer,
+            rest: layer,
+            tint: NO_TINT,
+            light: Light::FULL,
+        };
+        let (half, height) = (half as f32 + 0.06, height as f32);
+        let top = height * (0.8 + 0.12 * (age * 11.0).sin());
+        for turn in 0..4 {
+            let side = Mat4::from_rotation_y(turn as f32 * std::f32::consts::FRAC_PI_2);
+            let (min, max) = (
+                Vec3::new(-half, 0.0, half),
+                Vec3::new(half, top, half + 0.01),
+            );
+            self.part(feet * side, min, max, look);
+        }
+    }
+
     /// Goes up over animals in love, again and again.
     fn heart(&mut self, from: Vec3, age: f32, light: Light) {
         let white = Skin::White.layer();
@@ -377,6 +398,9 @@ impl Boxes {
                 let height = if young { 0.9 } else { 1.6 };
                 self.heart(position + Vec3::Y * height, creature.age, light);
             }
+        }
+        if creature.burning {
+            self.flames(feet, creature.size(), creature.age);
         }
         let tint = if creature.is_hurt() {
             HURT_TINT
@@ -581,6 +605,16 @@ impl Boxes {
                     Vec3::new(0.25, 0.5, 0.25),
                     look(Skin::CreeperFace, skin),
                 );
+            }
+            EntityKind::Block { block } => {
+                let place = Mat4::from_translation(position + Vec3::Y * 0.5);
+                // White flashes for TNT.
+                let light = if creature.is_hurt() {
+                    Light::FULL
+                } else {
+                    light
+                };
+                self.block(place, *block, 0.99, light);
             }
             EntityKind::Arrow {} => {
                 let flight = feet * head;

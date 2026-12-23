@@ -13,6 +13,8 @@ use noise::{hash, noise3};
 
 /// Snow falls above this, more or less.
 const SNOW_LEVEL: i32 = 136;
+/// Caves are full of lava up to here.
+const LAVA_LEVEL: i32 = 10;
 
 /// Creates the world. The same seed always gives the same world.
 #[derive(Clone, Copy)]
@@ -50,7 +52,7 @@ impl Generator {
     /// Caves are where two noises are both close to zero. Each of these places
     /// is a winding sheet, and two sheets cross along a winding tunnel.
     pub fn is_cave(&self, x: i32, y: i32, z: i32, ground: i32) -> bool {
-        // Near water, keep a floor: water doesn't flow, so it would hang in the air.
+        // Near water, keep a floor, or it would flow away as soon as it can.
         let near_water = ground < SEA_LEVEL + 6 && y > ground.min(SEA_LEVEL) - 8;
         if y < 4 || near_water {
             return false;
@@ -95,6 +97,11 @@ impl Generator {
         let mut has_top = false;
         for y in 0..=ground.max(SEA_LEVEL) {
             if y <= ground && self.is_cave(x, y, z, ground) {
+                if y <= LAVA_LEVEL
+                    && let Some(place) = draft.at(IVec3::new(x, y, z))
+                {
+                    *place = Block::Lava;
+                }
                 continue;
             }
             has_top |= y == ground;
