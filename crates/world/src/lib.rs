@@ -3,6 +3,7 @@ mod chunk;
 mod items;
 mod physics;
 mod pool;
+mod recipes;
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -10,9 +11,10 @@ use glam::{IVec2, IVec3, Vec3Swizzles};
 
 pub use block::Block;
 pub use chunk::Chunk;
-pub use items::{RECIPES, Recipe, Tool};
+pub use items::Tool;
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
+pub use recipes::{RECIPES, Recipe};
 
 /// Chunks are cubes of this many blocks per side.
 pub const CHUNK_SIZE: i32 = 32;

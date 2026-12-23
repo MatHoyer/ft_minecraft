@@ -304,6 +304,40 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let wood = shade([176, 142, 98], if is_gap { 0.87 } else { 1.0 });
             opaque(rough(wood, x, y / 4 * 4, 0.12))
         }
+        Cobblestone => {
+            // Round stones, each with its own light, and dark lines between.
+            let stones = [
+                (2, 2),
+                (8, 1),
+                (13, 4),
+                (4, 7),
+                (10, 8),
+                (0, 12),
+                (6, 13),
+                (13, 13),
+            ];
+            let distances = stones.map(|(stone_x, stone_y)| {
+                // The image repeats: the closest way can be through the border.
+                let away = |a: i32, b: i32| ((a - b + 24) % 16 - 8).pow(2);
+                away(x, stone_x) + away(y, stone_y)
+            });
+            let mut closest = [0, 1, 2, 3, 4, 5, 6, 7];
+            closest.sort_by_key(|stone| distances[*stone]);
+            let edge = distances[closest[1]] - distances[closest[0]] < 6;
+            let light = 0.9 + 0.16 * random(closest[0] as i32, 0, 14);
+            let light = if edge { 0.78 } else { light };
+            opaque(rough(shade(STONE, light), x, y, 0.12))
+        }
+        CraftingTable => {
+            let wood = rough([176, 142, 98], x, y / 4, 0.12);
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_line = match side {
+                Side::Top => x == 5 || x == 10 || y == 5 || y == 10,
+                Side::Around => y == 4 || y > 4 && (x == 7 || x == 8),
+                Side::Bottom => false,
+            };
+            opaque(shade(wood, if is_border || is_line { 0.72 } else { 1.0 }))
+        }
         _ if block.is_item() => paint_item(block, x, y),
         _ => {
             // DeadBush.

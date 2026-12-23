@@ -1,10 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, ToClient, ToServer};
-use world::{
-    Block, Column, Pool, RECIPES, VIEW_COLUMNS, World, background_threads, columns_around,
-};
+use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use world::{Block, Column, Pool, VIEW_COLUMNS, World, background_threads, columns_around};
 use worldgen::Generator;
 
 use crate::{
@@ -160,19 +158,22 @@ impl Game {
                 }
             }
             ToServer::Hold { slot } => player.hold(slot),
-            ToServer::Swap { from, to } => player.swap(from, to),
-            ToServer::Craft { recipe } => {
-                if let Some(recipe) = RECIPES.get(recipe as usize) {
-                    let refused = player.craft(recipe);
-                    (0..refused).for_each(|_| self.throw(index, recipe.makes));
+            ToServer::Click { slot, click } => {
+                let thrown = player.pockets.click(slot, &click);
+                player.send_inventory();
+                self.throw(index, thrown);
+            }
+            ToServer::OpenTable { block } => {
+                if player.can_reach(block) && self.world.block(block) == Block::CraftingTable {
+                    player.pockets.open_table();
                 }
             }
+            ToServer::Close {} => self.close_pockets(index),
             ToServer::Drop { slot } => {
-                if let Some(block) = player.in_slot(slot)
-                    && self.items.len() < MAX_ITEMS
-                {
-                    player.take(slot);
-                    self.throw(index, block);
+                if let Some(block) = player.pockets.block(slot) {
+                    player.pockets.take_one(slot);
+                    player.send_inventory();
+                    self.throw(index, Stack { block, count: 1 });
                 }
             }
             ToServer::Place { block, slot } => self.place(index, block, slot),
@@ -189,12 +190,27 @@ impl Game {
     }
 
     /// Out of a player's hands, where they look.
-    fn throw(&mut self, index: usize, block: Block) {
+    fn throw(&mut self, index: usize, stack: Stack) {
+        if stack.count == 0 {
+            return;
+        }
+        if self.items.len() >= MAX_ITEMS {
+            // The oldest one: what was just thrown matters more.
+            self.items.remove(0);
+        }
         let id = self.new_id();
         let player = &self.players[index];
         let from = player.eyes() - DVec3::Y * 0.3;
         self.items
-            .push(Item::thrown(id, block, from, player.look()));
+            .push(Item::thrown(id, stack, from, player.look()));
+    }
+
+    fn close_pockets(&mut self, index: usize) {
+        let refused = self.players[index].pockets.close();
+        self.players[index].send_inventory();
+        refused
+            .into_iter()
+            .for_each(|stack| self.throw(index, stack));
     }
 
     fn break_block(&mut self, position: IVec3, held: Block) {
@@ -207,7 +223,7 @@ impl Game {
         self.set_block(position, if floods { Block::Water } else { Block::Air });
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         if block.drops_with(held) {
-            self.drop_item(block, position);
+            self.drop_item(block.drop(), position);
         }
         // Plants can't float.
         if self.world.block(position + IVec3::Y).is_plant() {
@@ -218,7 +234,8 @@ impl Game {
     fn drop_item(&mut self, block: Block, place: IVec3) {
         if self.items.len() < MAX_ITEMS {
             let id = self.new_id();
-            self.items.push(Item::new(id, block, place));
+            self.items
+                .push(Item::new(id, Stack { block, count: 1 }, place));
         }
     }
 
@@ -229,7 +246,7 @@ impl Game {
 
     fn place(&mut self, index: usize, position: IVec3, slot: u8) {
         let player = &self.players[index];
-        let Some(block) = player.in_slot(slot).filter(|block| !block.is_item()) else {
+        let Some(block) = player.pockets.block(slot).filter(|block| !block.is_item()) else {
             return;
         };
         let below = self.world.block(position - IVec3::Y);
@@ -244,7 +261,9 @@ impl Game {
             && (!block.is_plant() || below.is_opaque())
             && self.set_block(position, block)
         {
-            self.players[index].take(slot);
+            let player = &mut self.players[index];
+            player.pockets.take_one(slot);
+            player.send_inventory();
             self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
         }
     }
@@ -460,23 +479,28 @@ impl Game {
 
     fn pick_up_items(&mut self) {
         let mut taken = Vec::new();
-        self.items.retain(|item| {
+        self.items.retain_mut(|item| {
             let is_close = |player: &&mut Player| {
                 let feet = player.body.position;
                 let height = (item.body.position.y - feet.y).clamp(0.0, player.body.height);
                 let closest = feet + DVec3::Y * height;
                 closest.distance(item.body.position) < PICKUP_DISTANCE
             };
-            let is_taken = item.can_be_picked_up()
-                && self
-                    .players
-                    .iter_mut()
-                    .filter(is_close)
-                    .any(|player| player.give(item.block));
-            if is_taken {
+            if !item.can_be_picked_up() {
+                return true;
+            }
+            let before = item.stack.count;
+            for player in self.players.iter_mut().filter(is_close) {
+                let count = item.stack.count;
+                item.stack = player.pockets.give(item.stack.clone());
+                if item.stack.count < count {
+                    player.send_inventory();
+                }
+            }
+            if item.stack.count < before {
                 taken.push(item.body.position);
             }
-            !is_taken
+            item.stack.count > 0
         });
         for position in taken {
             self.make_noise(Noise::Pickup {}, position);
@@ -547,6 +571,11 @@ impl Game {
     }
 
     fn remove_gone_players(&mut self) {
+        for index in 0..self.players.len() {
+            if self.players[index].gone {
+                self.close_pockets(index);
+            }
+        }
         let gone: Vec<Player> = self.players.extract_if(.., |player| player.gone).collect();
         for player in &gone {
             log::info!("{} left", player.name);

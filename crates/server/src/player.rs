@@ -1,20 +1,17 @@
 use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
-use protocol::{
-    Entity, EntityKind, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, REACH, Stack, ToClient,
-};
-use world::{Block, Body, Recipe};
+use protocol::{Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
+use world::{Block, Body};
 
 use worldgen::Biome;
 
-use crate::{network::Outbox, save::SavedPlayer};
+use crate::{network::Outbox, pockets::Pockets, save::SavedPlayer};
 
 /// Fastest allowed move: flying and sprinting, plus some margin for the network.
 const MAX_SPEED: f64 = 60.0;
 /// Before the first monster comes.
 const SECONDS_OF_PEACE: f64 = 20.0;
-const MAX_STACK: u32 = 999;
 const SECONDS_PER_HEART: f64 = 4.0;
 
 pub struct Player {
@@ -26,7 +23,7 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub health: u8,
-    pub inventory: Vec<Stack>,
+    pub pockets: Pockets,
     /// The slot in hand.
     selected: u8,
     pub swings: u8,
@@ -46,8 +43,6 @@ pub struct Player {
 
 impl Player {
     pub fn new(id: u32, name: String, outbox: Outbox, saved: SavedPlayer) -> Self {
-        let mut inventory = saved.inventory;
-        inventory.resize(INVENTORY_SLOTS, EMPTY);
         Self {
             id,
             name,
@@ -56,7 +51,7 @@ impl Player {
             yaw: 0.0,
             pitch: 0.0,
             health: saved.health.clamp(1, MAX_HEALTH),
-            inventory,
+            pockets: Pockets::new(saved.inventory),
             selected: 0,
             swings: 0,
             hurts: 0,
@@ -128,28 +123,6 @@ impl Player {
         eyes.distance(closest) < REACH + 1.5
     }
 
-    /// Returns false if there is no room.
-    pub fn give(&mut self, block: Block) -> bool {
-        let is_given = self.add(block);
-        if is_given {
-            self.send_inventory();
-        }
-        is_given
-    }
-
-    fn add(&mut self, block: Block) -> bool {
-        let same = |slot: &Stack| slot.block == block && slot.count < MAX_STACK;
-        let slot = self
-            .inventory
-            .iter()
-            .position(same)
-            .or_else(|| self.inventory.iter().position(|slot| slot.count == 0));
-        let Some(slot) = slot else { return false };
-        let count = self.inventory[slot].count + 1;
-        self.inventory[slot] = Stack { block, count };
-        true
-    }
-
     pub fn hold(&mut self, slot: u8) {
         if (slot as usize) < HAND_SLOTS {
             self.selected = slot;
@@ -158,69 +131,12 @@ impl Player {
 
     /// Air if their hand is empty.
     pub fn in_hand(&self) -> Block {
-        self.in_slot(self.selected).unwrap_or(Block::Air)
-    }
-
-    pub fn swap(&mut self, from: u8, to: u8) {
-        let (from, to) = (from as usize, to as usize);
-        if from.max(to) < self.inventory.len() && from != to {
-            let sum = self.inventory[from].count + self.inventory[to].count;
-            if self.inventory[from].block == self.inventory[to].block && sum <= MAX_STACK {
-                self.inventory[to].count = sum;
-                self.inventory[from] = EMPTY;
-            } else {
-                self.inventory.swap(from, to);
-            }
-        }
-        self.send_inventory();
-    }
-
-    /// Returns what didn't fit in their pockets.
-    pub fn craft(&mut self, recipe: &Recipe) -> u32 {
-        let has = |(block, count): &(Block, u32)| {
-            let same = self.inventory.iter().filter(|slot| slot.block == *block);
-            same.map(|slot| slot.count).sum::<u32>() >= *count
-        };
-        if !recipe.needs.iter().all(has) {
-            return 0;
-        }
-        for (block, count) in recipe.needs {
-            let mut left = *count;
-            for slot in self.inventory.iter_mut().filter(|s| s.block == *block) {
-                let taken = left.min(slot.count);
-                left -= taken;
-                slot.count -= taken;
-                if slot.count == 0 {
-                    *slot = EMPTY;
-                }
-            }
-        }
-        let refused = (0..recipe.count)
-            .filter(|_| !self.add(recipe.makes))
-            .count();
-        self.send_inventory();
-        refused as u32
-    }
-
-    /// The block in a slot, if there is one.
-    pub fn in_slot(&self, slot: u8) -> Option<Block> {
-        let slot = self.inventory.get(slot as usize)?;
-        (slot.count > 0).then_some(slot.block)
-    }
-
-    pub fn take(&mut self, slot: u8) {
-        if let Some(stack) = self.inventory.get_mut(slot as usize) {
-            stack.count = stack.count.saturating_sub(1);
-            if stack.count == 0 {
-                *stack = EMPTY;
-            }
-        }
-        self.send_inventory();
+        self.pockets.block(self.selected).unwrap_or(Block::Air)
     }
 
     pub fn send_inventory(&mut self) {
         self.send(ToClient::Inventory {
-            slots: self.inventory.clone(),
+            slots: self.pockets.shown(),
         });
     }
 
@@ -228,7 +144,7 @@ impl Player {
         SavedPlayer {
             position: self.body.position,
             health: self.health,
-            inventory: self.inventory.clone(),
+            inventory: self.pockets.saved(),
         }
     }
 
@@ -244,68 +160,5 @@ impl Player {
             swings: self.swings,
             hurts: self.hurts,
         }
-    }
-}
-
-pub const EMPTY: Stack = Stack {
-    block: Block::Air,
-    count: 0,
-};
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use world::RECIPES;
-
-    #[test]
-    fn makes_a_pickaxe_from_a_log_and_sorts_pockets() {
-        let (outbox, _messages) = Outbox::for_tests();
-        let saved = SavedPlayer {
-            position: DVec3::ZERO,
-            health: MAX_HEALTH,
-            inventory: Vec::new(),
-        };
-        let mut player = Player::new(1, "Steve".into(), outbox, saved);
-        let recipe = |makes| RECIPES.iter().find(|recipe| recipe.makes == makes).unwrap();
-        assert_eq!(player.craft(recipe(Block::Planks)), 0);
-        assert!(player.inventory.iter().all(|slot| slot.count == 0));
-
-        (0..2).for_each(|_| assert!(player.give(Block::OakLog)));
-        for makes in [
-            Block::Planks,
-            Block::Planks,
-            Block::Stick,
-            Block::WoodPickaxe,
-        ] {
-            assert_eq!(player.craft(recipe(makes)), 0);
-        }
-        let count = |player: &Player, block| {
-            let same = player.inventory.iter().filter(|slot| slot.block == block);
-            same.map(|slot| slot.count).sum::<u32>()
-        };
-        assert_eq!(count(&player, Block::OakLog), 0);
-        assert_eq!(count(&player, Block::Planks), 3);
-        assert_eq!(count(&player, Block::Stick), 2);
-
-        let place = |player: &Player, block| {
-            let found = player.inventory.iter().position(|slot| slot.block == block);
-            found.unwrap() as u8
-        };
-        let from = place(&player, Block::WoodPickaxe);
-        player.swap(from, 5);
-        player.swap(200, 5);
-        player.hold(5);
-        player.hold(200);
-        assert_eq!(player.in_hand(), Block::WoodPickaxe);
-
-        // The same things in two places become one stack.
-        let from = place(&player, Block::Planks);
-        player.swap(from, 30);
-        assert!(player.give(Block::Planks));
-        let total = count(&player, Block::Planks);
-        player.inventory[7] = player.inventory[30].clone();
-        player.swap(7, 30);
-        assert_eq!(player.inventory[7].count, 0);
-        assert_eq!(count(&player, Block::Planks), total * 2);
     }
 }

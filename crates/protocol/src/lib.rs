@@ -19,6 +19,14 @@ pub const EYE_HEIGHT: f64 = 1.62;
 pub const INVENTORY_SLOTS: usize = 36;
 /// The first ones can be held.
 pub const HAND_SLOTS: usize = 9;
+/// After the inventory come the 9 cells of the crafting grid, what it makes,
+/// and what the mouse carries.
+pub const GRID_START: usize = INVENTORY_SLOTS;
+pub const RESULT_SLOT: usize = GRID_START + 9;
+pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
+pub const SHOWN_SLOTS: usize = CARRIED_SLOT + 1;
+/// A click next to the inventory: throws what the mouse carries.
+pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
 
 /// The longest valid messages, in bytes.
@@ -35,10 +43,12 @@ wire! {
         Place { block: IVec3, slot: u8 },
         /// Takes another slot in hand.
         Hold { slot: u8 },
-        /// Moves a stack. The one that was there takes its place.
-        Swap { from: u8, to: u8 },
-        /// Its place in RECIPES.
-        Craft { recipe: u8 },
+        /// In the inventory screen.
+        Click { slot: u8, click: Click },
+        /// Opens the inventory screen with the whole crafting grid.
+        OpenTable { block: IVec3 },
+        /// Closes the inventory screen.
+        Close { },
         /// Throws one away, for someone else to take.
         Drop { slot: u8 },
         /// Moves the arm. With a target, also hits it.
@@ -55,6 +65,7 @@ wire! {
         Block { position: IVec3, block: Block },
         /// Everything that moves around the player.
         Entities { entities: Vec<Entity> },
+        /// SHOWN_SLOTS of them.
         Inventory { slots: Vec<Stack> },
         Health { health: u8 },
         /// Puts the player somewhere else: after dying, or an impossible move.
@@ -65,6 +76,12 @@ wire! {
         Sound { noise: Noise, position: DVec3 },
         /// The biome the player is in now, for the music.
         Biome { number: u8 },
+    }
+
+    pub enum Click {
+        Left { },
+        Right { },
+        Shift { },
     }
 
     pub enum Noise {

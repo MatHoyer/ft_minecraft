@@ -46,7 +46,9 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | Left Shift | Dive, fly down |
 | Left Ctrl, or forward twice | Sprint |
 | F | Fly |
-| E | Inventory and crafting |
+| E | Inventory, with a crafting grid of 2 x 2 |
+| Right button on a crafting table | Crafting grid of 3 x 3 |
+| In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |
 | Q | Throw one of what you hold |
 | Tab | Show who is connected |
 | F3 | Show or hide the stats |

@@ -7,7 +7,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{EntityKind, MAX_SERVER_MESSAGE, NO_TARGET, ToClient, ToServer};
+use protocol::{Click, EntityKind, MAX_SERVER_MESSAGE, NO_TARGET, ToClient, ToServer};
 use server::Server;
 use world::{Block, World};
 
@@ -126,7 +126,7 @@ fn blocks_are_shared_picked_up_placed_and_saved() {
     let mut bob = Client::join(&server, "Bob");
     let block = alice.ground();
     bob.ground();
-    let kind = alice.world.block(block);
+    let kind = alice.world.block(block).drop();
     alice.wait("to know her biome", |c| c.biome.is_some());
 
     alice.say(ToServer::Break { block });
@@ -233,14 +233,17 @@ fn things_are_held_thrown_and_taken_by_a_friend() {
     let server = Server::start("127.0.0.1:0", &folder.0, 7).unwrap();
     let mut alice = Client::join(&server, "Alice");
     let block = alice.ground();
-    let kind = alice.world.block(block);
+    let kind = alice.world.block(block).drop();
     alice.say(ToServer::Break { block });
     alice.wait("to pick it up", |c| {
         c.inventory.first().is_some_and(|slot| slot.1 == 1)
     });
     // Only then, or it could have been taken by Bob.
     let mut bob = Client::join(&server, "Bob");
-    alice.say(ToServer::Swap { from: 0, to: 4 });
+    for slot in [0, 4] {
+        let click = Click::Left {};
+        alice.say(ToServer::Click { slot, click });
+    }
     alice.say(ToServer::Hold { slot: 4 });
     bob.wait("to see what she holds", |c| {
         c.others

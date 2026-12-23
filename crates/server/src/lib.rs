@@ -5,6 +5,7 @@ mod items;
 mod monsters;
 mod network;
 mod player;
+mod pockets;
 mod save;
 
 use std::{
