@@ -247,6 +247,7 @@ impl Game {
                     Noise::Groan {} => Effect::Groan,
                     Noise::Hiss {} => Effect::Hiss,
                     Noise::Explosion {} => Effect::Explosion,
+                    Noise::Bleat {} => Effect::Bleat,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -289,6 +290,12 @@ impl Game {
 
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
+        if button == MouseButton::Right
+            && let Some(target) = creature
+        {
+            self.swing = SWING_SECONDS;
+            return self.connection.send(ToServer::Use { target });
+        }
         if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
             && let Some(window) = self.window_of(hit.block)

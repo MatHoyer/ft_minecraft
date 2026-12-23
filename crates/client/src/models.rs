@@ -321,6 +321,47 @@ impl Boxes {
                 let place = Mat4::from_translation(position + Vec3::Y * height) * turn;
                 self.block(place, *block, 0.25, light);
             }
+            EntityKind::Sheep { shorn } => {
+                let skin = look(Skin::ShornSheep, Skin::ShornSheep);
+                for (x, z) in [(-0.16, -0.3), (0.16, -0.3), (-0.16, 0.3), (0.16, 0.3)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.55, z, angle, 0.09, 0.55, skin);
+                }
+                let wool = block_layer(Block::Wool, IVec3::Y);
+                let (coat, thick) = if *shorn {
+                    (skin, 0.0)
+                } else {
+                    let look = Look {
+                        front: wool,
+                        rest: wool,
+                        tint,
+                        light,
+                    };
+                    (look, 0.09)
+                };
+                let body = Vec3::new(0.25, 0.45, 0.42) + thick;
+                self.part(
+                    feet,
+                    Vec3::new(-body.x, 0.55 - thick * 0.5, -body.z),
+                    Vec3::new(body.x, 0.5 + body.y, body.z),
+                    coat,
+                );
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 1.0, -0.42)) * head;
+                self.part(
+                    neck,
+                    Vec3::new(-0.16, -0.13, -0.38),
+                    Vec3::new(0.16, 0.23, 0.05),
+                    look(Skin::SheepFace, Skin::ShornSheep),
+                );
+                if !*shorn {
+                    self.part(
+                        neck,
+                        Vec3::new(-0.2, -0.16, -0.24),
+                        Vec3::new(0.2, 0.28, 0.08),
+                        coat,
+                    );
+                }
+            }
             EntityKind::Creeper { swelling } => {
                 let skin = Skin::CreeperBody;
                 for (x, z) in [(-0.12, -0.2), (0.12, -0.2), (-0.12, 0.2), (0.12, 0.2)] {

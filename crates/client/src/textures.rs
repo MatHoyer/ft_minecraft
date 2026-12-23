@@ -1,4 +1,5 @@
 use glam::IVec3;
+use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
 use world::{Block, Tool};
 
@@ -27,8 +28,35 @@ enum Side {
 }
 const SIDES: [Side; 3] = [Side::Top, Side::Around, Side::Bottom];
 
-/// The blocks after these look like one of them.
-const PAINTED: u8 = Block::Bed as u8 + 1;
+/// The different images of blocks, and which one goes on each side of each block.
+/// Graphics cards only take 256: those that are the same are only there once.
+struct Painted {
+    images: Vec<Vec<[u8; 4]>>,
+    layers: Vec<[u8; 3]>,
+}
+
+static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
+    let mut images: Vec<Vec<[u8; 4]>> = Vec::new();
+    let mut paint_side = |block, side| {
+        let image = paint(&|x, y| paint_block(block, side, x, y));
+        let same = images.iter().position(|other| *other == image);
+        same.unwrap_or_else(|| {
+            images.push(image);
+            images.len() - 1
+        }) as u8
+    };
+    let layers = Block::ALL.map(|block| SIDES.map(|side| paint_side(block.base(), side)));
+    Painted {
+        images,
+        layers: layers.to_vec(),
+    }
+});
+
+fn paint(pixel: &dyn Fn(i32, i32) -> [u8; 4]) -> Vec<[u8; 4]> {
+    (0..(SIZE * SIZE) as i32)
+        .map(|i| pixel(i % SIZE as i32, i / SIZE as i32))
+        .collect()
+}
 
 /// Images for the bodies of players and monsters.
 #[derive(Clone, Copy, PartialEq)]
@@ -44,6 +72,8 @@ pub enum Skin {
     CreeperFace,
     CreeperBody,
     White,
+    SheepFace,
+    ShornSheep,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -52,7 +82,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 17] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -64,6 +94,8 @@ impl Skin {
         Self::CreeperFace,
         Self::CreeperBody,
         Self::White,
+        Self::SheepFace,
+        Self::ShornSheep,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -73,7 +105,7 @@ impl Skin {
 
     /// Its layer in the texture array.
     pub fn layer(self) -> u8 {
-        PAINTED * SIDES.len() as u8 + self as u8
+        PAINTED.images.len() as u8 + self as u8
     }
 }
 
@@ -86,7 +118,7 @@ pub fn block_layer(block: Block, out: IVec3) -> u8 {
         0 => Side::Around,
         _ => Side::Bottom,
     };
-    block.base() as u8 * SIDES.len() as u8 + side as u8
+    PAINTED.layers[block as usize][side as usize]
 }
 
 /// All block textures, ready to be used by shaders.
@@ -117,15 +149,6 @@ impl BlockTextures {
 }
 
 fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
-    let paint = |pixel: &dyn Fn(i32, i32) -> [u8; 4]| -> Vec<[u8; 4]> {
-        (0..(SIZE * SIZE) as i32)
-            .map(|i| pixel(i % SIZE as i32, i / SIZE as i32))
-            .collect()
-    };
-    let blocks = Block::ALL
-        .into_iter()
-        .take(PAINTED as usize)
-        .flat_map(|block| SIDES.map(|side| paint(&|x, y| paint_block(block, side, x, y))));
     let skins =
         Skin::ALL
             .into_iter()
@@ -135,7 +158,7 @@ fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
             });
     let mut pixels: Vec<u8> = Vec::new();
     let mut layers = 0;
-    for mut image in blocks.chain(skins) {
+    for mut image in PAINTED.images.iter().cloned().chain(skins) {
         layers += 1;
         pixels.extend(image.as_flattened());
         // Smaller and smaller copies, used far away. Without them the ground flickers.
@@ -370,6 +393,11 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => stone,
             })
         }
+        Wool => {
+            // Curls: soft bumps, lighter above than below.
+            let bump = soft(x, y, 17) - soft(x, (y + 1) % 16, 17);
+            opaque(rough(shade([236, 234, 228], 0.97 + bump * 0.3), x, y, 0.12))
+        }
         // In hand, then the lower and the upper half.
         Door => {
             let wood = rough([168, 130, 84], x / 4, y, 0.14);
@@ -440,6 +468,7 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::Charcoal => return lump([76, 66, 58], x, y),
         Block::IronIngot => return ingot([212, 210, 208], x, y),
         Block::GoldIngot => return ingot([236, 204, 96], x, y),
+        Block::Shears => return shears(x, y),
         Block::Diamond => return gem([126, 208, 208], x, y),
         _ => {}
     }
@@ -504,6 +533,21 @@ fn ingot(color: Color, x: i32, y: i32) -> [u8; 4] {
         _ => return [0; 4],
     };
     opaque(rough(shade(color, light), x, y, 0.08))
+}
+
+/// Two crossed blades and their handles.
+fn shears(x: i32, y: i32) -> [u8; 4] {
+    let (down, up) = (x - y, x + y - 15);
+    let is_blade = y < 9 && (down.abs() < 2 || up.abs() < 2) && y > 1;
+    let ring = |center: i32| (3..9).contains(&((x - center).pow(2) + (y - 11).pow(2)));
+    match (is_blade, ring(4) || ring(11)) {
+        (true, _) => opaque(shade(
+            [206, 206, 204],
+            if up.abs() < 2 { 1.0 } else { 0.86 },
+        )),
+        (_, true) => [110, 100, 92, 255],
+        _ => [0; 4],
+    }
 }
 
 fn gem(color: Color, x: i32, y: i32) -> [u8; 4] {
@@ -590,7 +634,29 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             (3..=5 | 10..=12, 4..=6) | (6..=9, 7..=11) | (5 | 10, 9..=13) => [14, 20, 14],
             _ => rough([108, 164, 96], x, y, 0.3),
         },
+        Skin::SheepFace => face([222, 196, 172], [250; 3], [30; 3], [206, 150, 140]),
+        Skin::ShornSheep => rough([222, 196, 172], x, y, 0.08),
         Skin::CreeperBody => rough([108, 164, 96], x, y, 0.3),
         _ => [255; 3],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_images_fit() {
+        let last = PAINTED.images.len() + Skin::ALL.len();
+        // 255 is the font, see ui.wgsl.
+        assert!(last <= 255, "{last}");
+        assert_eq!(
+            block_layer(Block::Coal, IVec3::Y),
+            block_layer(Block::Coal, IVec3::X)
+        );
+        assert_ne!(
+            block_layer(Block::Grass, IVec3::Y),
+            block_layer(Block::Grass, IVec3::X)
+        );
     }
 }

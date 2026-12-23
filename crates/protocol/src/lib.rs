@@ -58,6 +58,8 @@ wire! {
         Drop { slot: u8 },
         /// Moves the arm. With a target, also hits it.
         Swing { target: u32 },
+        /// Uses what is in hand on an animal.
+        Use { target: u32 },
     }
 
     pub enum ToClient {
@@ -104,6 +106,7 @@ wire! {
         Groan { },
         Hiss { },
         Explosion { },
+        Bleat { },
     }
 
     pub enum EntityKind {
@@ -112,6 +115,7 @@ wire! {
         /// Swells when about to explode.
         Creeper { swelling: bool },
         Item { block: Block },
+        Sheep { shorn: bool },
     }
 }
 

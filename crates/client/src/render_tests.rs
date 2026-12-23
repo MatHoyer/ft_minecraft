@@ -358,13 +358,15 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Zombie {},
         EntityKind::Creeper { swelling: false },
         EntityKind::Item {
-            block: Block::GoldOre,
+            block: Block::Shears,
         },
+        EntityKind::Sheep { shorn: false },
+        EntityKind::Sheep { shorn: true },
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
         kind: kind.clone(),
-        position: spawn + DVec3::new(i as f64 * 1.1 - 1.6, 0.0, -3.0 + moved),
+        position: spawn + DVec3::new(i as f64 * 1.1 - 2.6, 0.0, -3.4 + moved),
         yaw: 2.7,
         pitch: 0.0,
         swings: 0,

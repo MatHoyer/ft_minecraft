@@ -8,6 +8,7 @@ use world::{
 use worldgen::Generator;
 
 use crate::{
+    animals::Animal,
     furnaces::Furnace,
     items::Item,
     monsters::{Deed, Monster, MonsterKind},
@@ -50,6 +51,9 @@ pub struct Game {
     players: Vec<Player>,
     items: Vec<Item>,
     monsters: Vec<Monster>,
+    animals: Vec<Animal>,
+    /// Columns that already got their animals.
+    herds: HashSet<IVec2>,
     furnaces: HashMap<IVec3, Furnace>,
     chests: HashMap<IVec3, Vec<Stack>>,
     next_id: u32,
@@ -62,6 +66,7 @@ pub struct Game {
 impl Game {
     pub fn new(save: Save) -> Self {
         let generator = Generator::new(save.seed);
+        let (herds, animals) = save.load_animals(FIRST_ENTITY_ID);
         Self {
             world: World::default(),
             generator,
@@ -75,7 +80,9 @@ impl Game {
             monsters: Vec::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
-            next_id: FIRST_ENTITY_ID,
+            next_id: FIRST_ENTITY_ID + animals.len() as u32,
+            animals,
+            herds,
             time: save.load_time(),
             until_time: 0.0,
             since_save: 0.0,
@@ -225,6 +232,19 @@ impl Game {
                 }
             }
             ToServer::Place { block, slot } => self.place(index, block, slot),
+            ToServer::Use { target } => {
+                let eyes = player.eyes();
+                if player.in_hand() == Block::Shears
+                    && let Some(animal) = self.animals.iter_mut().find(|a| a.id == target)
+                    && eyes.distance(animal.body.position) < REACH + 1.5
+                    && animal.shear()
+                {
+                    let position = animal.body.position;
+                    let count = 1 + animal.id.wrapping_add(self.next_id) % 3;
+                    self.drop_wool(count, position);
+                    self.make_noise(Noise::Break {}, position);
+                }
+            }
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
                 let position = player.eyes();
@@ -533,12 +553,73 @@ impl Game {
             }
             return;
         }
+        if let Some(index) = self.animals.iter().position(|a| a.id == target) {
+            let animal = &mut self.animals[index];
+            let position = animal.body.position;
+            if from.distance(position) < REACH + 1.5 {
+                animal.hurt(damage, from);
+                if animal.health == 0 {
+                    let animal = self.animals.swap_remove(index);
+                    self.drop_wool(!animal.is_shorn as u32, position);
+                }
+                self.make_noise(Noise::Hurt {}, position);
+            }
+            return;
+        }
         let Some(victim) = self.players.iter().position(|p| p.id == target) else {
             return;
         };
         let distance = from.distance(self.players[victim].body.position);
         if victim != attacker && distance < REACH + 1.5 {
             self.hurt_player(victim, damage, from);
+        }
+    }
+
+    fn drop_wool(&mut self, count: u32, position: DVec3) {
+        for _ in 0..count {
+            let block = Block::Wool;
+            self.drop_item(Stack { block, count: 1 }, position.floor().as_ivec3());
+        }
+    }
+
+    /// Some columns with grass get a few sheep, only once.
+    fn settle(&mut self, column: IVec2) {
+        const HERDS: u32 = 16;
+        let mixed = (column.x as u32).wrapping_mul(0x9e37_79b1)
+            ^ (column.y as u32).wrapping_mul(0x85eb_ca77)
+            ^ self.save.seed;
+        let luck = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d) >> 8;
+        if !luck.is_multiple_of(HERDS) || !self.herds.insert(column) {
+            return;
+        }
+        let corner = column * world::CHUNK_SIZE;
+        for i in 0..2 + luck / HERDS % 3 {
+            let place = |shift: u32| 6 + (luck >> (4 + shift)) as i32 % 16 + i as i32 * 2;
+            let (x, z) = (corner.x + place(0), corner.y + place(5));
+            let top = IVec3::new(x, self.generator.surface(x, z).ground + 1, z);
+            if let Some(place) = self.floor_near(top.as_dvec3())
+                && self
+                    .world
+                    .block(place.floor().as_ivec3() - IVec3::Y)
+                    .is_grass()
+            {
+                let id = self.new_id();
+                self.animals.push(Animal::new(id, place));
+            }
+        }
+    }
+
+    fn move_animals(&mut self, seconds: f64) {
+        let mut bleats = Vec::new();
+        for animal in &mut self.animals {
+            // Far from everyone, time stops.
+            let place = column_of(animal.body.position);
+            if self.world.columns.contains_key(&place) && animal.tick(&self.world, seconds) {
+                bleats.push(animal.body.position);
+            }
+        }
+        for position in bleats {
+            self.make_noise(Noise::Bleat {}, position);
         }
     }
 
@@ -721,6 +802,7 @@ impl Game {
             self.generating.remove(&position);
             self.save.apply(position, &mut column);
             self.world.columns.insert(position, column);
+            self.settle(position);
         }
         self.sleep();
         self.pass_time(seconds);
@@ -732,6 +814,7 @@ impl Game {
         self.pick_up_items();
         self.tick_furnaces(seconds);
         self.move_monsters(seconds);
+        self.move_animals(seconds);
         self.spawn_monsters(seconds);
         self.tell_biomes();
         self.send_entities();
@@ -785,6 +868,7 @@ impl Game {
             .map(Player::entity)
             .chain(self.items.iter().map(Item::entity))
             .chain(self.monsters.iter().map(Monster::entity))
+            .chain(self.animals.iter().map(Animal::entity))
             .collect();
         for player in &mut self.players {
             let position = player.body.position;
@@ -879,6 +963,9 @@ impl Game {
             .for_each(|player| self.save_player(player));
         if let Err(error) = self.save.save_time(self.time) {
             log::error!("cannot save the time: {error}");
+        }
+        if let Err(error) = self.save.save_animals(&self.herds, &self.animals) {
+            log::error!("cannot save the animals: {error}");
         }
         if let Err(error) = self.save.save_chests(&self.chests) {
             log::error!("cannot save the chests: {error}");
@@ -1082,6 +1169,64 @@ mod tests {
         game.set_block(bed - IVec3::Z, Block::Air);
         assert_eq!(game.world.block(bed), Block::Air);
         assert_eq!(game.home(&game.players[0]), game.spawn);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn herds_settle_once_and_give_wool() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_herd_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let columns: Vec<IVec2> = columns_around(12)
+            .into_iter()
+            .map(|offset| offset + column_of(game.spawn))
+            .collect();
+        for column in &columns {
+            let blocks = game.generator.column(*column);
+            game.world.columns.insert(*column, blocks);
+            game.settle(*column);
+        }
+        let count = game.animals.len();
+        assert!((10..120).contains(&count), "{count} sheep");
+        for _ in 0..20 {
+            game.move_animals(0.05);
+        }
+        game.save();
+        drop(game);
+
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        columns.iter().for_each(|column| game.settle(*column));
+        assert_eq!(game.animals.len(), count, "came twice");
+        let (outbox, _messages) = Outbox::for_tests();
+        let target = game.animals[0].id;
+        assert!(target != game.new_id());
+        let saved = SavedPlayer {
+            position: game.animals[0].body.position,
+            health: MAX_HEALTH,
+            inventory: vec![Stack {
+                block: Block::Shears,
+                count: 1,
+            }],
+            home: None,
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        for _ in 0..2 {
+            game.act(0, ToServer::Use { target });
+        }
+        let wool = game.items.len();
+        assert!((1..=3).contains(&wool), "{wool}");
+        for _ in 0..2 {
+            game.act(0, ToServer::Swing { target });
+        }
+        assert_eq!(game.animals.len(), count - 1);
+        assert_eq!(game.items.len(), wool, "it was shorn");
+        let target = game.animals[0].id;
+        game.players[0].body.position = game.animals[0].body.position;
+        for _ in 0..2 {
+            game.act(0, ToServer::Swing { target });
+        }
+        assert_eq!(game.items.len(), wool + 1);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

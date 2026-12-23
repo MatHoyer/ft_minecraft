@@ -1,5 +1,6 @@
 //! Decides everything that happens in the world.
 
+mod animals;
 mod furnaces;
 mod game;
 mod items;

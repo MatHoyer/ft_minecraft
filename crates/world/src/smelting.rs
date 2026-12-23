@@ -28,7 +28,7 @@ impl Block {
                 Some(15.0)
             }
             WoodPickaxe | WoodAxe | WoodShovel | WoodSword => Some(10.0),
-            Stick => Some(5.0),
+            Stick | Wool => Some(5.0),
             _ => None,
         }
     }

@@ -87,6 +87,7 @@ impl Creature {
         match self.kind {
             EntityKind::Player { .. } | EntityKind::Zombie {} => (0.4, 1.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
+            EntityKind::Sheep { .. } => (0.5, 1.3),
             EntityKind::Item { .. } => (0.0, 0.0),
         }
     }
