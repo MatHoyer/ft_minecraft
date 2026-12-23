@@ -598,6 +598,152 @@ pub fn music(biome: u8) -> Vec<f32> {
     song
 }
 
+/// What makes a disc its own.
+struct Tune {
+    root: f32,
+    scale: &'static [i32],
+    chords: [usize; 4],
+    beats_per_bar: usize,
+    seconds_per_beat: f32,
+    ring: f32,
+    richness: f32,
+    has_drums: bool,
+}
+
+/// In the same order as `world::DISCS`.
+const TUNES: [Tune; world::DISCS.len()] = [
+    // Meadow
+    Tune {
+        root: 196.0,
+        scale: MAJOR,
+        chords: [0, 3, 1, 2],
+        beats_per_bar: 4,
+        seconds_per_beat: 0.5,
+        ring: 1.1,
+        richness: 0.2,
+        has_drums: false,
+    },
+    // Waltz
+    Tune {
+        root: 174.6,
+        scale: MAJOR,
+        chords: [0, 2, 3, 1],
+        beats_per_bar: 3,
+        seconds_per_beat: 0.44,
+        ring: 0.9,
+        richness: 0.35,
+        has_drums: false,
+    },
+    // Fair
+    Tune {
+        root: 146.8,
+        scale: MINOR,
+        chords: [0, 3, 4, 2],
+        beats_per_bar: 4,
+        seconds_per_beat: 0.36,
+        ring: 0.6,
+        richness: 0.4,
+        has_drums: true,
+    },
+    // Night
+    Tune {
+        root: 130.8,
+        scale: DREAMY,
+        chords: [0, 4, 2, 5],
+        beats_per_bar: 4,
+        seconds_per_beat: 0.72,
+        ring: 2.2,
+        richness: 0.15,
+        has_drums: false,
+    },
+];
+
+/// Unlike the music of biomes, it has a melody that comes back, and an end.
+pub fn disc(number: usize) -> Vec<f32> {
+    const LOUDEST: f32 = 0.22;
+    const BARS: usize = 4;
+    /// Which of the two melodies each part of the song has.
+    const PARTS: [usize; 8] = [0, 0, 1, 0, 1, 1, 0, 0];
+    const SECONDS_OF_END: f32 = 3.0;
+    let index = number % TUNES.len();
+    let tune = &TUNES[index];
+    let mut random = Random(index as u32 * 91 + 17);
+    let beat = (tune.seconds_per_beat * RATE) as usize;
+    let bar_length = beat * tune.beats_per_bar;
+    let length = bar_length * BARS * PARTS.len() + (SECONDS_OF_END * RATE) as usize;
+    let mut song = vec![0.0; length];
+    let steps = tune.scale.len();
+    let pitch = |step: usize| {
+        let semitones = tune.scale[step % steps] + 12 * (step / steps) as i32;
+        tune.root * (semitones as f32 / 12.0).exp2()
+    };
+    // When, in half beats, and how high. The second melody is higher.
+    let melodies: [Vec<(usize, usize)>; 2] = std::array::from_fn(|melody| {
+        let mut step = steps + melody * 2;
+        let mut notes = Vec::new();
+        for half in 0..BARS * tune.beats_per_bar * 2 {
+            let (bar, inside) = (
+                half / (tune.beats_per_bar * 2),
+                half % (tune.beats_per_bar * 2),
+            );
+            // It rests at the end of the last bar.
+            let is_rest = bar == BARS - 1 && inside > tune.beats_per_bar;
+            let chance = if half % 2 == 0 { 78 } else { 34 };
+            if inside == 0 {
+                step = tune.chords[bar] + steps;
+            } else if is_rest || random.below(100) >= chance {
+                continue;
+            } else {
+                step = (step + random.below(5)).saturating_sub(2);
+                step = step.clamp(steps / 2 + melody * 2, steps * 2 + melody * 2);
+            }
+            notes.push((half, step));
+        }
+        notes
+    });
+    for (part, melody) in PARTS.into_iter().enumerate() {
+        let start = part * BARS * bar_length;
+        for (half, step) in &melodies[melody] {
+            add_note(&mut song, start + half * beat / 2, tune.ring, |t, part| {
+                let fade = (-t * 3.0 / tune.ring).exp() * (1.0 - part) * (t * 60.0).min(1.0);
+                timbre(pitch(*step) * t, tune.richness) * fade * 0.5
+            });
+        }
+        for bar in 0..BARS {
+            let chord = tune.chords[bar];
+            for beat_number in 0..tune.beats_per_bar {
+                let at = start + bar * bar_length + beat_number * beat;
+                // The bass, then the chord: one, two, three.
+                let is_bass = beat_number == 0 || beat_number == 2 && tune.beats_per_bar == 4;
+                let notes: &[usize] = if is_bass { &[0] } else { &[2, 4] };
+                for note in notes {
+                    let lower = if is_bass { 0.5 } else { 1.0 };
+                    let volume = if is_bass { 0.36 } else { 0.13 };
+                    add_note(&mut song, at, tune.seconds_per_beat * 1.6, |t, part| {
+                        let fade = (1.0 - part).powi(2) * (t * 50.0).min(1.0);
+                        timbre(pitch(chord + note) * lower * t, tune.richness * 0.5) * fade * volume
+                    });
+                }
+                if tune.has_drums {
+                    let mut muffle = Muffle(0.0);
+                    let hits: Vec<f32> = (0..beat / 2)
+                        .map(|_| muffle.pass(random.noise(), 0.25))
+                        .collect();
+                    add_note(&mut song, at, tune.seconds_per_beat * 0.4, |t, part| {
+                        let hit = hits[((t * RATE) as usize).min(hits.len() - 1)];
+                        let skin = (TAU * 90.0 * t).sin() * if is_bass { 0.3 } else { 0.0 };
+                        (hit * 0.35 + skin) * (-t * 22.0).exp() * (1.0 - part)
+                    });
+                }
+            }
+        }
+    }
+    let peak = song.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    song.iter_mut()
+        .for_each(|sample| *sample *= LOUDEST / peak.max(1e-6));
+    song
+}
+
 /// `turns` is how many periods of the note have passed.
 fn timbre(turns: f32, richness: f32) -> f32 {
     let angle = turns.fract() * TAU;
@@ -699,6 +845,22 @@ mod tests {
         }
         let [low, high] = [0, 12].map(|pitch| crossings(&note(Instrument::Harp, pitch)));
         assert!(high.abs_diff(low * 2) < 4, "{low} {high}");
+    }
+
+    #[test]
+    fn discs_are_soft_songs_with_an_end() {
+        let songs: Vec<Vec<f32>> = (0..TUNES.len()).map(disc).collect();
+        for (i, song) in songs.iter().enumerate() {
+            let loudest = song.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+            assert!((0.1..0.25).contains(&loudest), "{i}: {loudest}");
+            assert!(song.len() as f32 / RATE > 40.0);
+            let end = &song[song.len() - 500..];
+            assert!(volume(song) > 0.02 && volume(end) < 0.001, "{i}");
+            // No click: one sample is close to the next.
+            let jump = song.windows(2).map(|two| (two[1] - two[0]).abs());
+            assert!(jump.fold(0.0, f32::max) < 0.1, "{i}");
+            assert!(songs[..i].iter().all(|other| other[..5000] != song[..5000]));
+        }
     }
 
     #[test]

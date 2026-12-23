@@ -54,6 +54,10 @@ impl Block {
                     | Self::ArmorStand
                     | Self::Compass
                     | Self::Clock
+                    | Self::DiscMeadow
+                    | Self::DiscWaltz
+                    | Self::DiscFair
+                    | Self::DiscNight
                     | Self::Crossbow
                     | Self::LoadedCrossbow
                     | Self::Trident
@@ -81,7 +85,7 @@ impl Block {
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,
             Self::Egg | Self::Snowball => 16,
-            _ if self.is_bottled() => 1,
+            _ if self.is_bottled() || self.disc().is_some() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
         }
@@ -134,7 +138,7 @@ impl Block {
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Bricks | Terracotta | Spawner | StoneBrick | EndStone | LapisOre
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
-            | IronTrapdoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
+            | IronTrapdoor | IronDoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil
             | DamagedAnvil | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox
             | Rail | Ice | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars | Lantern
@@ -143,7 +147,7 @@ impl Block {
             }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
-            | JackOLantern | Trapdoor | NoteBlock | Barrel | Campfire => Some(Tool::Axe),
+            | JackOLantern | Trapdoor | NoteBlock | Barrel | Campfire | Jukebox => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             Cobweb => Some(Tool::Sword),
@@ -216,7 +220,7 @@ impl Block {
             _ if self.is_furnace() => Some(WoodPickaxe),
             Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer | Dispenser | Dropper => Some(WoodPickaxe),
-            Lantern | Chain | CoalBlock | RedstoneBlock | IronBars | IronTrapdoor => {
+            Lantern | Chain | CoalBlock | RedstoneBlock | IronBars | IronTrapdoor | IronDoor => {
                 Some(WoodPickaxe)
             }
             IronBlock | LapisBlock => Some(StonePickaxe),

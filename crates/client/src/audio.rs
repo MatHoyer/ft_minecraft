@@ -8,7 +8,7 @@ use cpal::{
     FromSample, SampleFormat, SizedSample, StreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use glam::{DVec3, Vec3};
+use glam::{DVec3, IVec3, Vec3};
 
 use world::Instrument;
 
@@ -29,9 +29,16 @@ pub struct Audio {
     mixer: Arc<Mutex<Mixer>>,
     effects: HashMap<Effect, Samples>,
     /// Music takes a moment to make: it is done in the background.
-    composer: mpsc::Sender<u8>,
+    composer: mpsc::Sender<Order>,
     /// Stops playing when dropped.
     _stream: Option<cpal::Stream>,
+}
+
+/// Music to make.
+enum Order {
+    Biome(u8),
+    /// For the jukebox there.
+    Disc(usize, IVec3),
 }
 
 /// Shared with the thread of the sound card.
@@ -39,6 +46,10 @@ struct Mixer {
     ears: DVec3,
     right: DVec3,
     voices: Vec<Voice>,
+    /// What each jukebox should play.
+    discs: HashMap<IVec3, usize>,
+    /// The music of the biome leaves room for that of a jukebox.
+    is_disc_near: bool,
     songs: Vec<Song>,
     biome: Option<u8>,
     rain: Song,
@@ -53,6 +64,8 @@ struct Voice {
     /// None for our own sounds.
     position: Option<DVec3>,
     volume: f32,
+    /// The jukebox it comes from.
+    jukebox: Option<IVec3>,
 }
 
 struct Song {
@@ -69,6 +82,8 @@ impl Audio {
             ears: DVec3::ZERO,
             right: DVec3::X,
             voices: Vec::new(),
+            discs: HashMap::new(),
+            is_disc_near: false,
             songs: Vec::new(),
             biome: None,
             rain: no_rain(),
@@ -82,14 +97,22 @@ impl Audio {
                     .inspect_err(|error| log::warn!("no sound: {error}"))
                     .ok()
             });
-        let (composer, orders) = mpsc::channel::<u8>();
+        let (composer, orders) = mpsc::channel::<Order>();
         let output = mixer.clone();
         let is_silent = stream.is_none();
         thread::spawn(move || {
-            while let Ok(biome) = orders.recv() {
+            while let Ok(order) = orders.recv() {
                 if is_silent {
                     continue;
                 }
+                let biome = match order {
+                    Order::Biome(biome) => biome,
+                    Order::Disc(disc, place) => {
+                        let samples = Arc::new(synth::disc(disc));
+                        lock(&output).start_disc(disc, place, samples);
+                        continue;
+                    }
+                };
                 let samples = Arc::new(synth::music(biome));
                 lock(&output).songs.push(Song {
                     biome,
@@ -113,7 +136,7 @@ impl Audio {
         mixer.biome = Some(biome);
         // Otherwise it is still fading out: it will come back.
         if !mixer.songs.iter().any(|song| song.biome == biome) {
-            let _ = self.composer.send(biome);
+            let _ = self.composer.send(Order::Biome(biome));
         }
     }
 
@@ -160,6 +183,16 @@ impl Audio {
         }
     }
 
+    /// What the jukebox there plays from now on.
+    pub fn play_disc(&mut self, place: IVec3, disc: Option<usize>) {
+        let mut mixer = lock(&self.mixer);
+        mixer.stop_disc(place);
+        if let Some(disc) = disc {
+            mixer.discs.insert(place, disc);
+            let _ = self.composer.send(Order::Disc(disc, place));
+        }
+    }
+
     fn add_voice(&mut self, samples: Samples, position: Option<DVec3>, volume: f32) {
         let mut mixer = lock(&self.mixer);
         if mixer.voices.len() < MAX_VOICES {
@@ -168,6 +201,7 @@ impl Audio {
                 progress: 0.0,
                 position,
                 volume,
+                jukebox: None,
             });
         }
     }
@@ -188,12 +222,33 @@ fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
 }
 
 impl Mixer {
+    fn stop_disc(&mut self, place: IVec3) {
+        self.discs.remove(&place);
+        self.voices.retain(|voice| voice.jukebox != Some(place));
+    }
+
+    /// Unless it was taken out while we made its music.
+    fn start_disc(&mut self, disc: usize, place: IVec3, samples: Samples) {
+        if self.discs.get(&place) != Some(&disc) {
+            return;
+        }
+        // Taken out and put back quickly: only once.
+        self.voices.retain(|voice| voice.jukebox != Some(place));
+        self.voices.push(Voice {
+            samples,
+            progress: 0.0,
+            position: Some(place.as_dvec3() + 0.5),
+            volume: 1.0,
+            jukebox: Some(place),
+        });
+    }
+
     /// The next sample for the left and right ears.
     fn next(&mut self, rate: f32) -> [f32; 2] {
         let speed = RATE / rate;
         let mut ears = [0.0; 2];
         for song in &mut self.songs {
-            let wanted = if Some(song.biome) == self.biome {
+            let wanted = if Some(song.biome) == self.biome && !self.is_disc_near {
                 1.0
             } else {
                 0.0
@@ -227,6 +282,11 @@ impl Mixer {
     fn forget_finished(&mut self) {
         self.voices
             .retain(|voice| voice.progress < voice.samples.len() as f32);
+        let ears = self.ears;
+        self.is_disc_near = self.voices.iter().any(|voice| {
+            let place = voice.position.filter(|_| voice.jukebox.is_some());
+            place.is_some_and(|place| place.distance(ears) < HEARING)
+        });
         let biome = self.biome;
         self.songs
             .retain(|song| song.volume > 0.0 || Some(song.biome) == biome);
@@ -314,6 +374,36 @@ mod tests {
     }
 
     #[test]
+    fn a_disc_stops_when_it_is_taken_out() {
+        let mut mixer = Mixer {
+            ears: DVec3::ZERO,
+            right: DVec3::X,
+            voices: Vec::new(),
+            discs: HashMap::new(),
+            is_disc_near: false,
+            songs: Vec::new(),
+            biome: None,
+            rain: no_rain(),
+            wanted_rain: 0.0,
+        };
+        let samples = Arc::new(vec![0.5; 5000]);
+        let (near, far) = (IVec3::X * 4, IVec3::X * 400);
+        mixer.start_disc(1, near, samples.clone());
+        assert!(mixer.voices.is_empty(), "taken out before it was ready");
+        for (place, is_heard) in [(far, false), (near, true)] {
+            mixer.discs.insert(place, 1);
+            mixer.start_disc(1, place, samples.clone());
+            mixer.start_disc(1, place, samples.clone());
+            mixer.forget_finished();
+            assert_eq!(mixer.is_disc_near, is_heard);
+        }
+        assert_eq!(mixer.voices.len(), 2);
+        mixer.stop_disc(near);
+        mixer.forget_finished();
+        assert!(mixer.voices.len() == 1 && !mixer.is_disc_near);
+    }
+
+    #[test]
     fn music_fades_from_one_biome_to_the_next() {
         let song = |biome, volume| Song {
             biome,
@@ -325,6 +415,8 @@ mod tests {
             ears: DVec3::ZERO,
             right: DVec3::X,
             voices: Vec::new(),
+            discs: HashMap::new(),
+            is_disc_near: false,
             songs: vec![song(1, 1.0), song(2, 0.0)],
             biome: Some(2),
             rain: no_rain(),

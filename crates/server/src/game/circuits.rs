@@ -144,7 +144,8 @@ impl Game {
                 || block.is_piston()
                 || block.is_trapdoor()
                 || block.is_rung()
-                || matches!(block.base(), Block::Door | Block::FenceGate)
+                || block.is_door()
+                || block.base() == Block::FenceGate
             {
                 machines.push((place, block));
             } else {
@@ -243,6 +244,10 @@ impl Game {
                 cake.bitten().filter(|left| *left != Block::Air)
             });
             return Some(slices.count() as u32 * 2);
+        }
+        if block.base() == Block::Jukebox {
+            // Each disc has its own strength.
+            return Some(block.played().map_or(0, |disc| (disc as u32 + 1) * 3));
         }
         let part = |stack: &Stack| stack.count as f64 / stack.block.most_in_slot() as f64;
         let mut parts: Vec<f64> = Vec::new();

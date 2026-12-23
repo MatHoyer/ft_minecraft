@@ -227,7 +227,7 @@ impl Boxes {
                 (_, false) => part(0.5, 0.625, Block::RedstoneLamp, light),
             };
         }
-        if block.base() == Block::Door {
+        if block.is_door() {
             let is_top = block.other_half() == Some(IVec3::NEG_Y);
             let layer = if is_top { second } else { first };
             if block.is_open_door() {

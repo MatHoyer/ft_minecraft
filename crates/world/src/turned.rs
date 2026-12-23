@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 111] = {
+const TURNED: [[Block; 4]; 113] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -493,6 +493,18 @@ const TURNED: [[Block; 4]; 111] = {
             LitBlastFurnaceNorth,
             LitBlastFurnaceWest,
         ],
+        [
+            ClosedIronDoor,
+            ClosedIronDoorEast,
+            ClosedIronDoorNorth,
+            ClosedIronDoorWest,
+        ],
+        [
+            OpenIronDoor,
+            OpenIronDoorEast,
+            OpenIronDoorNorth,
+            OpenIronDoorWest,
+        ],
     ]
 };
 
@@ -568,6 +580,7 @@ impl Block {
         use Block::*;
         match self.row().map_or(self, |(row, _)| row[0]) {
             ClosedDoor | OpenDoor | ClosedDoorTop | OpenDoorTop => Door,
+            ClosedIronDoor | OpenIronDoor | ClosedIronDoorTop | OpenIronDoorTop => IronDoor,
             BedFoot | BedHead => Bed,
             LitRedstone => Redstone,
             OffRedstoneTorch | WallRedstoneTorch | OffWallRedstoneTorch => RedstoneTorch,
@@ -588,6 +601,7 @@ impl Block {
             OffCampfire => Campfire,
             LoadedCrossbow => Crossbow,
             block if block.note().is_some() => NoteBlock,
+            block if block.played().is_some() => Jukebox,
             StoneSlabTop => StoneSlab,
             CobblestoneSlabTop => CobblestoneSlab,
             PlankSlabTop => PlankSlab,
@@ -639,6 +653,10 @@ impl Block {
             OpenDoor => ClosedDoor.facing_to(self.facing()),
             ClosedDoorTop => OpenDoorTop,
             OpenDoorTop => ClosedDoorTop,
+            ClosedIronDoor => OpenIronDoor.facing_to(self.facing()),
+            OpenIronDoor => ClosedIronDoor.facing_to(self.facing()),
+            ClosedIronDoorTop => OpenIronDoorTop,
+            OpenIronDoorTop => ClosedIronDoorTop,
             FenceGate => OpenGate.facing_to(self.facing()),
             OpenGate => FenceGate.facing_to(self.facing()),
             Trapdoor => OpenTrapdoor.facing_to(self.facing()),
@@ -667,15 +685,19 @@ impl Block {
 
     pub fn is_open_door(self) -> bool {
         self.is_open_trapdoor()
-            || matches!(self.base(), Self::Door | Self::FenceGate) && !self.is_solid()
+            || (self.is_door() || self.base() == Self::FenceGate) && !self.is_solid()
+    }
+
+    pub fn is_door(self) -> bool {
+        matches!(self.base(), Self::Door | Self::IronDoor)
     }
 
     /// Where its other half is.
     pub fn other_half(self) -> Option<IVec3> {
         use Block::*;
         match self.row().map_or(self, |(row, _)| row[0]) {
-            ClosedDoor | OpenDoor => Some(IVec3::Y),
-            ClosedDoorTop | OpenDoorTop => Some(IVec3::NEG_Y),
+            ClosedDoor | OpenDoor | ClosedIronDoor | OpenIronDoor => Some(IVec3::Y),
+            ClosedDoorTop | OpenDoorTop | ClosedIronDoorTop | OpenIronDoorTop => Some(IVec3::NEG_Y),
             BedFoot => Some(self.facing()),
             BedHead => Some(-self.facing()),
             flat if flat.dyed_bed().is_some() => {
@@ -704,7 +726,8 @@ impl Block {
             || matches!(self.base(), Self::Observer | Self::Beacon)
             || self.is_sign()
             || self.is_bed()
-            || matches!(self.base(), Self::Door | Self::EndPortal)
+            || self.is_door()
+            || self == Self::EndPortal
     }
 }
 
@@ -766,6 +789,9 @@ mod tests {
             assert_eq!(Block::ChestWest.facing_to(facing), Block::ChestWest);
         }
         assert_eq!(Block::OpenDoorTop.drop(), Block::Door);
+        assert!(Block::ClosedIronDoorWest.is_solid() && Block::OpenIronDoorWest.is_open_door());
+        assert_eq!(Block::OpenIronDoorTop.drop(), Block::IronDoor);
+        assert!(!Block::ClosedIronDoor.is_used_by_hand(), "needs power");
         assert_eq!(Block::LitFurnaceEast.drop(), Block::Furnace);
         assert_eq!(Block::LitFurnaceEast.light(), Block::LitFurnace.light());
     }
