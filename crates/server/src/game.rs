@@ -8,8 +8,9 @@ use world::{
 use worldgen::Generator;
 
 use crate::{
-    animals::Animal,
+    animals::{Animal, AnimalKind},
     furnaces::Furnace,
+    hunger::{Hunger, MOST, RESERVE},
     items::Item,
     monsters::{Deed, Monster, MonsterKind},
     network::{Event, Outbox},
@@ -129,6 +130,7 @@ impl Game {
             health: MAX_HEALTH,
             inventory: Vec::new(),
             home: None,
+            food: (MOST, RESERVE),
         });
         log::info!("{name} joined");
         let mut player = Player::new(client, name, outbox, saved);
@@ -179,6 +181,7 @@ impl Game {
                 if player.can_reach(block) && self.world.block(block).is_breakable() && block.y > 0
                 {
                     let held = player.in_hand();
+                    player.hunger.tire(0.005);
                     self.break_block(block, held);
                 }
             }
@@ -240,9 +243,20 @@ impl Game {
                     && animal.shear()
                 {
                     let position = animal.body.position;
-                    let count = 1 + animal.id.wrapping_add(self.next_id) % 3;
-                    self.drop_wool(count, position);
+                    let count = 1 + self.luck() % 3;
+                    self.drop(Block::Wool, count, position);
                     self.make_noise(Noise::Break {}, position);
+                }
+            }
+            ToServer::Eat { slot } => {
+                if let Some(block) = player.pockets.block(slot)
+                    && let Some(food) = block.food()
+                    && player.hunger.eat(&food)
+                {
+                    player.pockets.take_one(slot);
+                    player.send_inventory();
+                    let position = player.eyes();
+                    self.make_noise(Noise::Eat {}, position);
                 }
             }
             ToServer::Swing { target } => {
@@ -250,6 +264,7 @@ impl Game {
                 let position = player.eyes();
                 // Not while digging: it would repeat all the time.
                 if target != NO_TARGET {
+                    player.hunger.tire(0.1);
                     self.make_noise(Noise::Attack {}, position);
                     self.attack(index, target);
                 }
@@ -560,7 +575,7 @@ impl Game {
                 animal.hurt(damage, from);
                 if animal.health == 0 {
                     let animal = self.animals.swap_remove(index);
-                    self.drop_wool(!animal.is_shorn as u32, position);
+                    self.drop_loot(&animal);
                 }
                 self.make_noise(Noise::Hurt {}, position);
             }
@@ -575,16 +590,28 @@ impl Game {
         }
     }
 
-    fn drop_wool(&mut self, count: u32, position: DVec3) {
+    fn drop(&mut self, block: Block, count: u32, position: DVec3) {
         for _ in 0..count {
-            let block = Block::Wool;
             self.drop_item(Stack { block, count: 1 }, position.floor().as_ivec3());
         }
     }
 
-    /// Some columns with grass get a few sheep, only once.
+    /// A different number each time.
+    fn luck(&mut self) -> u32 {
+        let mixed = self.new_id().wrapping_mul(0x9e37_79b9);
+        (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d) >> 8
+    }
+
+    fn drop_loot(&mut self, animal: &Animal) {
+        let luck = self.luck();
+        for (block, count) in animal.loot(luck) {
+            self.drop(block, count, animal.body.position);
+        }
+    }
+
+    /// Some columns with grass get a few animals, only once.
     fn settle(&mut self, column: IVec2) {
-        const HERDS: u32 = 16;
+        const HERDS: u32 = 10;
         let mixed = (column.x as u32).wrapping_mul(0x9e37_79b1)
             ^ (column.y as u32).wrapping_mul(0x85eb_ca77)
             ^ self.save.seed;
@@ -592,6 +619,7 @@ impl Game {
         if !luck.is_multiple_of(HERDS) || !self.herds.insert(column) {
             return;
         }
+        let kind = AnimalKind::ALL[(luck >> 16) as usize % 4];
         let corner = column * world::CHUNK_SIZE;
         for i in 0..2 + luck / HERDS % 3 {
             let place = |shift: u32| 6 + (luck >> (4 + shift)) as i32 % 16 + i as i32 * 2;
@@ -604,22 +632,22 @@ impl Game {
                     .is_grass()
             {
                 let id = self.new_id();
-                self.animals.push(Animal::new(id, place));
+                self.animals.push(Animal::new(id, kind, place));
             }
         }
     }
 
     fn move_animals(&mut self, seconds: f64) {
-        let mut bleats = Vec::new();
+        let mut calls = Vec::new();
         for animal in &mut self.animals {
             // Far from everyone, time stops.
             let place = column_of(animal.body.position);
             if self.world.columns.contains_key(&place) && animal.tick(&self.world, seconds) {
-                bleats.push(animal.body.position);
+                calls.push((animal.call(), animal.body.position));
             }
         }
-        for position in bleats {
-            self.make_noise(Noise::Bleat {}, position);
+        for (noise, position) in calls {
+            self.make_noise(noise, position);
         }
     }
 
@@ -628,10 +656,12 @@ impl Game {
         self.make_noise(Noise::Hurt {}, self.players[index].body.position);
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
+        player.hunger.tire(0.1);
         player.health = player.health.saturating_sub(damage);
         if player.health == 0 {
             log::info!("{} died", player.name);
             player.health = MAX_HEALTH;
+            player.hunger = Hunger::new(MOST, RESERVE);
             player.teleport(spawn);
         } else {
             let away = (player.body.position - from)
@@ -670,13 +700,17 @@ impl Game {
             {
                 monster.burn(seconds);
             }
-            let leaves = matches!(deed, Deed::Leave | Deed::Explode);
+            let leaves = matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);
             deeds.push((deed, monster.body.position));
             !leaves
         });
         for (deed, position) in deeds {
             match deed {
                 Deed::Nothing | Deed::Leave => {}
+                Deed::Die => {
+                    let count = self.luck() % 3;
+                    self.drop(Block::RottenFlesh, count, position);
+                }
                 Deed::Groan => self.make_noise(Noise::Groan {}, position),
                 Deed::Hiss => self.make_noise(Noise::Hiss {}, position),
                 Deed::Hit { player, damage } => {
@@ -1008,6 +1042,7 @@ mod tests {
             health: MAX_HEALTH,
             inventory: Vec::new(),
             home: None,
+            food: (MOST, RESERVE),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -1056,6 +1091,7 @@ mod tests {
                     count: 5,
                 }],
                 home: None,
+                food: (MOST, RESERVE),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -1104,6 +1140,7 @@ mod tests {
                 health: MAX_HEALTH,
                 inventory: vec![stack(Block::Door), stack(Block::Bed), stack(Block::Chest)],
                 home: None,
+                food: (MOST, RESERVE),
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -1187,7 +1224,7 @@ mod tests {
             game.settle(*column);
         }
         let count = game.animals.len();
-        assert!((10..120).contains(&count), "{count} sheep");
+        assert!((10..120).contains(&count), "{count} animals");
         for _ in 0..20 {
             game.move_animals(0.05);
         }
@@ -1198,35 +1235,47 @@ mod tests {
         columns.iter().for_each(|column| game.settle(*column));
         assert_eq!(game.animals.len(), count, "came twice");
         let (outbox, _messages) = Outbox::for_tests();
-        let target = game.animals[0].id;
+        let sheep = |game: &Game| {
+            let mut all = game.animals.iter();
+            all.position(|a| matches!(a.entity().kind, protocol::EntityKind::Sheep { .. }))
+        };
+        let first = sheep(&game).expect("no sheep");
+        let target = game.animals[first].id;
         assert!(target != game.new_id());
         let saved = SavedPlayer {
-            position: game.animals[0].body.position,
+            position: game.animals[first].body.position,
             health: MAX_HEALTH,
-            inventory: vec![Stack {
-                block: Block::Shears,
-                count: 1,
-            }],
+            inventory: [Block::Shears, Block::CookedBeef]
+                .map(|block| Stack { block, count: 1 })
+                .to_vec(),
             home: None,
+            food: (6, 0.0),
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
         for _ in 0..2 {
             game.act(0, ToServer::Use { target });
         }
-        let wool = game.items.len();
+        let count_of = |game: &Game, block| {
+            let items = game.items.iter();
+            items.filter(|item| item.stack.block == block).count()
+        };
+        let wool = count_of(&game, Block::Wool);
         assert!((1..=3).contains(&wool), "{wool}");
         for _ in 0..2 {
             game.act(0, ToServer::Swing { target });
         }
         assert_eq!(game.animals.len(), count - 1);
-        assert_eq!(game.items.len(), wool, "it was shorn");
-        let target = game.animals[0].id;
-        game.players[0].body.position = game.animals[0].body.position;
-        for _ in 0..2 {
-            game.act(0, ToServer::Swing { target });
+        assert_eq!(count_of(&game, Block::Wool), wool, "it was shorn");
+        assert!((1..=2).contains(&count_of(&game, Block::RawMutton)));
+
+        // Shears can't be eaten.
+        for slot in [0, 1, 1] {
+            game.act(0, ToServer::Eat { slot });
         }
-        assert_eq!(game.items.len(), wool + 1);
+        assert_eq!(game.players[0].hunger.food, 14);
+        assert_eq!(game.players[0].pockets.block(1), None);
+        assert_eq!(game.players[0].saved().food.0, 14);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }
@@ -1244,6 +1293,7 @@ mod tests {
             health: MAX_HEALTH,
             inventory: Vec::new(),
             home: None,
+            food: (MOST, RESERVE),
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);

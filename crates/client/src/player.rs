@@ -24,6 +24,8 @@ pub struct Player {
     pub flying: bool,
     /// Pressed forward twice.
     pub sprinting: bool,
+    /// Not when hungry.
+    pub can_sprint: bool,
     /// From 0, standing still, to 1.
     bob: f64,
 }
@@ -35,6 +37,7 @@ impl Player {
             camera: Camera::new(position + DVec3::Y * EYE_HEIGHT),
             flying: false,
             sprinting: false,
+            can_sprint: true,
             bob: 0.0,
         }
     }
@@ -42,7 +45,8 @@ impl Player {
     pub fn update(&mut self, world: &World, held_keys: &HashSet<KeyCode>, seconds: f64) {
         let held = |key| held_keys.contains(&key);
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
-        let sprints = self.sprinting || held(KeyCode::ControlLeft);
+        let wants = self.sprinting || held(KeyCode::ControlLeft);
+        let sprints = wants && (self.can_sprint || self.flying);
         let speed = match (self.flying, sprints) {
             (true, false) => FLY_SPEED,
             (true, true) => FAST_FLY_SPEED,

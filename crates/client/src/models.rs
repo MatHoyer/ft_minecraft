@@ -301,6 +301,11 @@ impl Boxes {
             tint,
             light,
         };
+        // Without an image.
+        let plain = |color: Tint| Look {
+            tint: if creature.is_hurt() { HURT_TINT } else { color },
+            ..look(Skin::White, Skin::White)
+        };
         // Legs and arms swing back and forth while walking.
         let step = creature.step.sin() * creature.step_size;
         let head = Mat4::from_rotation_x(creature.pitch);
@@ -320,6 +325,95 @@ impl Boxes {
                 let height = 0.25 + (creature.age * 2.0).sin() * 0.05;
                 let place = Mat4::from_translation(position + Vec3::Y * height) * turn;
                 self.block(place, *block, 0.25, light);
+            }
+            EntityKind::Cow {} => {
+                let hide = look(Skin::CowHide, Skin::CowHide);
+                for (x, z) in [(-0.2, -0.35), (0.2, -0.35), (-0.2, 0.4), (0.2, 0.4)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.7, z, angle, 0.12, 0.7, hide);
+                }
+                self.part(
+                    feet,
+                    Vec3::new(-0.35, 0.65, -0.55),
+                    Vec3::new(0.35, 1.3, 0.55),
+                    hide,
+                );
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 1.2, -0.5)) * head;
+                self.part(
+                    neck,
+                    Vec3::new(-0.23, -0.2, -0.36),
+                    Vec3::new(0.23, 0.28, 0.05),
+                    look(Skin::CowFace, Skin::CowHide),
+                );
+                let horn = plain([222, 214, 198]);
+                for x in [-0.28, 0.22] {
+                    self.part(
+                        neck,
+                        Vec3::new(x, 0.16, -0.2),
+                        Vec3::new(x + 0.06, 0.38, -0.12),
+                        horn,
+                    );
+                }
+            }
+            EntityKind::Pig {} => {
+                let hide = look(Skin::PigHide, Skin::PigHide);
+                for (x, z) in [(-0.17, -0.3), (0.17, -0.3), (-0.17, 0.35), (0.17, 0.35)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.38, z, angle, 0.12, 0.38, hide);
+                }
+                self.part(
+                    feet,
+                    Vec3::new(-0.3, 0.33, -0.48),
+                    Vec3::new(0.3, 0.85, 0.5),
+                    hide,
+                );
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 0.75, -0.42)) * head;
+                self.part(
+                    neck,
+                    Vec3::new(-0.24, -0.22, -0.42),
+                    Vec3::new(0.24, 0.26, 0.05),
+                    look(Skin::PigFace, Skin::PigHide),
+                );
+                self.part(
+                    neck,
+                    Vec3::new(-0.12, -0.14, -0.48),
+                    Vec3::new(0.12, 0.02, -0.42),
+                    look(Skin::PigHide, Skin::PigHide),
+                );
+            }
+            EntityKind::Chicken {} => {
+                let (white, yellow) = (plain([240, 240, 236]), plain([226, 170, 70]));
+                for (x, angle) in [(-0.09, step), (0.09, -step)] {
+                    limb(x, 0.28, 0.03, angle, 0.03, 0.28, yellow);
+                }
+                self.part(
+                    feet,
+                    Vec3::new(-0.17, 0.26, -0.22),
+                    Vec3::new(0.17, 0.6, 0.24),
+                    white,
+                );
+                for x in [-0.22, 0.17] {
+                    self.part(
+                        feet,
+                        Vec3::new(x, 0.32, -0.14),
+                        Vec3::new(x + 0.05, 0.56, 0.18),
+                        white,
+                    );
+                }
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 0.55, -0.2)) * head;
+                let mut bit = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(neck, min.into(), max.into(), look);
+                };
+                bit([-0.11, 0.0, -0.12], [0.11, 0.33, 0.06], white);
+                bit([-0.1, 0.13, -0.24], [0.1, 0.21, -0.12], yellow);
+                bit(
+                    [-0.05, 0.02, -0.18],
+                    [0.05, 0.13, -0.12],
+                    plain([196, 62, 54]),
+                );
+                for x in [-0.12, 0.09] {
+                    bit([x, 0.21, -0.1], [x + 0.03, 0.27, -0.05], plain([24; 3]));
+                }
             }
             EntityKind::Sheep { shorn } => {
                 let skin = look(Skin::ShornSheep, Skin::ShornSheep);

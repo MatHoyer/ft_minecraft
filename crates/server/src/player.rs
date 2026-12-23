@@ -6,13 +6,21 @@ use world::{Block, Body, FACINGS};
 
 use worldgen::Biome;
 
-use crate::{network::Outbox, pockets::Pockets, save::SavedPlayer};
+use crate::{
+    hunger::{Effect, Hunger},
+    network::Outbox,
+    pockets::Pockets,
+    save::SavedPlayer,
+};
 
 /// Fastest allowed move: flying and sprinting, plus some margin for the network.
 const MAX_SPEED: f64 = 60.0;
 /// Before the first monster comes.
 const SECONDS_OF_PEACE: f64 = 20.0;
-const SECONDS_PER_HEART: f64 = 4.0;
+/// Per message about their position. Slower is walking, faster is flying.
+const SPRINT_STEP: std::ops::Range<f64> = 0.26..0.45;
+/// Going up this much in one message is a jump.
+const JUMP_STEP: f64 = 0.3;
 
 pub struct Player {
     pub id: u32,
@@ -36,7 +44,10 @@ pub struct Player {
     pub sent: HashSet<IVec2>,
     /// How far they may move before we find it suspicious.
     allowance: f64,
-    healing: f64,
+    pub hunger: Hunger,
+    /// The last value they were told.
+    shown_food: u8,
+    is_rising: bool,
     /// Seconds before one may appear nearby.
     pub until_monster: f64,
     /// The last one they were told about.
@@ -63,7 +74,9 @@ impl Player {
             hurts: 0,
             sent: HashSet::new(),
             allowance: MAX_SPEED,
-            healing: 0.0,
+            hunger: Hunger::new(saved.food.0, saved.food.1),
+            shown_food: u8::MAX,
+            is_rising: false,
             until_monster: SECONDS_OF_PEACE,
             biome: None,
             gone: false,
@@ -76,15 +89,21 @@ impl Player {
 
     pub fn tick(&mut self, seconds: f64) {
         self.allowance = (self.allowance + MAX_SPEED * seconds).min(MAX_SPEED);
-        self.healing += seconds;
-        if self.healing > SECONDS_PER_HEART {
-            self.healing = 0.0;
-            if self.health < MAX_HEALTH {
-                self.health += 1;
-                self.send(ToClient::Health {
-                    health: self.health,
-                });
-            }
+        let is_hurt = self.health < MAX_HEALTH;
+        let health = match self.hunger.tick(is_hurt, seconds as f32) {
+            Effect::Nothing => self.health,
+            Effect::Heal => self.health + 1,
+            // Hunger alone doesn't kill.
+            Effect::Starve => self.health.saturating_sub(1).max(1),
+        };
+        if health != self.health {
+            self.health = health;
+            self.send(ToClient::Health { health });
+        }
+        let food = self.hunger.food;
+        if food != self.shown_food {
+            self.shown_food = food;
+            self.send(ToClient::Hunger { food });
         }
     }
 
@@ -100,6 +119,18 @@ impl Player {
             return;
         }
         self.allowance -= distance;
+        let travel = position - self.body.position;
+        let flat = travel.with_y(0.0).length();
+        let sprints = SPRINT_STEP.contains(&flat);
+        if sprints {
+            self.hunger.tire(flat as f32 * 0.1);
+        }
+        let rises = travel.y > JUMP_STEP;
+        // Not when flying up.
+        if rises && !self.is_rising && travel.y < 0.5 {
+            self.hunger.tire(if sprints { 0.2 } else { 0.05 });
+        }
+        self.is_rising = rises;
         self.body.position = position;
     }
 
@@ -165,6 +196,7 @@ impl Player {
             health: self.health,
             inventory: self.pockets.saved(),
             home: self.home,
+            food: (self.hunger.food, self.hunger.reserve),
         }
     }
 

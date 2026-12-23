@@ -3,6 +3,7 @@
 mod animals;
 mod furnaces;
 mod game;
+mod hunger;
 mod items;
 mod monsters;
 mod network;

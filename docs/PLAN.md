@@ -60,7 +60,7 @@ Part 4, survival:
 12. [x] Crafting grid, crafting table, shaped recipes, digging times
 13. [x] Furnace, coal, ingots, light from torches
 14. [x] Day and night, beds, chests, doors
-15. [ ] Animals (sheep done), farming, food and hunger
+15. [ ] Animals, food and hunger (done), farming
 16. [ ] Bow, armor, skeletons, spiders, endermen, loot
 17. [ ] Flowing water and lava, buckets, obsidian
 

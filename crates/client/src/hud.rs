@@ -177,7 +177,7 @@ pub fn hint(ui: &mut Ui, text: &str) {
 
 pub fn inventory(ui: &mut Ui, slots: &[Stack], selected: usize) {
     let slots = &slots[..slots.len().min(HAND_SLOTS)];
-    let left = ((ui.width - slots.len() as f32 * SLOT) / 2.0).floor();
+    let left = hand_left(ui);
     let top = ui.height - SLOT - 2.0;
     for (i, slot) in slots.iter().enumerate() {
         let x = left + i as f32 * SLOT;
@@ -189,8 +189,38 @@ pub fn inventory(ui: &mut Ui, slots: &[Stack], selected: usize) {
     }
 }
 
-pub fn health(ui: &mut Ui, health: u8, slots: usize) {
-    let left = ((ui.width - slots as f32 * SLOT) / 2.0).floor();
+/// The left of the slots in hand.
+fn hand_left(ui: &Ui) -> f32 {
+    ((ui.width - HAND_SLOTS as f32 * SLOT) / 2.0).floor()
+}
+
+/// Legs of meat, from the right.
+pub fn hunger(ui: &mut Ui, food: u8) {
+    const SHAPE: [&str; 7] = [
+        "  mmm  ", " mmmmm ", " mmmmm ", " mmmmm ", "  mmm  ", " b     ", "b      ",
+    ];
+    let right = hand_left(ui) + HAND_SLOTS as f32 * SLOT - 1.0;
+    let top = ui.height - SLOT - 13.0;
+    for leg in 0..10 {
+        let x = right - 7.0 - leg as f32 * 9.0;
+        for (row, line) in SHAPE.iter().enumerate() {
+            for (column, letter) in line.bytes().enumerate() {
+                // Worth 2, like hearts: the left half goes first.
+                let full = food > leg * 2 + (column < 3) as u8;
+                let color = match letter {
+                    b' ' => continue,
+                    _ if !full => DARK,
+                    b'b' => [232, 222, 204, 255],
+                    _ => [176, 108, 62, 255],
+                };
+                ui.rectangle(x + column as f32, top + row as f32, 1.0, 1.0, color);
+            }
+        }
+    }
+}
+
+pub fn health(ui: &mut Ui, health: u8) {
+    let left = hand_left(ui);
     let top = ui.height - SLOT - 13.0;
     for heart in 0..MAX_HEALTH / 2 {
         let x = left + heart as f32 * 9.0;
@@ -244,6 +274,19 @@ pub fn message(ui: &mut Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hearts_and_food_are_above_the_hand() {
+        let mut ui = Ui::new(1920, 1080);
+        health(&mut ui, 7);
+        hunger(&mut ui, 20);
+        let left = hand_left(&ui) / ui.width * 2.0 - 1.0;
+        assert!((-1.0..0.0).contains(&left));
+        assert!(
+            ui.corners()
+                .all(|[x, y]| x.abs() <= -left + 1e-3 && y < -0.7)
+        );
+    }
 
     #[test]
     fn every_slot_can_be_clicked() {
