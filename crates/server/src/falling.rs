@@ -67,6 +67,7 @@ impl Falling {
             // TNT flashes twice per second.
             hurts: self.fuse.map_or(0, |_| (self.age * 2.0) as u8),
             burning: false,
+            name: String::new(),
         }
     }
 }

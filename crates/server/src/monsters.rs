@@ -242,6 +242,9 @@ pub struct Monster {
     pub effects: Effects,
     /// The level of `Power::Looting` of who hit it last, if somebody did.
     pub hunter: Option<u8>,
+    /// From a name tag: it never leaves then.
+    // shortcut: lost when the server stops, like all monsters.
+    pub name: String,
 }
 
 impl Monster {
@@ -270,6 +273,7 @@ impl Monster {
             drink: None,
             effects: Effects::default(),
             hunter: None,
+            name: String::new(),
         }
     }
 
@@ -390,8 +394,8 @@ impl Monster {
         }
         let closest = closest.filter(|(_, _, distance)| *distance < FORGOTTEN);
         let Some((player, target, distance)) = closest else {
-            // Withers wait.
-            return if is_wither {
+            // Withers wait, and those with a name.
+            return if is_wither || !self.name.is_empty() {
                 Deed::Nothing
             } else {
                 Deed::Leave
@@ -655,6 +659,7 @@ impl Monster {
             swings: self.swings,
             hurts: self.hurts,
             burning: self.is_burning,
+            name: self.name.clone(),
         }
     }
 }

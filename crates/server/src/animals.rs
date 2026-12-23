@@ -226,7 +226,12 @@ pub struct Animal {
     pub is_saddled: bool,
     pub temper: u8,
     pub doubt: f64,
+    /// From a name tag, or empty.
+    pub name: String,
 }
+
+/// Added to the kind of those who have a name, which comes last: older worlds have none.
+const NAMED: u8 = 0x80;
 
 impl Animal {
     pub fn new(id: u32, kind: AnimalKind, position: DVec3) -> Self {
@@ -261,6 +266,7 @@ impl Animal {
             is_saddled: false,
             temper: 0,
             doubt: 0.0,
+            name: String::new(),
         }
     }
 
@@ -643,11 +649,13 @@ impl Animal {
             swings: self.swings,
             hurts: self.hurts,
             burning: self.body.in_lava,
+            name: self.name.clone(),
         }
     }
 
     pub fn write(&self, out: &mut Vec<u8>) {
-        (self.kind as u8).write(out);
+        let named = if self.name.is_empty() { 0 } else { NAMED };
+        (self.kind as u8 | named).write(out);
         self.body.position.write(out);
         self.health.write(out);
         // Together: worlds from before colors only have the first bit.
@@ -669,10 +677,14 @@ impl Animal {
             self.is_saddled.write(out);
             self.temper.write(out);
         }
+        if !self.name.is_empty() {
+            self.name.write(out);
+        }
     }
 
     pub fn read(id: u32, input: &mut &[u8]) -> Option<Self> {
-        let kind = *AnimalKind::ALL.get(u8::read(input)? as usize)?;
+        let number = u8::read(input)?;
+        let kind = *AnimalKind::ALL.get((number & !NAMED) as usize)?;
         let mut animal = Self::new(id, kind, Wire::read(input)?);
         animal.health = Wire::read(input)?;
         let wool = u8::read(input)?;
@@ -693,6 +705,9 @@ impl Animal {
             animal.owner = Wire::read(input)?;
             animal.is_saddled = Wire::read(input)?;
             animal.temper = Wire::read(input)?;
+        }
+        if number & NAMED != 0 {
+            animal.name = Wire::read(input)?;
         }
         Some(animal)
     }

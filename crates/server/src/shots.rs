@@ -204,6 +204,7 @@ impl Shot {
             swings: 0,
             hurts: 0,
             burning: false,
+            name: String::new(),
         }
     }
 }

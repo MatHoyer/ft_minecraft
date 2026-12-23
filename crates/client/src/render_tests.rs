@@ -525,6 +525,11 @@ fn creatures_and_broken_blocks_are_drawn() {
         swings: 0,
         hurts: (i == 1) as u8,
         burning: i == 9,
+        name: match i {
+            16 => "Rex".into(),
+            _ if matches!(kind, EntityKind::Player { .. }) => "Alice".into(),
+            _ => String::new(),
+        },
     };
     let mut creatures = Creatures::default();
     creatures.receive(kinds.iter().enumerate().map(|k| entity(k, -0.4)).collect());
@@ -559,7 +564,17 @@ fn creatures_and_broken_blocks_are_drawn() {
         Light::DAY,
     );
     boxes.other_hand(camera.eyes_matrix(), Block::Shield, false, Light::DAY);
-    render(&device, &queue, &mut renderer, &camera, &boxes, "creatures");
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    crate::hud::names(&mut ui, &camera, &terrain.world, &creatures);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "creatures",
+    );
     assert_ne!(before.cubes, renderer.chunks.stats().cubes);
 }
 
@@ -683,6 +698,7 @@ fn the_nether_is_drawn() {
             swings: 0,
             hurts: 0,
             burning: false,
+            name: String::new(),
         }
     });
     let mut creatures = Creatures::default();
@@ -807,6 +823,7 @@ fn a_hut_is_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let species = Species::Cat {
         coat: 1,
@@ -873,6 +890,7 @@ fn a_wither_is_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let mut creatures = Creatures::default();
     creatures.receive(vec![
@@ -989,6 +1007,7 @@ fn the_way_to_the_end_is_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let ahead = camera.look().as_dvec3();
     let right = ahead.cross(DVec3::Y).normalize();
@@ -1107,6 +1126,7 @@ fn minecarts_are_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let friend = EntityKind::Player {
         hidden: false,
@@ -1226,6 +1246,7 @@ fn boats_are_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let friend = |leggings| EntityKind::Player {
         hidden: false,
@@ -1336,6 +1357,7 @@ fn a_city_of_the_end_is_drawn() {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     };
     let other = |i: u32, side: f64, kind| Entity {
         kind,
@@ -1794,7 +1816,7 @@ fn shapes_are_drawn() {
         Block::SandstoneStairs,
         Block::Fence,
         Block::FenceGate,
-        Block::CocoaBeans,
+        Block::NameTag,
         Block::Cookie,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);

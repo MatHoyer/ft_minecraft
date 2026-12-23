@@ -49,9 +49,10 @@ fn catch(luck: u32) -> Stack {
             let block = LOST[which as usize % LOST.len()];
             Stack::new(block, if block == Block::InkSac { 10 } else { 1 })
         }
-        _ => match which % 3 {
+        _ => match which % 4 {
             0 => Stack::new(Block::Book, 1),
             1 => Stack::new(Block::EnderPearl, 1),
+            2 => Stack::new(Block::NameTag, 1),
             _ => Stack {
                 levels: Block::Bow.enchanted(20, which),
                 ..Stack::new(Block::Bow, 1)
