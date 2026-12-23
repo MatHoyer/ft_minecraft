@@ -16,6 +16,7 @@ use worldgen::{ARRIVAL, Biome, Generator, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
+    atlas::Atlas,
     dragon::{Act as DragonAct, Cloud, Crystal, Dragon, MOST_HEALTH},
     falling::{self, Falling},
     furnaces::{Furnace, OUTPUT},
@@ -63,6 +64,8 @@ const SECONDS_FOR_LAVA: f64 = 1.5;
 const FIRST_ENTITY_ID: u32 = 1 << 31;
 
 pub struct Game {
+    /// None when nobody wants a map.
+    pub atlas: Option<Atlas>,
     world: World,
     save: Save,
     generator: Generator,
@@ -126,6 +129,7 @@ impl Game {
         let first_id = FIRST_ENTITY_ID + pillars.len() as u32;
         let (herds, animals) = save.load_animals(first_id);
         Self {
+            atlas: None,
             world: World::default(),
             generator,
             pool: Pool::new(background_threads()),
@@ -1131,6 +1135,11 @@ impl Game {
             self.stirred.entry(position - side).or_insert(0.0);
         }
         let column = world::split(position).0.xz();
+        if let Some(atlas) = &mut self.atlas
+            && !before.is_switch_of(block)
+        {
+            atlas.touch(column);
+        }
         for player in &mut self.players {
             if player.sent.contains(&column) {
                 player.send(ToClient::Block { position, block });
@@ -2267,6 +2276,9 @@ impl Game {
             self.world.columns.insert(position, column);
             self.settle(position);
             self.wake_circuits(position);
+            if let Some(atlas) = &mut self.atlas {
+                atlas.touch(position);
+            }
         }
         self.sleep();
         self.pass_time(seconds);
@@ -2297,6 +2309,11 @@ impl Game {
         self.unload_columns();
         self.remove_gone_players();
 
+        if let Some(atlas) = &mut self.atlas {
+            let players = self.players.iter();
+            let players = players.map(|p| (p.name.as_str(), p.body.position));
+            atlas.tick(&self.world, players, seconds);
+        }
         if let Err(error) = self.save.flush() {
             log::error!("cannot save the world: {error}");
         }
@@ -2439,6 +2456,9 @@ impl Game {
 
     pub fn save(&mut self) {
         self.since_save = 0.0;
+        if let Some(atlas) = &mut self.atlas {
+            atlas.order(&self.world);
+        }
         self.players
             .iter()
             .for_each(|player| self.save_player(player));

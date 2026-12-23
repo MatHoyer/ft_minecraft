@@ -75,7 +75,7 @@ Part 6, a richer world:
 21. [x] Villages and trading
 22. [x] Experience and enchanting
 23. [x] Redstone, and slimes for sticky pistons
-24. [ ] Online map
+24. [x] Online map
 
 ## Rules
 

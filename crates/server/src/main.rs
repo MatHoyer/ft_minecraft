@@ -3,7 +3,7 @@ use std::{path::Path, process::ExitCode, sync::mpsc};
 use protocol::DEFAULT_PORT;
 use server::Server;
 
-/// Usage: server [port] [folder] [seed]
+/// Usage: server [port] [folder] [seed] [port of the map]
 fn main() -> ExitCode {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
     let mut arguments = std::env::args().skip(1);
@@ -12,11 +12,15 @@ fn main() -> ExitCode {
         .map_or(Ok(DEFAULT_PORT), |port| port.parse());
     let folder = arguments.next().unwrap_or("save".into());
     let seed = arguments.next().map_or(Ok(42), |seed| seed.parse());
-    let (Ok(port), Ok(seed)) = (port, seed) else {
-        log::error!("usage: server [port] [folder] [seed]");
+    let map = arguments.next().map(|port| port.parse::<u16>()).transpose();
+    let (Ok(port), Ok(seed), Ok(map)) = (port, seed, map) else {
+        log::error!("usage: server [port] [folder] [seed] [port of the map]");
         return ExitCode::FAILURE;
     };
-    match Server::start(&format!("0.0.0.0:{port}"), Path::new(&folder), seed) {
+    let address = |port: u16| format!("0.0.0.0:{port}");
+    let map_address = map.map(address);
+    let folder = Path::new(&folder);
+    match Server::start_with_map(&address(port), map_address.as_deref(), folder, seed) {
         Ok(server) => {
             log::info!("listening on port {}", server.address.port());
             // Ctrl+C, or Docker stopping us.

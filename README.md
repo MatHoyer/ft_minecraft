@@ -31,6 +31,10 @@ Playing alone saves the world in `save/` in the current folder if there is one, 
 `%APPDATA%\ft_minecraft` (Windows). The server uses `save/` in the current folder.
 The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 
+Add another port to get a map of the explored land in a browser, with the players on it:
+`server 4242 save 1234 8080`, then open `http://localhost:8080`. It has no password: anyone who
+can reach that port sees where everyone is.
+
 ## Controls
 
 | Input | Action |
