@@ -442,6 +442,7 @@ impl Game {
                     Noise::Hiss {} => Effect::Hiss,
                     Noise::Explosion {} => Effect::Explosion,
                     Noise::Bleat {} => Effect::Bleat,
+                    Noise::Bark {} => Effect::Bark,
                     Noise::Moo {} => Effect::Moo,
                     Noise::Oink {} => Effect::Oink,
                     Noise::Cluck {} => Effect::Cluck,

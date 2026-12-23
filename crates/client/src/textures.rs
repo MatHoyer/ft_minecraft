@@ -88,6 +88,9 @@ pub enum Skin {
     CowHide,
     PigFace,
     PigHide,
+    WolfFace,
+    AngryWolfFace,
+    WolfHide,
     Armor,
     SkeletonFace,
     Bones,
@@ -124,7 +127,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 48] = [
+    const ALL: [Self; 51] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -142,6 +145,9 @@ impl Skin {
         Self::CowHide,
         Self::PigFace,
         Self::PigHide,
+        Self::WolfFace,
+        Self::AngryWolfFace,
+        Self::WolfHide,
         Self::Armor,
         Self::SkeletonFace,
         Self::Bones,
@@ -1794,6 +1800,15 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             (4..=11, 9..=13) => [226, 146, 142],
             _ => face([236, 172, 166], [250; 3], [24; 3], [236, 172, 166]),
         },
+        Skin::WolfFace | Skin::AngryWolfFace => match (x, y) {
+            (4 | 11, 7 | 8) if skin == Skin::AngryWolfFace => [186, 44, 36],
+            (4 | 11, 7 | 8) => [44, 36, 32],
+            (3 | 12, 7 | 8) => [240, 238, 232],
+            // Darker between the ears.
+            (5..=10, 0..=5) => rough([186, 178, 170], x, y, 0.1),
+            _ => rough([216, 210, 204], x, y, 0.08),
+        },
+        Skin::WolfHide => rough([210, 204, 198], x, y, 0.12),
         Skin::PigHide => rough([236, 172, 166], x, y, 0.07),
         // Pink, and green where it is rotten.
         Skin::PiglinFace => match (x, y) {

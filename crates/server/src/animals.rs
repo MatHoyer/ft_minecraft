@@ -1,4 +1,4 @@
-//! Sheep, cows, pigs and chickens. They live in herds, and stay in the world for
+//! Sheep, cows, pigs, chickens and wolves. They live in herds, and stay in the world for
 //! good. And villagers, who mostly do the same.
 
 use glam::{DVec3, IVec3};
@@ -13,6 +13,9 @@ const WALK_SPEED: f64 = 1.0;
 const FLEE_SPEED: f64 = 3.6;
 /// Of golems after a monster.
 const GUARD_SPEED: f64 = 3.8;
+/// Of wolves: as fast as someone who runs.
+const WOLF_SPEED: f64 = 6.0;
+const HEALTH_OF_TAME_WOLVES: u8 = 20;
 const SECONDS_OF_FEAR: f64 = 5.0;
 /// Sheep eat some grass this often, which gives them wool again.
 const SECONDS_BETWEEN_MEALS: f64 = 50.0;
@@ -43,10 +46,12 @@ pub enum AnimalKind {
     Cleric,
     /// Guards them.
     Golem,
+    /// Wild, or with an owner: see `game::wolves`.
+    Wolf,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -57,6 +62,7 @@ impl AnimalKind {
         Self::Fletcher,
         Self::Cleric,
         Self::Golem,
+        Self::Wolf,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
@@ -79,7 +85,7 @@ impl AnimalKind {
 
     fn health(self) -> u8 {
         match self {
-            Self::Sheep => 8,
+            Self::Sheep | Self::Wolf => 8,
             Self::Cow | Self::Pig => 10,
             Self::Chicken => 4,
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
@@ -97,6 +103,8 @@ impl AnimalKind {
                 Block::Emerald
             }
             Self::Golem => Block::IronIngot,
+            // Only makes friends. See `feed`.
+            Self::Wolf => Block::Bone,
         }
     }
 
@@ -106,6 +114,7 @@ impl AnimalKind {
             Self::Sheep => (0.45, 1.3),
             Self::Cow => (0.45, 1.4),
             Self::Pig => (0.45, 0.9),
+            Self::Wolf => (0.3, 0.85),
             Self::Chicken => (0.2, 0.7),
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
                 (0.3, 1.9)
@@ -114,6 +123,19 @@ impl AnimalKind {
         }
     }
 }
+
+/// What wolves eat.
+const MEATS: [Block; 9] = [
+    Block::RawBeef,
+    Block::CookedBeef,
+    Block::RawPork,
+    Block::CookedPork,
+    Block::RawMutton,
+    Block::CookedMutton,
+    Block::RawChicken,
+    Block::CookedChicken,
+    Block::RottenFlesh,
+];
 
 /// What an animal did during a tick.
 #[derive(Debug, PartialEq)]
@@ -133,7 +155,7 @@ pub struct Animal {
     pub health: u8,
     hurts: u8,
     pub is_shorn: bool,
-    /// Of the wool, in `world::COLORS`.
+    /// Of the wool or the collar, in `world::COLORS`.
     color: u8,
     until_meal: f64,
     /// Seconds left.
@@ -150,12 +172,15 @@ pub struct Animal {
     /// How many times each of their trades was done.
     // shortcut: forgotten when the server stops, save them if people abuse it.
     trades: [u8; 4],
-    /// Of golems: the number of the player they are after, where what they
-    /// run to is, and the seconds before they can hit again.
+    /// Of golems and wolves: the number of who they are after, where what
+    /// they run to is, and the seconds before they can hit again.
     pub enemy: Option<u32>,
     pub prey: Option<DVec3>,
     pub until_hit: f64,
     pub swings: u8,
+    /// Of wolves: a name, empty when wild.
+    pub owner: String,
+    pub is_sitting: bool,
 }
 
 impl Animal {
@@ -184,6 +209,8 @@ impl Animal {
             prey: None,
             until_hit: 0.0,
             swings: 0,
+            owner: String::new(),
+            is_sitting: false,
         }
     }
 
@@ -211,7 +238,7 @@ impl Animal {
     /// Returns false if nothing changes.
     pub fn dye(&mut self, dye: Block) -> bool {
         let color = dye.dyes().map(|color| color as u8);
-        let is_new = self.kind == AnimalKind::Sheep && !self.is_shorn;
+        let is_new = !self.owner.is_empty() || self.kind == AnimalKind::Sheep && !self.is_shorn;
         match color.filter(|color| is_new && *color != self.color) {
             Some(color) => self.color = color,
             None => return false,
@@ -226,8 +253,11 @@ impl Animal {
             // Too heavy, and afraid of nothing.
             return;
         }
-        self.fear = SECONDS_OF_FEAR;
-        self.danger = from;
+        self.is_sitting = false;
+        if self.kind != AnimalKind::Wolf {
+            self.fear = SECONDS_OF_FEAR;
+            self.danger = from;
+        }
         let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
         self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
     }
@@ -236,9 +266,25 @@ impl Animal {
         self.youth > 0.0
     }
 
+    pub fn tame(&mut self, owner: &str) {
+        self.owner = owner.into();
+        self.is_sitting = true;
+        self.health = HEALTH_OF_TAME_WOLVES;
+        self.color = Block::RedWool.color().unwrap_or(0) as u8;
+    }
+
     /// Returns false if it doesn't want this.
     pub fn feed(&mut self, food: Block) -> bool {
-        if food != self.kind.food() || self.kind.job().is_some() {
+        if self.kind == AnimalKind::Wolf {
+            let is_meat = MEATS.contains(&food) && !self.owner.is_empty();
+            let Some(food) = food.food().filter(|_| is_meat) else {
+                return false;
+            };
+            if self.health < HEALTH_OF_TAME_WOLVES {
+                self.health = (self.health + food.points).min(HEALTH_OF_TAME_WOLVES);
+                return true;
+            }
+        } else if food != self.kind.food() || self.kind.job().is_some() {
             return false;
         }
         if self.kind == AnimalKind::Golem {
@@ -292,6 +338,7 @@ impl Animal {
         } else {
             other_color
         };
+        child.owner = self.owner.clone();
         child.youth = SECONDS_TO_GROW_UP;
         Some(child)
     }
@@ -331,6 +378,7 @@ impl Animal {
             AnimalKind::Pig => Noise::Oink {},
             AnimalKind::Chicken => Noise::Cluck {},
             AnimalKind::Golem => Noise::Thud {},
+            AnimalKind::Wolf => Noise::Bark {},
             _ => Noise::Hum {},
         }
     }
@@ -351,17 +399,28 @@ impl Animal {
         } else if let Some(prey) = self.prey {
             let toward = (prey - self.body.position).with_y(0.0);
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
-            match toward.length() > 1.6 {
-                true => toward.normalize() * GUARD_SPEED,
+            let is_wolf = self.kind == AnimalKind::Wolf;
+            let speed = if is_wolf { WOLF_SPEED } else { GUARD_SPEED };
+            match toward.length() > 1.4 {
+                true => toward.normalize() * speed,
                 false => DVec3::ZERO,
             }
         } else if let Some(goal) = goal {
             let toward = (goal - self.body.position).with_y(0.0);
+            let slow = WALK_SPEED * 1.5;
+            let speed = match self.kind {
+                // Runs when its owner is far.
+                AnimalKind::Wolf => toward.length().clamp(slow, WOLF_SPEED),
+                _ => slow,
+            };
             // Not into it.
             match toward.length() > 1.3 {
-                true => toward.normalize() * WALK_SPEED * 1.5,
+                true => toward.normalize() * speed,
                 false => DVec3::ZERO,
             }
+        } else if !self.owner.is_empty() {
+            // Waits.
+            DVec3::ZERO
         } else {
             // Another direction, or some grass to eat, every 5 seconds.
             let choice = (self.id as u64 * 7 + (self.age / 5.0) as u64 * 13) % 17;
@@ -419,6 +478,13 @@ impl Animal {
                     AnimalKind::Pig => Species::Pig {},
                     AnimalKind::Chicken => Species::Chicken {},
                     AnimalKind::Golem => Species::Golem {},
+                    AnimalKind::Wolf => Species::Wolf {
+                        tame: !self.owner.is_empty(),
+                        sitting: self.is_sitting,
+                        angry: self.enemy.is_some(),
+                        collar: self.color,
+                        health: self.health,
+                    },
                     kind => Species::Villager {
                         job: kind.job().unwrap_or(0),
                     },
@@ -447,6 +513,10 @@ impl Animal {
         if self.kind.has_home() {
             self.home.write(out);
         }
+        if self.kind == AnimalKind::Wolf {
+            self.owner.write(out);
+            self.is_sitting.write(out);
+        }
     }
 
     pub fn read(id: u32, input: &mut &[u8]) -> Option<Self> {
@@ -459,6 +529,10 @@ impl Animal {
         animal.youth = Wire::read(input)?;
         if kind.has_home() {
             animal.home = Wire::read(input)?;
+        }
+        if kind == AnimalKind::Wolf {
+            animal.owner = Wire::read(input)?;
+            animal.is_sitting = Wire::read(input)?;
         }
         Some(animal)
     }

@@ -170,6 +170,7 @@ wire! {
         Hiss { },
         Explosion { },
         Bleat { },
+        Bark { },
         Moo { },
         Oink { },
         Cluck { },
@@ -196,6 +197,9 @@ wire! {
         Chicken { },
         Villager { job: u8 },
         Golem { },
+        /// `collar` is like the color of sheep, for tame ones. The tail shows
+        /// their health.
+        Wolf { tame: bool, sitting: bool, angry: bool, collar: u8, health: u8 },
     }
 
     pub enum EntityKind {

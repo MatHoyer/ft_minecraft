@@ -91,6 +91,7 @@ Part 6, a richer world:
 37. [x] Fishing
 38. [x] Signs
 39. [x] Dyes, and wool, beds and sheep of 16 colors
+40. [x] Wolves, wild or tame
 
 ## Rules
 

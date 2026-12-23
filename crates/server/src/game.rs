@@ -10,6 +10,7 @@ mod outer_end;
 mod potions;
 mod signs;
 mod trees;
+mod wolves;
 
 use std::collections::{HashMap, HashSet};
 
@@ -508,6 +509,13 @@ impl Game {
                 };
                 let position = animal.body.position;
                 if eyes.distance(position) > REACH + 1.5 {
+                    return;
+                }
+                if animal.kind == AnimalKind::Wolf {
+                    let place = self.animals.iter().position(|a| a.id == target);
+                    if let Some(wolf) = place {
+                        self.pet(index, wolf);
+                    }
                     return;
                 }
                 if animal.kind.job().is_some() {
@@ -1573,6 +1581,8 @@ impl Game {
                 return;
             }
             self.use_tool(attacker, uses);
+            let attacker = self.players[attacker].id;
+            self.rouse(attacker, target);
             self.strike(target, damage, from);
         }
     }
@@ -1667,8 +1677,14 @@ impl Game {
         if !has_herd {
             return;
         }
-        let kind = AnimalKind::ALL[(luck >> 16) as usize % AnimalKind::HERDS];
         let corner = column * world::CHUNK_SIZE;
+        let middle = corner + world::CHUNK_SIZE / 2;
+        let biome = self.generator.surface(middle.x, middle.y).biome;
+        let kind = match (luck >> 16) as usize {
+            // Half of the herds there.
+            luck if biome == Biome::SequoiaForest && luck & 16 == 0 => AnimalKind::Wolf,
+            luck => AnimalKind::ALL[luck % AnimalKind::HERDS],
+        };
         for i in 0..2 + luck / HERDS % 3 {
             let place = |shift: u32| 6 + (luck >> (4 + shift)) as i32 % 16 + i as i32 * 2;
             let (x, z) = (corner.x + place(0), corner.y + place(5));
@@ -1693,6 +1709,8 @@ impl Game {
             .map(|player| (player.body.position, player.in_hand()))
             .collect();
         self.guard(seconds);
+        self.hunt(seconds);
+        self.bring_wolves();
         let mut acts = Vec::new();
         for index in 0..self.animals.len() {
             let animal = &self.animals[index];
@@ -1726,6 +1744,12 @@ impl Game {
         let position = animal.body.position;
         if animal.kind.has_home() {
             return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
+        }
+        if let Some(owner) = self.owner_to_join(animal).filter(|_| !animal.is_loving()) {
+            return Some(owner);
+        }
+        if animal.is_sitting || animal.kind == AnimalKind::Wolf && !animal.is_loving() {
+            return None;
         }
         let food = lures.iter().filter(|(_, held)| *held == animal.kind.food());
         // Only those in love have to look at all the others.
@@ -1918,7 +1942,10 @@ impl Game {
             true => DVec3::splat(1e9),
             false => player.body.position,
         };
-        let targets: Vec<DVec3> = self.players.iter().map(place).collect();
+        let mut targets: Vec<DVec3> = self.players.iter().map(place).collect();
+        // After the players.
+        let wolves = self.fighting_wolves();
+        targets.extend(wolves.iter().map(|(_, place)| *place));
         let is_night = world::is_night(self.time);
         self.mind_stares();
         let mut deeds = Vec::new();
@@ -1962,14 +1989,23 @@ impl Game {
                 Deed::Call => self.make_noise(kind.voice(), position),
                 Deed::Hit { player, damage } => {
                     self.make_noise(Noise::Attack {}, position);
-                    self.hurt_player(player, damage, position);
+                    let wolf = player.checked_sub(self.players.len());
+                    let target = match wolf.and_then(|wolf| wolves.get(wolf)) {
+                        Some((wolf, _)) => *wolf,
+                        None => self.players[player].id,
+                    };
+                    self.rouse(id, target);
+                    self.strike(target, damage, position);
                 }
                 Deed::Shoot(player) => {
                     const SPEED: f64 = 32.0;
                     let from = position + DVec3::Y * 1.4;
                     let luck = self.luck();
                     if kind == MonsterKind::Shulker {
-                        self.shoot_bullet(position, player, id);
+                        // Not at wolves.
+                        if player < self.players.len() {
+                            self.shoot_bullet(position, player, id);
+                        }
                         continue;
                     }
                     // They miss sometimes.
@@ -2229,6 +2265,7 @@ impl Game {
                     if let Some(monster) = monster {
                         monster.hunter = monster.hunter.or(Some(0));
                     }
+                    self.rouse(shot.owner, id);
                     self.strike(id, shot.damage(), from);
                     let burns = shot.kind == ShotKind::Ember;
                     if let Some(player) = self.players.iter_mut().find(|p| p.id == id && burns) {
