@@ -145,11 +145,27 @@ pub enum Block {
     Gunpowder,
     EnderPearl,
     Gravel,
+    LeatherHelmet,
+    LeatherChestplate,
+    LeatherLeggings,
+    LeatherBoots,
+    IronHelmet,
+    IronChestplate,
+    IronLeggings,
+    IronBoots,
+    GoldHelmet,
+    GoldChestplate,
+    GoldLeggings,
+    GoldBoots,
+    DiamondHelmet,
+    DiamondChestplate,
+    DiamondLeggings,
+    DiamondBoots,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 141] = {
+    pub const ALL: [Self; 157] = {
         use Block::*;
         [
             Air,
@@ -293,6 +309,22 @@ impl Block {
             Gunpowder,
             EnderPearl,
             Gravel,
+            LeatherHelmet,
+            LeatherChestplate,
+            LeatherLeggings,
+            LeatherBoots,
+            IronHelmet,
+            IronChestplate,
+            IronLeggings,
+            IronBoots,
+            GoldHelmet,
+            GoldChestplate,
+            GoldLeggings,
+            GoldBoots,
+            DiamondHelmet,
+            DiamondChestplate,
+            DiamondLeggings,
+            DiamondBoots,
         ]
     };
 
@@ -394,7 +426,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Gravel), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::DiamondBoots),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

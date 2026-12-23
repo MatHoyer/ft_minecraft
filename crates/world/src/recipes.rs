@@ -25,6 +25,22 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::IronHoe, &["II", " /", " /"]),
     recipe(1, Block::DiamondHoe, &["DD", " /", " /"]),
     recipe(1, Block::Bread, &["www"]),
+    recipe(1, Block::LeatherHelmet, &["lll", "l l"]),
+    recipe(1, Block::LeatherChestplate, &["l l", "lll", "lll"]),
+    recipe(1, Block::LeatherLeggings, &["lll", "l l", "l l"]),
+    recipe(1, Block::LeatherBoots, &["l l", "l l"]),
+    recipe(1, Block::IronHelmet, &["III", "I I"]),
+    recipe(1, Block::IronChestplate, &["I I", "III", "III"]),
+    recipe(1, Block::IronLeggings, &["III", "I I", "I I"]),
+    recipe(1, Block::IronBoots, &["I I", "I I"]),
+    recipe(1, Block::GoldHelmet, &["GGG", "G G"]),
+    recipe(1, Block::GoldChestplate, &["G G", "GGG", "GGG"]),
+    recipe(1, Block::GoldLeggings, &["GGG", "G G", "G G"]),
+    recipe(1, Block::GoldBoots, &["G G", "G G"]),
+    recipe(1, Block::DiamondHelmet, &["DDD", "D D"]),
+    recipe(1, Block::DiamondChestplate, &["D D", "DDD", "DDD"]),
+    recipe(1, Block::DiamondLeggings, &["DDD", "D D", "D D"]),
+    recipe(1, Block::DiamondBoots, &["D D", "D D"]),
     recipe(1, Block::Wool, &["ss", "ss"]),
     recipe(1, Block::Bow, &[" /s", "/ s", " /s"]),
     recipe(4, Block::Arrow, &["f", "/", "v"]),
@@ -64,6 +80,8 @@ fn matches(letter: u8, block: Block) -> bool {
         b'P' => block == Planks,
         b'/' => block == Stick,
         b'C' => block == Cobblestone,
+        b'l' => block == Leather,
+        b'G' => block == GoldIngot,
         b'I' => block == IronIngot,
         b'D' => block == Diamond,
         b'o' => matches!(block, Coal | Charcoal),
@@ -128,7 +146,7 @@ mod tests {
     /// Starting with bare hands, everything must be possible to make.
     #[test]
     fn every_recipe_is_valid_and_can_be_reached() {
-        let mut have = vec![Air, Wool, Wheat, String, Flint, Feather, Bone];
+        let mut have = vec![Air, Wool, Wheat, String, Flint, Feather, Bone, Leather];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {
                 if have.iter().any(|held| block.drops_with(*held)) {

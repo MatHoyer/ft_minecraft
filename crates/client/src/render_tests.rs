@@ -7,7 +7,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Vec3Swizzles};
-use protocol::{Entity, EntityKind, Species};
+use protocol::{Armor, Entity, EntityKind, Species};
 use world::{Block, CHUNK_SIZE, Chunk, World, columns_around};
 use worldgen::Generator;
 
@@ -376,6 +376,12 @@ fn creatures_and_broken_blocks_are_drawn() {
     let kinds = [
         EntityKind::Player {
             held: Block::IronPickaxe,
+            armor: Armor {
+                helmet: Block::IronHelmet,
+                chestplate: Block::DiamondChestplate,
+                leggings: Block::GoldLeggings,
+                boots: Block::LeatherBoots,
+            },
         },
         EntityKind::Zombie {},
         EntityKind::Creeper { swelling: false },

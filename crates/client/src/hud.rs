@@ -1,9 +1,11 @@
 //! What is drawn over the world.
 
 use protocol::{
-    CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH, OUTSIDE,
-    RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH,
+    OUTSIDE, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
+
+use world::Block;
 
 use crate::ui::{Ui, WHITE, text_width};
 
@@ -34,6 +36,12 @@ pub enum Window {
 
 const FUEL_SLOT: usize = FURNACE_START + 1;
 const OUTPUT_SLOT: usize = FURNACE_START + 2;
+const SHADOWS: [Block; 4] = [
+    Block::IronHelmet,
+    Block::IronChestplate,
+    Block::IronLeggings,
+    Block::IronBoots,
+];
 const PANEL_WIDTH: f32 = HAND_SLOTS as f32 * SLOT + 15.0;
 const PANEL_HEIGHT: f32 = 7.0 * SLOT + 40.0;
 
@@ -50,6 +58,12 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let margin = (3 - size) as f32 * SLOT / 2.0;
     let place = |slot: usize| {
         let (column, row) = match slot {
+            // Two by two, on the left.
+            ARMOR_START.. if window == Window::Inventory => {
+                let piece = slot - ARMOR_START;
+                ((piece % 2) as f32, (piece / 2) as f32 + 0.5)
+            }
+            ARMOR_START.. => return None,
             CHEST_START.. if window == Window::Chest => {
                 let cell = slot - CHEST_START;
                 let row = (cell / HAND_SLOTS) as f32;
@@ -68,7 +82,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 if cell % 3 >= size || cell / 3 >= size {
                     return None;
                 }
-                (1.5 + (cell % 3) as f32, (cell / 3) as f32)
+                (2.0 + (cell % 3) as f32, (cell / 3) as f32)
             }
             // What can be held is at the bottom.
             0..HAND_SLOTS => (slot as f32, 6.6),
@@ -137,9 +151,15 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
             [66, 68, 74, 255]
         };
         ui.rectangle(x, y, SLOT - 1.0, SLOT - 1.0, color);
-        if let Some(content) = slots.get(slot) {
-            stack(ui, x, y, content);
+        let Some(content) = slots.get(slot) else {
+            continue;
+        };
+        if slot >= ARMOR_START && content.count == 0 {
+            // A shadow of what goes there.
+            ui.icon(x + 1.5, y + 1.5, 16.0, SHADOWS[slot - ARMOR_START]);
+            ui.rectangle(x, y, SLOT - 1.0, SLOT - 1.0, [66, 68, 74, 200]);
         }
+        stack(ui, x, y, content);
     }
     let carried = slots.get(CARRIED_SLOT).filter(|slot| slot.count > 0);
     if let Some(carried) = carried {
@@ -172,7 +192,7 @@ fn stack(ui: &mut Ui, x: f32, y: f32, slot: &Stack) {
 /// Above the slots, in the middle.
 pub fn hint(ui: &mut Ui, text: &str) {
     let x = ((ui.width - text_width(text)) / 2.0).floor();
-    ui.label(x, ui.height - SLOT - 30.0, text);
+    ui.label(x, ui.height - SLOT - 36.0, text);
 }
 
 pub fn inventory(ui: &mut Ui, slots: &[Stack], selected: usize) {
@@ -214,6 +234,33 @@ pub fn hunger(ui: &mut Ui, food: u8) {
                     _ => [176, 108, 62, 255],
                 };
                 ui.rectangle(x + column as f32, top + row as f32, 1.0, 1.0, color);
+            }
+        }
+    }
+}
+
+/// Above the hearts, only with some on.
+pub fn armor(ui: &mut Ui, slots: &[Stack]) {
+    const SHAPE: [&str; 7] = [
+        "xx   xx", "xxx xxx", "xxxxxxx", " xxxxx ", " xxxxx ", " xxxxx ", " xxxxx ",
+    ];
+    let worn = slots.iter().skip(ARMOR_START);
+    let points: u8 = worn.map(|slot| slot.block.protection()).sum();
+    if points == 0 {
+        return;
+    }
+    let left = hand_left(ui);
+    let top = ui.height - SLOT - 23.0;
+    for plate in 0..10 {
+        for (row, line) in SHAPE.iter().enumerate() {
+            for (column, letter) in line.bytes().enumerate() {
+                if letter == b' ' {
+                    continue;
+                }
+                let full = points > plate * 2 + (column > 3) as u8;
+                let color = if full { [206, 210, 218, 255] } else { DARK };
+                let (x, y) = (left + plate as f32 * 9.0 + column as f32, top + row as f32);
+                ui.rectangle(x, y, 1.0, 1.0, color);
             }
         }
     }
@@ -294,7 +341,7 @@ mod tests {
             let ui = Ui::new(size.0, size.1);
             let furnace = Window::Furnace { fire: 0, done: 0 };
             for (window, more) in [
-                (Window::Inventory, 4 + 1),
+                (Window::Inventory, 4 + 1 + 4),
                 (Window::Table, 9 + 1),
                 (furnace, 3),
                 (Window::Chest, 27),

@@ -29,6 +29,8 @@ pub struct Player {
     pub sprinting: bool,
     /// Not when hungry.
     pub can_sprint: bool,
+    /// The highest place since we left the ground.
+    top: f64,
     /// How far our bow is drawn, from 0 to 1. We walk slowly then.
     pub drawn: f64,
     /// From 0, standing still, to 1.
@@ -43,12 +45,14 @@ impl Player {
             flying: false,
             sprinting: false,
             can_sprint: true,
+            top: position.y,
             drawn: 0.0,
             bob: 0.0,
         }
     }
 
-    pub fn update(&mut self, world: &World, held_keys: &HashSet<KeyCode>, seconds: f64) {
+    /// Returns how far we just fell, when we touch the ground.
+    pub fn update(&mut self, world: &World, held_keys: &HashSet<KeyCode>, seconds: f64) -> f64 {
         let held = |key| held_keys.contains(&key);
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
         let wants = self.sprinting || held(KeyCode::ControlLeft);
@@ -83,6 +87,12 @@ impl Player {
         self.camera.fov_degrees +=
             (fov - self.camera.fov_degrees) * (1.0 - (-10.0 * seconds).exp()) as f32;
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
+        self.top = self.top.max(self.body.position.y);
+        let fallen = self.top - self.body.position.y;
+        if self.body.on_ground || self.body.in_water || self.flying {
+            self.top = self.body.position.y;
+        }
+        if self.body.on_ground { fallen } else { 0.0 }
     }
 
     /// Moves the head with the steps. Returns how the hand moves, on the screen.
@@ -105,9 +115,44 @@ impl Player {
     pub fn teleport(&mut self, position: DVec3) {
         self.body.position = position;
         self.body.velocity = DVec3::ZERO;
+        self.top = position.y;
     }
 
     pub fn is_under_water(&self, world: &World) -> bool {
         world.block(self.camera.position.floor().as_ivec3()) == Block::Water
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glam::{IVec2, IVec3};
+    use std::sync::Arc;
+    use world::Chunk;
+
+    #[test]
+    fn falls_are_measured_from_the_top_unless_something_stops_them() {
+        let mut world = World::default();
+        let mut column: world::Column =
+            std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        world.columns.insert(IVec2::ZERO, column);
+        let start = DVec3::new(5.5, 42.0, 5.5);
+        let fall = |world: &World, player: &mut Player| {
+            let keys = HashSet::new();
+            let all = (0..300).map(|_| player.update(world, &keys, 1.0 / 60.0));
+            all.fold(0.0, f64::max)
+        };
+        let mut player = Player::new(start);
+        assert!((fall(&world, &mut player) - 10.0).abs() < 0.01);
+        assert!(fall(&world, &mut player) < 0.01, "counted twice");
+        player.teleport(start);
+        player.flying = true;
+        assert_eq!(fall(&world, &mut player), 0.0);
+        player.flying = false;
+        for y in 32..34 {
+            world.set_block(IVec3::new(5, y, 5), Block::Water);
+        }
+        assert!(fall(&world, &mut player) < 2.0, "through water");
     }
 }

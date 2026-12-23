@@ -8,7 +8,7 @@ use crate::gpu::{self, Resource};
 const SIZE: u32 = 16;
 const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
 
-type Color = [u8; 3];
+pub type Color = [u8; 3];
 
 const GREEN: Color = [108, 148, 82];
 const JUNGLE_GREEN: Color = [88, 142, 72];
@@ -78,6 +78,7 @@ pub enum Skin {
     CowHide,
     PigFace,
     PigHide,
+    Armor,
     SkeletonFace,
     Bones,
     Ribs,
@@ -93,7 +94,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 28] = [
+    const ALL: [Self; 29] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -111,6 +112,7 @@ impl Skin {
         Self::CowHide,
         Self::PigFace,
         Self::PigHide,
+        Self::Armor,
         Self::SkeletonFace,
         Self::Bones,
         Self::Ribs,
@@ -551,6 +553,9 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
     // From 0 to 30 along the handle, and how far from it, up being negative.
     let (along, aside) = (x + 15 - y, x - (15 - y));
     let is_handle = aside.abs() < 2 && (3..25).contains(&along);
+    if let Some((material, place)) = block.armor() {
+        return armor(material, place, x, y);
+    }
     match block {
         Block::Coal => return lump([58, 58, 64], x, y),
         Block::Charcoal => return lump([76, 66, 58], x, y),
@@ -771,6 +776,44 @@ fn feather(x: i32, y: i32) -> [u8; 4] {
     }
 }
 
+/// Leather, iron, gold and diamond.
+pub const ARMOR_COLORS: [Color; 4] = [
+    [156, 98, 62],
+    [214, 212, 210],
+    [240, 206, 98],
+    [126, 212, 210],
+];
+
+fn armor(material: usize, place: usize, x: i32, y: i32) -> [u8; 4] {
+    // The left half of 16 x 16: the right one is its mirror.
+    const SHAPES: [[&str; 12]; 4] = [
+        [
+            "", "    ####", "   #####", "  ######", "  ######", "  ######", "  ###   ", "  ###   ",
+            "  ###   ", "  ##    ", "", "",
+        ],
+        [
+            " ###    ", "#####   ", "######  ", "########", "########", "  ######", "  ######",
+            "  ######", "  ######", "  ######", "  ######", "   #####",
+        ],
+        [
+            "  ######", "  ######", "  ######", "  ######", "  ####  ", "  ####  ", "  ####  ",
+            "  ####  ", "  ####  ", "  ####  ", "  ####  ", "  ####  ",
+        ],
+        [
+            "", "", "", "  ####  ", "  ####  ", "  ####  ", "  ####  ", " #####  ", "######  ",
+            "######  ", "", "",
+        ],
+    ];
+    let column = if x < 8 { x } else { 15 - x };
+    let row = SHAPES[place].get((y - 2) as usize).copied().unwrap_or("");
+    let at = |column: i32| row.as_bytes().get(column as usize) == Some(&b'#');
+    // Darker on the right and near the edges.
+    let edge = if at(column - 1) { 1.0 } else { 0.84 };
+    let light = edge * if x < 8 { 1.04 } else { 0.92 };
+    let [r, g, b] = rough(shade(ARMOR_COLORS[material], light), x, y, 0.12);
+    [r, g, b, if at(column) { 255 } else { 0 }]
+}
+
 /// Some powder.
 fn heap(color: Color, x: i32, y: i32) -> [u8; 4] {
     let distance = (x * 2 - 15).pow(2) + (y * 2 - 20).pow(2) * 3;
@@ -890,6 +933,7 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => face([236, 172, 166], [250; 3], [24; 3], [236, 172, 166]),
         },
         Skin::PigHide => rough([236, 172, 166], x, y, 0.07),
+        Skin::Armor => rough([236; 3], x, y, 0.16),
         Skin::Bones => rough([206, 206, 200], x, y, 0.14),
         Skin::Ribs => match (x, y) {
             (6..=9, _) => rough([206, 206, 200], x, y, 0.14),

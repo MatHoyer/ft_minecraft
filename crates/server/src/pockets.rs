@@ -3,8 +3,8 @@
 
 use glam::IVec3;
 use protocol::{
-    CARRIED_SLOT, CHEST_START, Click, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS,
-    RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_START, Click, FURNACE_START, GRID_START, HAND_SLOTS,
+    INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 use world::{Block, Recipe};
 
@@ -35,7 +35,10 @@ pub struct Pockets {
 
 impl Pockets {
     pub fn new(mut inventory: Vec<Stack>) -> Self {
-        inventory.truncate(INVENTORY_SLOTS);
+        // The armor is saved after the rest.
+        let armor = inventory.split_off(INVENTORY_SLOTS.min(inventory.len()));
+        inventory.resize(ARMOR_START, EMPTY);
+        inventory.extend(armor);
         inventory.resize(SHOWN_SLOTS, EMPTY);
         Self {
             slots: inventory,
@@ -50,10 +53,12 @@ impl Pockets {
 
     /// Without the crafting grid: what is on it goes back in the inventory.
     pub fn saved(&self) -> Vec<Stack> {
-        let mut closed = Self::new(self.shown());
-        closed.slots.clone_from(&self.slots);
+        let mut closed = Self {
+            slots: self.shown(),
+            window: self.window,
+        };
         closed.close();
-        closed.slots.truncate(INVENTORY_SLOTS);
+        closed.slots.drain(INVENTORY_SLOTS..ARMOR_START);
         closed.slots
     }
 
@@ -66,17 +71,29 @@ impl Pockets {
     }
 
     pub fn chest(&self) -> &[Stack] {
-        &self.slots[CHEST_START..]
+        &self.slots[CHEST_START..ARMOR_START]
     }
 
     pub fn show_chest(&mut self, stacks: &[Stack]) {
-        self.slots[CHEST_START..].clone_from_slice(stacks);
+        self.slots[CHEST_START..ARMOR_START].clone_from_slice(stacks);
+    }
+
+    /// From head to feet. Air for what isn't there.
+    pub fn armor(&self) -> [Block; 4] {
+        std::array::from_fn(|i| self.slots[ARMOR_START + i].block)
+    }
+
+    /// Exchanges the armor in a slot with the one on the body.
+    pub fn wear(&mut self, slot: u8) {
+        if let Some(place) = self.block(slot).and_then(armor_slot) {
+            self.slots.swap(slot as usize, place);
+        }
     }
 
     /// Returns what didn't fit in the inventory.
     pub fn close(&mut self) -> Vec<Stack> {
         self.window = Window::Inventory;
-        self.slots[FURNACE_START..].fill(EMPTY);
+        self.slots[FURNACE_START..ARMOR_START].fill(EMPTY);
         let mut refused = Vec::new();
         for slot in (GRID_START..RESULT_SLOT).chain([CARRIED_SLOT]) {
             let stack = std::mem::replace(&mut self.slots[slot], EMPTY);
@@ -158,6 +175,11 @@ impl Pockets {
                     Window::Furnace(_) | Window::Chest(_) => false,
                 }
             }
+            ARMOR_START.. => {
+                let carried = &self.slots[CARRIED_SLOT];
+                let fits = carried.count == 0 || armor_slot(carried.block) == Some(slot);
+                self.window == Window::Inventory && fits
+            }
             CHEST_START.. => matches!(self.window, Window::Chest(_)),
             FURNACE_START.. => {
                 // Only what burns can be put with the fuel.
@@ -218,7 +240,13 @@ impl Pockets {
                 }
             }
             0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(_)) => {
-                CHEST_START..SHOWN_SLOTS
+                CHEST_START..ARMOR_START
+            }
+            0..INVENTORY_SLOTS
+                if self.window == Window::Inventory
+                    && armor_slot(block).is_some_and(|slot| self.slots[slot].count == 0) =>
+            {
+                return self.wear(slot as u8);
             }
             0..HAND_SLOTS => HAND_SLOTS..INVENTORY_SLOTS,
             HAND_SLOTS..INVENTORY_SLOTS => 0..HAND_SLOTS,
@@ -269,6 +297,10 @@ impl Pockets {
             count: recipe.count,
         });
     }
+}
+
+fn armor_slot(block: Block) -> Option<usize> {
+    block.armor().map(|(_, place)| ARMOR_START + place)
 }
 
 /// Moves up to `most` things. Returns false if they can't be together, or if
@@ -376,7 +408,7 @@ mod tests {
             pockets.click(GRID + cell, &RIGHT);
         }
         assert_eq!(at(&pockets, RESULT_SLOT), (Block::WoodPickaxe, 1));
-        assert_eq!(pockets.saved().len(), INVENTORY_SLOTS);
+        assert_eq!(pockets.saved().len(), INVENTORY_SLOTS + 4);
         assert!(pockets.close().is_empty());
         assert_eq!(total(&pockets, Block::Planks), 6);
         assert_eq!(total(&pockets, Block::Stick), 4);
@@ -406,6 +438,31 @@ mod tests {
         };
         pockets.click(furnace + 2, &LEFT);
         assert_eq!(at(&pockets, CARRIED_SLOT), (Block::Glass, 2));
+    }
+
+    #[test]
+    fn armor_only_goes_where_it_fits() {
+        let mut pockets = with(&[
+            (Block::IronHelmet, 1),
+            (Block::DiamondHelmet, 1),
+            (Block::GoldBoots, 1),
+        ]);
+        let armor = ARMOR_START as u8;
+        pockets.click(0, &SHIFT);
+        assert_eq!(pockets.armor()[0], Block::IronHelmet);
+        pockets.wear(1);
+        assert_eq!(at(&pockets, 1), (Block::IronHelmet, 1));
+        pockets.click(2, &LEFT);
+        pockets.click(armor + 1, &LEFT);
+        assert_eq!(pockets.armor()[1], Block::Air, "boots on the chest");
+        pockets.click(armor + 3, &LEFT);
+        let worn = pockets.armor();
+        assert_eq!(worn[3], Block::GoldBoots);
+        let mut pockets = Pockets::new(pockets.saved());
+        assert_eq!(pockets.armor(), worn, "not saved");
+        pockets.click(armor, &SHIFT);
+        assert_eq!(at(&pockets, 0), (Block::DiamondHelmet, 1));
+        assert_eq!(pockets.armor()[0], Block::Air);
     }
 
     /// Whatever is clicked, things are neither lost nor copied.
