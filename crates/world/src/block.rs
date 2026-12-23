@@ -181,11 +181,24 @@ pub enum Block {
     FlintAndSteel,
     Fire,
     Tnt,
+    Bedrock,
+    Netherrack,
+    SoulSand,
+    NetherBrick,
+    Glowstone,
+    Spawner,
+    Portal,
+    PortalAlongZ,
+    GlowstoneDust,
+    GoldNugget,
+    BlazeRod,
+    BlazePowder,
+    EyeOfEnder,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 177] = {
+    pub const ALL: [Self; 190] = {
         use Block::*;
         [
             Air,
@@ -365,6 +378,19 @@ impl Block {
             FlintAndSteel,
             Fire,
             Tnt,
+            Bedrock,
+            Netherrack,
+            SoulSand,
+            NetherBrick,
+            Glowstone,
+            Spawner,
+            Portal,
+            PortalAlongZ,
+            GlowstoneDust,
+            GoldNugget,
+            BlazeRod,
+            BlazePowder,
+            EyeOfEnder,
         ]
     };
 
@@ -409,11 +435,15 @@ impl Block {
                 | Self::OpenDoorTop
         ) && !self.is_plant()
             && !self.is_liquid()
+            && !self.is_portal()
     }
 
     /// Completely hides what is behind.
     pub fn is_opaque(self) -> bool {
-        self.is_solid() && !self.is_leaves() && self != Self::Glass && !self.is_model()
+        self.is_solid()
+            && !self.is_leaves()
+            && !matches!(self, Self::Glass | Self::Spawner)
+            && !self.is_model()
     }
 
     /// Can be replaced when placing another block there.
@@ -430,7 +460,12 @@ impl Block {
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
         match self.base() {
+            Bedrock => f64::INFINITY,
             Obsidian => 50.0,
+            Spawner => 5.0,
+            NetherBrick => 2.0,
+            Netherrack => 0.4,
+            Glowstone => 0.3,
             CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
@@ -453,9 +488,14 @@ impl Block {
         }
     }
 
-    /// Can be pointed at and broken.
+    /// Explosions leave it there.
+    pub fn is_blast_proof(self) -> bool {
+        matches!(self, Self::Obsidian | Self::Bedrock)
+    }
+
+    /// Can be pointed at, and broken unless it is bedrock.
     pub fn is_breakable(self) -> bool {
-        self != Self::Air && !self.is_liquid()
+        self != Self::Air && !self.is_liquid() && !self.is_portal()
     }
 }
 
@@ -468,7 +508,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Tnt), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::EyeOfEnder),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

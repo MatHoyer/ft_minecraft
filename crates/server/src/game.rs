@@ -3,7 +3,8 @@ use std::collections::{HashMap, HashSet};
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{CHEST_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use world::{
-    Block, Column, DAY_SECONDS, Pool, VIEW_COLUMNS, World, background_threads, columns_around,
+    Block, Column, DAY_SECONDS, Pool, Realm, VIEW_COLUMNS, World, background_threads,
+    columns_around,
 };
 use worldgen::Generator;
 
@@ -19,7 +20,7 @@ use crate::{
     player::Player,
     pockets::{EMPTY, Window},
     save::{Save, SavedPlayer},
-    shots::{End, FULL_SPEED, Shot, aim},
+    shots::{End, FULL_SPEED, Shot, ShotKind, aim},
 };
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
@@ -39,6 +40,7 @@ const MAX_MONSTERS: usize = 5;
 const SECONDS_BETWEEN_SPAWNS: f64 = 8.0;
 const EXPLOSION_RADIUS: i32 = 3;
 const TNT_RADIUS: i32 = 4;
+const FIREBALL_RADIUS: i32 = 2;
 const SECONDS_OF_FUSE: f64 = 4.0;
 /// Before water, lava and sand move.
 const SECONDS_TO_FLOW: f64 = 0.25;
@@ -70,6 +72,10 @@ pub struct Game {
     herds: HashSet<IVec2>,
     furnaces: HashMap<IVec3, Furnace>,
     chests: HashMap<IVec3, Vec<Stack>>,
+    /// The lowest corner of each one to the Nether.
+    portals: Vec<IVec3>,
+    /// Seconds before each monster spawner makes some.
+    spawners: HashMap<IVec3, f64>,
     next_id: u32,
     /// For what changes alone.
     random: u32,
@@ -99,6 +105,8 @@ impl Game {
             stirred: HashMap::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
+            portals: save.load_portals(),
+            spawners: HashMap::new(),
             next_id: FIRST_ENTITY_ID + animals.len() as u32,
             animals,
             herds,
@@ -197,8 +205,9 @@ impl Game {
                 pitch,
             } => player.move_to(position, yaw, pitch),
             ToServer::Break { block } => {
-                if player.can_reach(block) && self.world.block(block).is_breakable() && block.y > 0
-                {
+                let kind = self.world.block(block);
+                let is_hard = kind.seconds_to_break(player.in_hand()).is_infinite();
+                if player.can_reach(block) && kind.is_breakable() && !is_hard && block.y > 0 {
                     let held = player.in_hand();
                     player.hunger.tire(0.005);
                     self.break_block(block, held);
@@ -235,8 +244,7 @@ impl Game {
                     player.pockets.window = Window::Table;
                 } else if kind.base() == Block::Chest {
                     player.pockets.window = Window::Chest(block);
-                    let empty = || vec![EMPTY; CHEST_SLOTS];
-                    self.chests.entry(block).or_insert_with(empty);
+                    self.fill_chest(block);
                     self.show_chest(block);
                 } else if kind.is_furnace() {
                     player.pockets.window = Window::Furnace(block);
@@ -398,6 +406,10 @@ impl Game {
 
     fn break_block(&mut self, position: IVec3, held: Block) {
         let block = self.world.block(position);
+        if block.base() == Block::Chest {
+            // Nobody opened it yet: what is in it falls.
+            self.fill_chest(position);
+        }
         self.set_block(position, Block::Air);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         let luck = self.luck();
@@ -413,6 +425,21 @@ impl Game {
         if above.is_plant() || above.other_half() == Some(IVec3::Y) {
             self.break_block(position + IVec3::Y, held);
         }
+    }
+
+    /// Chests that come with the world have something in them.
+    fn fill_chest(&mut self, position: IVec3) {
+        if self.chests.contains_key(&position) {
+            return;
+        }
+        let mut stacks = vec![EMPTY; CHEST_SLOTS];
+        if !self.save.is_touched(position) {
+            for _ in 0..4 + self.luck() % 4 {
+                let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
+                stacks[slot] = treasure(self.luck());
+            }
+        }
+        self.chests.insert(position, stacks);
     }
 
     fn drop_item(&mut self, stack: Stack, place: IVec3) {
@@ -461,6 +488,13 @@ impl Game {
             for (place, block) in parts {
                 self.set_block(place, block);
             }
+            if block == Block::Fire {
+                self.open_portal(position);
+            } else if block == Block::Water && Realm::at(position.x) == Realm::Nether {
+                // Far too hot.
+                self.set_block(position, Block::Air);
+                self.make_noise(Noise::Hiss {}, position.as_dvec3() + 0.5);
+            }
             let player = &mut self.players[index];
             match held.left_over() {
                 Some(block) => player.pockets.turn_into(slot, block),
@@ -469,6 +503,130 @@ impl Game {
             player.send_inventory();
             self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
         }
+    }
+
+    /// If there is a frame around this fire.
+    fn open_portal(&mut self, fire: IVec3) {
+        let (portal, inside) = world::open_portal(&self.world, fire);
+        let Some(corner) = inside.first().copied() else {
+            return;
+        };
+        if Realm::at(fire.x) == Realm::End {
+            return;
+        }
+        for place in inside {
+            self.set_block(place, portal);
+        }
+        self.portals.push(corner);
+        self.make_noise(Noise::Warp {}, fire.as_dvec3() + 0.5);
+    }
+
+    /// Standing in a portal for a while leads to the other side.
+    fn cross_portals(&mut self, seconds: f64) {
+        const SECONDS_TO_CROSS: f64 = 3.0;
+        for index in 0..self.players.len() {
+            let player = &mut self.players[index];
+            if player.travel.is_some() {
+                self.arrive(index);
+                continue;
+            }
+            let place = player.body.position.floor().as_ivec3();
+            if !self.world.block(place).is_portal() {
+                player.in_portal = 0.0;
+                continue;
+            }
+            if player.in_portal < 0.0 {
+                continue;
+            }
+            player.in_portal += seconds;
+            if player.in_portal > SECONDS_TO_CROSS {
+                let there = self.other_side(place);
+                let player = &mut self.players[index];
+                player.travel = Some(there);
+                player.teleport(there.as_dvec3() + DVec3::new(0.5, 0.0, 0.5));
+                self.make_noise(Noise::Warp {}, place.as_dvec3());
+            }
+        }
+    }
+
+    /// The closest portal over there, or the place for a new one.
+    fn other_side(&self, place: IVec3) -> IVec3 {
+        let there = Realm::through_portal(place);
+        let realm = Realm::at(there.x);
+        let range = if realm == Realm::Nether { 16 } else { 128 };
+        let away = |portal: &IVec3| (portal - there).with_y(0).abs().max_element();
+        let known = self
+            .portals
+            .iter()
+            .filter(|portal| Realm::at(portal.x) == realm && away(portal) <= range)
+            .min_by_key(|portal| away(portal));
+        let height = match realm {
+            Realm::Overworld => self.generator.surface(there.x, there.z).ground + 1,
+            Realm::Nether | Realm::End => 64,
+        };
+        known.copied().unwrap_or(there.with_y(height))
+    }
+
+    /// Once the land around is there, in front of a portal.
+    fn arrive(&mut self, index: usize) {
+        let Some(there) = self.players[index].travel else {
+            return;
+        };
+        let column = world::split(there).0.xz();
+        let is_ready = columns_around(1)
+            .iter()
+            .all(|side| self.world.columns.contains_key(&(column + side)));
+        if !is_ready {
+            return;
+        }
+        let corner = if self.world.block(there).is_portal() {
+            there
+        } else {
+            self.build_portal(there)
+        };
+        let player = &mut self.players[index];
+        player.travel = None;
+        player.in_portal = -1.0;
+        player.teleport(corner.as_dvec3() + DVec3::new(0.5, 0.01, 0.5));
+        self.make_noise(Noise::Warp {}, corner.as_dvec3());
+    }
+
+    /// As close as possible. Returns its lowest inner corner.
+    fn build_portal(&mut self, wanted: IVec3) -> IVec3 {
+        const FURTHEST: i32 = 20;
+        let has_room = |corner: IVec3| {
+            (0..4 * 3).all(|i| {
+                let floor = corner + IVec3::new(i % 4 - 1, -1, i / 4 - 1);
+                let is_free = |y: i32| {
+                    let block = self.world.block(floor + IVec3::Y * y);
+                    !block.is_solid() && !block.is_liquid()
+                };
+                self.world.block(floor).is_opaque() && (1..5).all(is_free)
+            })
+        };
+        let spot = columns_around(FURTHEST)
+            .into_iter()
+            .flat_map(|side| (-40..40).map(move |y| wanted + IVec3::new(side.x, y, side.y)))
+            .filter(|place| (5..120).contains(&place.y) && has_room(*place))
+            .min_by_key(|place| (place - wanted).length_squared());
+        let corner = spot.unwrap_or_else(|| {
+            // Nowhere to stand: dig, over a small floor.
+            let corner = wanted.with_y(wanted.y.clamp(40, 110));
+            for i in 0..4 * 3 * 5 {
+                let place = corner + IVec3::new(i % 4 - 1, i / 12 - 1, i / 4 % 3 - 1);
+                let block = if i < 12 { Block::Obsidian } else { Block::Air };
+                self.set_block(place, block);
+            }
+            corner
+        });
+        // First the frame: a portal without it closes.
+        let mut blocks: Vec<_> = world::portal_blocks(corner).collect();
+        blocks.sort_by_key(|(_, block)| block.is_portal());
+        for (place, block) in blocks {
+            self.set_block(place, block);
+        }
+        self.portals.push(corner);
+        corner
     }
 
     fn is_someone_in(&self, place: IVec3) -> bool {
@@ -500,6 +658,9 @@ impl Game {
             .iter()
             .any(|m| m.body.position.distance(bed.as_dvec3()) < MONSTERS_NEAR);
         let player = &mut self.players[index];
+        if Realm::at(bed.x) != Realm::Overworld {
+            return player.tell("You can't sleep here");
+        }
         player.home = Some(bed);
         if !is_night {
             player.tell("You will come back here. You can only sleep at night");
@@ -636,6 +797,9 @@ impl Game {
         if !self.world.set_block(position, block) {
             return false;
         }
+        if before.is_portal() && !block.is_portal() {
+            self.portals.retain(|portal| *portal != position);
+        }
         // Half a door or half a bed can't stay alone.
         if let Some(half) = before.other_half().map(|half| position + half)
             && block.base() != before.base()
@@ -767,6 +931,13 @@ impl Game {
     fn attack(&mut self, attacker: usize, target: u32) {
         let player = &self.players[attacker];
         let (from, damage) = (player.body.position, player.in_hand().damage());
+        // Fireballs can be sent back.
+        let ball = self.shots.iter_mut().find(|shot| shot.id == target);
+        if let Some(ball) = ball.filter(|ball| ball.position.distance(from) < REACH + 2.5) {
+            ball.velocity = player.look() * ball.velocity.length() * 1.5;
+            ball.owner = player.id;
+            return;
+        }
         let players = self.players.iter().map(|p| (p.id, p.body.position));
         let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
         let animals = self.animals.iter().map(|a| (a.id, a.body.position));
@@ -781,7 +952,15 @@ impl Game {
     fn strike(&mut self, target: u32, damage: u8, from: DVec3) {
         if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
             monster.hurt(damage, from);
-            let position = monster.body.position;
+            let (position, kind) = (monster.body.position, monster.kind);
+            if kind == MonsterKind::Piglin {
+                const FRIENDS: f64 = 20.0;
+                let is_friend = |m: &&mut Monster| {
+                    m.kind == kind && m.body.position.distance(position) < FRIENDS
+                };
+                let friends = self.monsters.iter_mut().filter(is_friend);
+                friends.for_each(|friend| friend.is_angry = true);
+            }
             self.make_noise(Noise::Hurt {}, position);
         } else if let Some(index) = self.animals.iter().position(|a| a.id == target) {
             let animal = &mut self.animals[index];
@@ -819,6 +998,9 @@ impl Game {
     /// Some columns with grass get a few animals, only once.
     fn settle(&mut self, column: IVec2) {
         const HERDS: u32 = 10;
+        if Realm::at(column.x * world::CHUNK_SIZE) != Realm::Overworld {
+            return;
+        }
         let mixed = (column.x as u32).wrapping_mul(0x9e37_79b1)
             ^ (column.y as u32).wrapping_mul(0x85eb_ca77)
             ^ self.save.seed;
@@ -1035,7 +1217,16 @@ impl Game {
                     // They miss sometimes.
                     let miss = |shift: u32| ((luck >> shift) % 100) as f64 / 100.0 - 0.5;
                     let target = targets[player] + DVec3::new(miss(0), 1.2 + miss(7), miss(14));
-                    self.shoot(Block::Arrow, from, aim(from, target, SPEED), id);
+                    let ahead = (target - from).normalize_or_zero();
+                    match kind {
+                        MonsterKind::Ghast => {
+                            let mouth = position + DVec3::Y * 1.6 + ahead * 2.5;
+                            let speed = (target - mouth).normalize_or_zero() * 14.0;
+                            self.shoot(ShotKind::Fireball, mouth, speed, id);
+                        }
+                        MonsterKind::Blaze => self.shoot(ShotKind::Ember, from, ahead * 18.0, id),
+                        _ => self.shoot(ShotKind::Arrow, from, aim(from, target, SPEED), id),
+                    }
                 }
                 Deed::Explode => self.explode(position, EXPLOSION_RADIUS),
                 Deed::Teleport => self.warp(id),
@@ -1097,13 +1288,13 @@ impl Game {
         !self.world.is_solid(feet.floor().as_ivec3() + IVec3::Y * 2)
     }
 
-    fn shoot(&mut self, item: Block, from: DVec3, velocity: DVec3, owner: u32) {
+    fn shoot(&mut self, kind: ShotKind, from: DVec3, velocity: DVec3, owner: u32) {
         const MAX_SHOTS: usize = 200;
         if self.shots.len() >= MAX_SHOTS {
             self.shots.remove(0);
         }
         let id = self.new_id();
-        self.shots.push(Shot::new(id, item, from, velocity, owner));
+        self.shots.push(Shot::new(id, kind, from, velocity, owner));
         self.make_noise(Noise::Shoot {}, from);
     }
 
@@ -1120,14 +1311,14 @@ impl Game {
                 player.pockets.take_one(slot);
                 player.send_inventory();
                 let speed = power.clamp(0.1, 1.0) as f64 * FULL_SPEED;
-                self.shoot(Block::Arrow, eyes, look * speed, id);
+                self.shoot(ShotKind::Arrow, eyes, look * speed, id);
                 if let Some(shot) = self.shots.last_mut() {
                     shot.is_free = true;
                 }
             }
             Block::EnderPearl => {
                 player.take_from_hand();
-                self.shoot(Block::EnderPearl, eyes, look * PEARL_SPEED, id);
+                self.shoot(ShotKind::Pearl, eyes, look * PEARL_SPEED, id);
             }
             _ => {}
         }
@@ -1144,10 +1335,24 @@ impl Game {
         let mut kept = Vec::new();
         for mut shot in std::mem::take(&mut self.shots) {
             let end = shot.tick(&self.world, &bodies, seconds);
-            let is_pearl = shot.item == Block::EnderPearl;
             match end {
                 End::Gone => {}
-                End::Hit(_) | End::Wall if is_pearl => self.land_pearl(&shot),
+                End::Hit(_) | End::Wall if shot.kind == ShotKind::Pearl => self.land_pearl(&shot),
+                End::Hit(_) | End::Wall if shot.kind == ShotKind::Fireball => {
+                    if let End::Hit(id) = end {
+                        self.strike(id, shot.damage(), shot.position - shot.velocity);
+                    }
+                    self.explode(shot.position, FIREBALL_RADIUS);
+                }
+                End::Wall if shot.kind == ShotKind::Ember => {
+                    let before = shot.position - shot.velocity.normalize_or_zero() * 0.1;
+                    let place = before.floor().as_ivec3();
+                    if self.world.block(place) == Block::Air
+                        && self.world.block(place - IVec3::Y).is_opaque()
+                    {
+                        self.set_block(place, Block::Fire);
+                    }
+                }
                 End::Hit(id) => {
                     let monster = self.monsters.iter().find(|m| m.id == id);
                     if monster.is_some_and(|m| m.kind == MonsterKind::Enderman) {
@@ -1158,6 +1363,10 @@ impl Game {
                     }
                     let from = shot.position - shot.velocity;
                     self.strike(id, shot.damage(), from);
+                    let burns = shot.kind == ShotKind::Ember;
+                    if let Some(player) = self.players.iter_mut().find(|p| p.id == id && burns) {
+                        player.fire = player.fire.max(5.0);
+                    }
                 }
                 End::Wall => {
                     self.make_noise(Noise::Thud {}, shot.position);
@@ -1183,7 +1392,7 @@ impl Game {
         let Some(player) = self.players.iter_mut().find(near) else {
             return false;
         };
-        let (block, count) = (shot.item, 1);
+        let (block, count) = (Block::Arrow, 1);
         if player.pockets.give(Stack { block, count }).count > 0 {
             return false;
         }
@@ -1225,7 +1434,7 @@ impl Game {
                 && self.world.block(position).is_breakable()
             {
                 match self.world.block(position) {
-                    Block::Obsidian => {}
+                    block if block.is_blast_proof() => {}
                     // One after the other.
                     Block::Tnt => {
                         let fuse = 0.5 + (self.luck() % 10) as f64 * 0.1;
@@ -1277,6 +1486,10 @@ impl Game {
             let angle = luck as f64 * 0.01;
             let distance = 16.0 + (luck % 16) as f64;
             let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
+            if Realm::at(place.x as i32) == Realm::Nether {
+                self.spawn_in_nether(id, luck, place);
+                continue;
+            }
             if let Some(place) = self.floor_near(place).filter(|place| self.is_dark(*place)) {
                 let kind = match luck % 20 {
                     0 if self.is_high(place) => MonsterKind::Enderman,
@@ -1286,6 +1499,64 @@ impl Game {
                     _ => MonsterKind::Zombie,
                 };
                 self.monsters.push(Monster::new(id, kind, place));
+            }
+        }
+    }
+
+    fn spawn_in_nether(&mut self, id: u32, luck: u32, place: DVec3) {
+        if luck % 10 < 3 {
+            // In the air, with enough room.
+            let place = place + DVec3::Y * 6.0;
+            let corner = place.floor().as_ivec3() - IVec3::new(2, 0, 2);
+            let is_free = (0..5 * 5 * 5).all(|i| {
+                let offset = IVec3::new(i % 5, i / 25, i / 5 % 5);
+                self.world.block(corner + offset) == Block::Air
+            });
+            if is_free {
+                self.monsters
+                    .push(Monster::new(id, MonsterKind::Ghast, place));
+            }
+        } else if let Some(place) = self.floor_near(place) {
+            self.monsters
+                .push(Monster::new(id, MonsterKind::Piglin, place));
+        }
+    }
+
+    /// Cages that make monsters while someone is near.
+    fn tick_spawners(&mut self, seconds: f64) {
+        const NEAR: f64 = 16.0;
+        const MOST: usize = 4;
+        const PAUSE: f64 = 12.0;
+        let columns = self.players.iter().map(|p| column_of(p.body.position));
+        let near: HashSet<IVec3> = columns
+            .flat_map(|column| self.generator.spawners(column))
+            .collect();
+        for position in near {
+            let middle = position.as_dvec3() + 0.5;
+            let is_close = |place: DVec3| place.distance(middle) < NEAR;
+            let is_awake = self.world.block(position) == Block::Spawner
+                && self.players.iter().any(|p| is_close(p.body.position));
+            if !is_awake {
+                continue;
+            }
+            let until = self.spawners.entry(position).or_insert(1.0);
+            *until -= seconds;
+            if *until > 0.0 {
+                continue;
+            }
+            *until = PAUSE;
+            let kind = MonsterKind::Blaze;
+            let around = self
+                .monsters
+                .iter()
+                .filter(|m| m.kind == kind && is_close(m.body.position))
+                .count();
+            for _ in around..MOST.min(around + 2) {
+                let (id, luck) = (self.new_id(), self.luck());
+                let offset = DVec3::new((luck % 7) as f64 - 3.0, 0.0, (luck / 7 % 7) as f64 - 3.0);
+                if let Some(place) = self.floor_near(middle + offset) {
+                    self.monsters.push(Monster::new(id, kind, place));
+                }
             }
         }
     }
@@ -1369,6 +1640,8 @@ impl Game {
         self.move_animals(seconds);
         self.grow();
         self.spawn_monsters(seconds);
+        self.tick_spawners(seconds);
+        self.cross_portals(seconds);
         self.tell_biomes();
         self.send_entities();
         self.send_columns();
@@ -1525,6 +1798,9 @@ impl Game {
         if let Err(error) = self.save.save_chests(&self.chests) {
             log::error!("cannot save the chests: {error}");
         }
+        if let Err(error) = self.save.save_portals(&self.portals) {
+            log::error!("cannot save the portals: {error}");
+        }
         if let Err(error) = self.save.save_furnaces(&self.furnaces) {
             log::error!("cannot save the furnaces: {error}");
         }
@@ -1532,6 +1808,24 @@ impl Game {
             log::error!("cannot save the world: {error}");
         }
     }
+}
+
+/// What can be in the chests of a fortress. `luck` is any number.
+fn treasure(luck: u32) -> Stack {
+    use Block::*;
+    let (block, most) = match luck % 20 {
+        0..5 => (GoldIngot, 5),
+        5..9 => (IronIngot, 6),
+        9..11 => (Diamond, 3),
+        11..14 => (Obsidian, 4),
+        14 => (FlintAndSteel, 1),
+        15 => (GoldChestplate, 1),
+        16 => (IronSword, 1),
+        17 => (EnderPearl, 2),
+        _ => (GoldNugget, 12),
+    };
+    let count = 1 + (luck >> 6) % most;
+    Stack { block, count }
 }
 
 fn column_of(position: DVec3) -> IVec2 {
@@ -1700,6 +1994,83 @@ mod tests {
         game.act(0, ToServer::UseOn { block: tnt });
         wait(&mut game, SECONDS_OF_FUSE + 0.2);
         assert_eq!(game.world.block(tnt - IVec3::Y), Block::Air);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_portal_leads_to_the_nether_and_back() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_portal_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let (outbox, _messages) = Outbox::for_tests();
+        let one = |block| Stack { block, count: 1 };
+        let home = game.spawn;
+        let saved = SavedPlayer {
+            position: home,
+            health: MAX_HEALTH,
+            inventory: vec![one(Block::FlintAndSteel)],
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        // Only the columns around the player, or this would take long.
+        let load = |game: &mut Game| {
+            let center = column_of(game.players[0].body.position);
+            for side in columns_around(1) {
+                let generator = &game.generator;
+                let columns = &mut game.world.columns;
+                columns
+                    .entry(center + side)
+                    .or_insert_with(|| generator.column(center + side));
+            }
+        };
+        load(&mut game);
+        let corner = home.floor().as_ivec3() + IVec3::new(0, 3, 2);
+        for (place, block) in world::portal_blocks(corner) {
+            let is_frame = block == Block::Obsidian;
+            game.set_block(place, if is_frame { block } else { Block::Air });
+        }
+        game.place(0, corner, 0);
+        assert_eq!(game.world.block(corner + IVec3::Y), Block::Portal);
+        assert_eq!(game.players[0].in_hand(), Block::FlintAndSteel);
+
+        let cross = |game: &mut Game| {
+            for _ in 0..3 * 20 + 2 {
+                if game.players[0].travel.is_none() {
+                    game.cross_portals(0.05);
+                }
+            }
+            assert!(game.players[0].travel.is_some());
+            load(game);
+            game.cross_portals(0.05);
+            assert!(game.players[0].travel.is_none());
+            let place = game.players[0].body.position.floor().as_ivec3();
+            assert!(game.world.block(place).is_portal());
+            // Not again right away.
+            for _ in 0..5 * 20 {
+                game.cross_portals(0.05);
+            }
+            assert!(game.players[0].travel.is_none());
+            Realm::at(place.x)
+        };
+        game.players[0].body.position = corner.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        assert_eq!(cross(&mut game), Realm::Nether);
+        assert_eq!(game.portals.len(), 2);
+        game.flow(1.0);
+        let there = game.players[0].body.position;
+        assert!(game.world.block(there.floor().as_ivec3()).is_portal());
+        game.players[0].in_portal = 0.0;
+        assert_eq!(cross(&mut game), Realm::Overworld);
+        assert_eq!(game.portals.len(), 2, "back to the same one");
+        assert!(game.players[0].body.position.distance(corner.as_dvec3()) < 2.0);
+        game.set_block(corner - IVec3::X, Block::Air);
+        for _ in 0..30 {
+            game.flow(0.05);
+        }
+        assert_eq!(game.world.block(corner), Block::Air);
+        assert_eq!(game.portals.len(), 1);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

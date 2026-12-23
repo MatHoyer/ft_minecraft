@@ -3,6 +3,9 @@ const AMBIENT_COLOR = vec3(0.36, 0.43, 0.54);
 const NIGHT_COLOR = vec3(0.03, 0.042, 0.075);
 /// Never less than this, even in caves.
 const CAVE_COLOR = vec3(0.02, 0.024, 0.03);
+/// The Nether and the End shine a bit by themselves.
+const NETHER_COLOR = vec3(0.5, 0.34, 0.27);
+const END_COLOR = vec3(0.26, 0.24, 0.32);
 
 @fragment
 fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
@@ -11,7 +14,9 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
     let direction = normalize(position_at(in.screen, 1.0));
     var color: vec3<f32>;
     var distance = 100000.0;
-    if depth == 0.0 {
+    if depth == 0.0 && view.realm != 0u {
+        color = sky_color(direction);
+    } else if depth == 0.0 {
         // Nothing there: the sky.
         let sun = smoothstep(0.9990, 0.9994, dot(direction, view.sun));
         let moon_direction = vec3(-view.sun.xy, view.sun.z);
@@ -38,7 +43,9 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
             sun = facing * sun_light(position, normal) * smoothstep(0.1, 0.6, sky);
         }
         let open = textureLoad(occlusion, pixel, 0).r;
-        let ambient = max(mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * sky, CAVE_COLOR) * open;
+        var darkest = array(CAVE_COLOR, NETHER_COLOR, END_COLOR);
+        let above = mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * sky;
+        let ambient = max(above, darkest[view.realm]) * open;
         let color_and_lamp = textureLoad(colors, pixel, 0);
         // Torches barely show in daylight.
         let lamp = 1.3 * pow(color_and_lamp.a, 1.8) * open * (1.0 - 0.8 * sky * view.daylight);
@@ -47,7 +54,7 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
             + LAMP_COLOR * lamp;
         color = add_fog(color_and_lamp.rgb * light, position);
     }
-    if view.under_water == 0u {
+    if view.under_water == 0u && view.realm == 0u {
         let clouds = cloud_color(direction, distance);
         color = mix(color, clouds.rgb, clouds.a);
     }

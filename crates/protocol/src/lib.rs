@@ -134,6 +134,8 @@ wire! {
         Rattle { },
         Chirp { },
         Warp { },
+        Moan { },
+        Snort { },
     }
 
     pub enum Species {
@@ -151,6 +153,10 @@ wire! {
         Skeleton { },
         Spider { },
         Enderman { angry: bool },
+        Piglin { angry: bool },
+        Ghast { shooting: bool },
+        Blaze { },
+        Fireball { big: bool },
         Arrow { },
         Item { block: Block },
         /// A whole one, that falls.

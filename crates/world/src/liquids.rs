@@ -102,6 +102,9 @@ impl Block {
 /// What a place becomes because of the liquids around it. None if it stays.
 pub fn flow(world: &World, position: IVec3) -> Option<Block> {
     let block = world.block(position);
+    if block.is_portal() {
+        return (!crate::is_portal_whole(world, position)).then_some(Block::Air);
+    }
     let above = world.block(position + IVec3::Y);
     if block.is_lava() {
         let touches = SIDES

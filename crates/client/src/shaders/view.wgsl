@@ -27,6 +27,8 @@ struct View {
     /// 1 when the sun crosses the horizon.
     glow: f32,
     light_color: vec3<f32>,
+    /// 0 for the overworld, 1 for the Nether, 2 for the End.
+    realm: u32,
     sun: vec3<f32>,
 }
 
@@ -36,6 +38,9 @@ const WATER_COLOR = vec3(0.015, 0.09, 0.2);
 /// Everything is hidden by the fog before the last chunks.
 const FOG_START = 190.0;
 const FOG_END = 285.0;
+/// The air of the Nether is thick.
+const NETHER_FOG_START = 30.0;
+const NETHER_FOG_END = 150.0;
 
 struct FullScreen {
     @builtin(position) position: vec4<f32>,
@@ -56,6 +61,12 @@ fn position_at(screen: vec2<f32>, depth: f32) -> vec3<f32> {
 }
 
 fn sky_color(direction: vec3<f32>) -> vec3<f32> {
+    if view.realm == 1u {
+        return vec3(0.1, 0.016, 0.012);
+    }
+    if view.realm == 2u {
+        return vec3(0.022, 0.014, 0.034);
+    }
     let horizon = mix(vec3(0.012, 0.02, 0.045), vec3(0.55, 0.72, 0.9), view.daylight);
     let zenith = mix(vec3(0.002, 0.004, 0.013), vec3(0.1, 0.27, 0.65), view.daylight);
     let toward_sun = max(dot(direction, view.sun), 0.0);
@@ -68,7 +79,18 @@ fn sky_color(direction: vec3<f32>) -> vec3<f32> {
 
 /// For colors that don't come from the sky.
 fn day_or_night() -> f32 {
+    if view.realm != 0u {
+        return 0.6;
+    }
     return mix(0.06, 1.0, view.daylight);
+}
+
+/// From 0, close, to 1.
+fn fog_at(position: vec3<f32>) -> f32 {
+    if view.realm == 1u {
+        return smoothstep(NETHER_FOG_START, NETHER_FOG_END, length(position));
+    }
+    return smoothstep(FOG_START, FOG_END, length(position.xz));
 }
 
 /// Hides what is far, or everything soon when under water.
@@ -77,6 +99,5 @@ fn add_fog(color: vec3<f32>, position: vec3<f32>) -> vec3<f32> {
         let visible = exp(-length(position) * 0.07);
         return mix(WATER_COLOR * day_or_night(), color * vec3(0.45, 0.75, 1.0), visible);
     }
-    let fog = smoothstep(FOG_START, FOG_END, length(position.xz));
-    return mix(color, sky_color(normalize(position)), fog);
+    return mix(color, sky_color(normalize(position)), fog_at(position));
 }

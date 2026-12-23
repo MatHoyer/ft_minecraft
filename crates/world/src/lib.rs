@@ -8,6 +8,8 @@ mod items;
 mod liquids;
 mod physics;
 mod pool;
+mod portal;
+mod realm;
 mod recipes;
 mod smelting;
 mod turned;
@@ -25,6 +27,8 @@ pub use items::Tool;
 pub use liquids::{current, flow};
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
+pub use portal::{is_portal_whole, open_portal, portal_blocks};
+pub use realm::Realm;
 pub use recipes::{RECIPES, Recipe};
 pub use smelting::SECONDS_TO_SMELT;
 pub use turned::FACINGS;
@@ -37,7 +41,8 @@ pub const COLUMN_CHUNKS: usize = 8;
 pub const WORLD_HEIGHT: i32 = CHUNK_SIZE * COLUMN_CHUNKS as i32;
 /// Water fills everything up to this height, included.
 pub const SEA_LEVEL: i32 = 64;
-/// The world is 5 million blocks wide on each axis, centered on 0.
+/// The world is 5 million blocks wide on each axis, centered on 0. See
+/// `Realm` for what is further.
 pub const WORLD_LIMIT: i32 = 2_500_000;
 /// How many columns away we see.
 pub const VIEW_COLUMNS: i32 = 9;

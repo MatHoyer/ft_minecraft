@@ -48,6 +48,11 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Bucket, &["I I", " I "]),
     recipe(1, Block::FlintAndSteel, &["I ", " f"]),
     recipe(1, Block::Tnt, &["gSg", "SgS", "gSg"]),
+    recipe(1, Block::Glowstone, &["yy", "yy"]),
+    recipe(1, Block::GoldIngot, &["nnn", "nnn", "nnn"]),
+    recipe(9, Block::GoldNugget, &["G"]),
+    recipe(2, Block::BlazePowder, &["r"]),
+    recipe(1, Block::EyeOfEnder, &["pe"]),
     recipe(1, Block::Shears, &[" I", "I "]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
     recipe(4, Block::Torch, &["o", "/"]),
@@ -76,6 +81,11 @@ fn matches(letter: u8, block: Block) -> bool {
         b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
         b'g' => block == Gunpowder,
         b'S' => matches!(block, Sand | RedSand),
+        b'y' => block == GlowstoneDust,
+        b'n' => block == GoldNugget,
+        b'r' => block == BlazeRod,
+        b'p' => block == BlazePowder,
+        b'e' => block == EnderPearl,
         b's' => block == String,
         b'f' => block == Flint,
         b'v' => block == Feather,
@@ -152,7 +162,18 @@ mod tests {
     #[test]
     fn every_recipe_is_valid_and_can_be_reached() {
         let mut have = vec![
-            Air, Wool, Wheat, String, Flint, Feather, Bone, Leather, Gunpowder,
+            Air,
+            Wool,
+            Wheat,
+            String,
+            Flint,
+            Feather,
+            Bone,
+            Leather,
+            Gunpowder,
+            GlowstoneDust,
+            BlazeRod,
+            EnderPearl,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {

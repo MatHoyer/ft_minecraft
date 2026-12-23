@@ -14,6 +14,7 @@ impl Block {
             DiamondOre => Some(Diamond),
             Sand | RedSand => Some(Glass),
             Cobblestone => Some(Stone),
+            Netherrack => Some(NetherBrick),
             RawMutton => Some(CookedMutton),
             RawBeef => Some(CookedBeef),
             RawPork => Some(CookedPork),
@@ -33,6 +34,7 @@ impl Block {
                 Some(15.0)
             }
             WoodPickaxe | WoodAxe | WoodShovel | WoodSword => Some(10.0),
+            BlazeRod => Some(120.0),
             Stick | Wool => Some(5.0),
             _ => None,
         }
@@ -46,6 +48,8 @@ impl Block {
     pub fn light(self) -> u8 {
         match self.base() {
             Self::Torch | Self::Fire => 14,
+            Self::Glowstone => 14,
+            Self::Portal | Self::PortalAlongZ => 11,
             _ if self.is_lava() => 14,
             Self::LitFurnace => 13,
             _ => 0,

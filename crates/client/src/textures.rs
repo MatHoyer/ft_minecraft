@@ -86,6 +86,13 @@ pub enum Skin {
     SpiderHide,
     EndermanFace,
     EndermanHide,
+    PiglinFace,
+    PiglinHide,
+    GhastFace,
+    GhastOpenFace,
+    GhastHide,
+    BlazeFace,
+    BlazeHide,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -94,7 +101,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 36] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -120,6 +127,13 @@ impl Skin {
         Self::SpiderHide,
         Self::EndermanFace,
         Self::EndermanHide,
+        Self::PiglinFace,
+        Self::PiglinHide,
+        Self::GhastFace,
+        Self::GhastOpenFace,
+        Self::GhastHide,
+        Self::BlazeFace,
+        Self::BlazeHide,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -311,6 +325,46 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let heat = soft(x, y, 25) * 0.7 + soft(x + 2, y + 1, 26) * 0.3;
             let mix = |cold: f32, hot: f32| (cold + (hot - cold) * heat) as u8;
             [mix(178.0, 255.0), mix(56.0, 190.0), mix(22.0, 74.0), 255]
+        }
+        Bedrock => {
+            let dark = soft(x, y, 32) > 0.5;
+            opaque(rough(
+                if dark { [56, 56, 58] } else { [104, 104, 106] },
+                x,
+                y,
+                0.5,
+            ))
+        }
+        Netherrack => {
+            let light = 0.72 + soft(x, y, 33) * 0.35 + random(x / 2, y, 33) * 0.25;
+            opaque(rough(shade([128, 58, 56], light), x, y, 0.3))
+        }
+        SoulSand => {
+            let hole = [(4, 5), (11, 4), (7, 11), (13, 12)]
+                .iter()
+                .any(|(a, b)| (x - a).pow(2) + (y - b).pow(2) < 4);
+            let color = if hole { [58, 44, 36] } else { [92, 72, 58] };
+            opaque(rough(color, x, y, 0.25))
+        }
+        NetherBrick => {
+            let shift = if y / 4 % 2 == 0 { 0 } else { 4 };
+            let is_joint = y % 4 == 3 || (x + shift) % 8 == 7;
+            let color = if is_joint { [30, 16, 20] } else { [58, 30, 36] };
+            opaque(rough(color, x, y, 0.25))
+        }
+        Glowstone => {
+            let heat = soft(x, y, 34) * 0.7 + random(x / 2, y / 2, 35) * 0.3;
+            opaque(shade([255, 214, 138], 0.62 + heat * 0.5))
+        }
+        Spawner => {
+            let is_bar = x % 5 == 0 || y % 5 == 0;
+            let [r, g, b] = rough([52, 62, 74], x, y, 0.3);
+            [r, g, b, if is_bar { 255 } else { 0 }]
+        }
+        Portal | PortalAlongZ => {
+            let wave = ((x as f32 * 0.7 + (y as f32 * 0.5).sin() * 2.0).sin() + 1.0) / 2.0;
+            let light = 0.55 + 0.35 * wave + 0.25 * soft(x, y, 36);
+            opaque(shade([136, 62, 214], light))
         }
         Obsidian => {
             let shine = soft(x, y, 27);
@@ -616,6 +670,33 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::GlowstoneDust => return heap([240, 200, 116], x, y),
+        Block::BlazePowder => return heap([242, 168, 58], x, y),
+        Block::GoldNugget => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 17).pow(2) * 2;
+            let color = rough([240, 206, 98], x, y, 0.3);
+            return if distance < 46 { opaque(color) } else { [0; 4] };
+        }
+        Block::BlazeRod => {
+            let light = if aside < 0 { 1.1 } else { 0.86 };
+            let color = rough(shade([238, 176, 60], light), x, y, 0.2);
+            let is_rod = aside.abs() < 3 && (4..27).contains(&along);
+            return if is_rod { opaque(color) } else { [0; 4] };
+        }
+        Block::EyeOfEnder => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let pupil = (x * 2 - 15).abs() < 4 && (y * 2 - 15).abs() < 10;
+            let color = match distance {
+                _ if pupil => [24, 40, 34],
+                0..60 => [140, 206, 116],
+                _ => [58, 132, 104],
+            };
+            return if distance < 130 {
+                opaque(rough(color, x, y, 0.2))
+            } else {
+                [0; 4]
+            };
+        }
         Block::Bucket => return bucket(None, x, y),
         Block::WaterBucket => return bucket(Some([64, 118, 196]), x, y),
         Block::LavaBucket => return bucket(Some([238, 140, 52]), x, y),
@@ -1006,6 +1087,32 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => face([236, 172, 166], [250; 3], [24; 3], [236, 172, 166]),
         },
         Skin::PigHide => rough([236, 172, 166], x, y, 0.07),
+        // Pink, and green where it is rotten.
+        Skin::PiglinFace => match (x, y) {
+            (2 | 3 | 12 | 13, 7 | 8) => [240; 3],
+            (4 | 11, 7 | 8) => [40, 32, 32],
+            _ if soft(x, y, 31) > 0.6 => rough([112, 136, 84], x, y, 0.2),
+            _ => rough([226, 152, 142], x, y, 0.12),
+        },
+        Skin::PiglinHide if soft(x, y, 31) > 0.6 => rough([112, 136, 84], x, y, 0.2),
+        Skin::PiglinHide => rough([226, 152, 142], x, y, 0.12),
+        Skin::GhastFace => match (x, y) {
+            (3..=5 | 10..=12, 6) | (6..=9, 11) => [96, 92, 92],
+            (4 | 11, 7..=9) => [188, 184, 186],
+            _ => rough([238, 238, 238], x, y, 0.08),
+        },
+        Skin::GhastOpenFace => match (x, y) {
+            (3..=5 | 10..=12, 5..=7) => [176, 52, 44],
+            (6..=9, 10..=13) => [92, 44, 44],
+            _ => rough([238, 238, 238], x, y, 0.08),
+        },
+        Skin::GhastHide => rough([238, 238, 238], x, y, 0.08),
+        Skin::BlazeFace => match (x, y) {
+            (3..=5 | 10..=12, 7 | 8) => [70, 36, 16],
+            (4..=11, 12) => [150, 86, 24],
+            _ => rough([240, 188, 66], x, y, 0.3),
+        },
+        Skin::BlazeHide => rough([240, 180, 58], x, y, 0.35),
         Skin::Armor => rough([236; 3], x, y, 0.16),
         Skin::Bones => rough([206, 206, 200], x, y, 0.14),
         Skin::Ribs => match (x, y) {

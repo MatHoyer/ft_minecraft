@@ -28,6 +28,8 @@ pub enum Effect {
     Rattle,
     Chirp,
     Warp,
+    Moan,
+    Snort,
 }
 
 struct Random(u32);
@@ -63,9 +65,19 @@ impl Muffle {
 fn loudness(effect: Effect) -> f32 {
     match effect {
         Effect::Step | Effect::Attack => 0.08,
-        Effect::Swim | Effect::Pickup | Effect::Oink | Effect::Cluck | Effect::Eat => 0.1,
+        Effect::Swim
+        | Effect::Pickup
+        | Effect::Oink
+        | Effect::Snort
+        | Effect::Cluck
+        | Effect::Eat => 0.1,
         Effect::Shoot | Effect::Thud | Effect::Rattle | Effect::Chirp => 0.12,
-        Effect::Place | Effect::Warp | Effect::Break | Effect::Bleat | Effect::Moo => 0.16,
+        Effect::Place
+        | Effect::Warp
+        | Effect::Break
+        | Effect::Bleat
+        | Effect::Moo
+        | Effect::Moan => 0.16,
         Effect::Hurt | Effect::Groan | Effect::Hiss => 0.18,
         Effect::Explosion => 0.4,
     }
@@ -189,6 +201,21 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
             let air = muffle.pass(random.noise(), 0.4);
             (voice * 0.6 + air * 0.6) * buzz * (part * std::f32::consts::PI).sin()
         }),
+        Effect::Moan => play(1.2, &mut |t, part, turn| {
+            // High and sad, like a cat far away.
+            let swell = (part * std::f32::consts::PI).sin();
+            let voice = tone(
+                turn,
+                420.0 + 90.0 * swell - 120.0 * part + 9.0 * (t * 34.0).sin(),
+            );
+            (voice * 0.8 + voice.powi(3) * 0.2) * swell
+        }),
+        Effect::Snort => play(0.5, &mut |t, part, turn| {
+            let grunt = (part * std::f32::consts::TAU).sin().abs();
+            let voice = tone(turn, 92.0 - 22.0 * (part * 2.0).fract());
+            let snore = 0.6 + 0.4 * (t * 150.0).sin();
+            muffle.pass(voice.powi(3) + random.noise() * 0.35, 0.35) * snore * grunt
+        }),
         Effect::Warp => play(0.7, &mut |t, part, turn| {
             let voice = tone(turn, 180.0 + 260.0 * part + 30.0 * (t * 42.0).sin());
             voice * (part * std::f32::consts::PI).sin() * (1.0 - part * 0.6)
@@ -236,7 +263,7 @@ const DREAMY: &[i32] = &[0, 2, 4, 6, 7, 9, 11];
 const STRANGE: &[i32] = &[0, 2, 3, 6, 7, 8];
 
 /// In the same order as the biomes of the generator.
-const STYLES: [Style; 9] = [
+const STYLES: [Style; 10] = [
     // Islands
     Style {
         root: 196.0,
@@ -334,6 +361,17 @@ const STYLES: [Style; 9] = [
         density: 0.25,
         ring: 3.6,
         richness: 0.5,
+        nature: Nature::Wind,
+    },
+    // Nether
+    Style {
+        root: 87.3,
+        scale: STRANGE,
+        chords: [0, 1, 0, 3],
+        seconds_per_beat: 1.3,
+        density: 0.22,
+        ring: 3.8,
+        richness: 0.6,
         nature: Nature::Wind,
     },
 ];
@@ -476,7 +514,7 @@ mod tests {
         use Effect::*;
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
-            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp,
+            Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort,
         ]
         .into_iter()
         .enumerate()
@@ -490,7 +528,7 @@ mod tests {
 
     #[test]
     fn every_biome_has_its_own_music_that_loops() {
-        let songs: Vec<Vec<f32>> = (0..9).map(music).collect();
+        let songs: Vec<Vec<f32>> = (0..10).map(music).collect();
         for (i, song) in songs.iter().enumerate() {
             let loudest = song.iter().fold(0.0f32, |a, b| a.max(b.abs()));
             assert!((0.1..1.2).contains(&loudest), "{i}: {loudest}");

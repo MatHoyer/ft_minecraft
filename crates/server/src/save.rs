@@ -156,6 +156,23 @@ impl Save {
         std::iter::from_fn(chest).collect()
     }
 
+    pub fn save_portals(&self, portals: &Vec<IVec3>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        portals.write(&mut bytes);
+        replace_file(&self.folder.join("portals"), &bytes)
+    }
+
+    pub fn load_portals(&self) -> Vec<IVec3> {
+        let bytes = fs::read(self.folder.join("portals")).unwrap_or_default();
+        Wire::read(&mut bytes.as_slice()).unwrap_or_default()
+    }
+
+    /// Whether somebody changed this block.
+    pub fn is_touched(&self, position: IVec3) -> bool {
+        let column = self.edits.get(&split(position).0.xz());
+        column.is_some_and(|edits| edits.contains_key(&position))
+    }
+
     /// The animals, and the columns that already got theirs.
     pub fn save_animals(&self, herds: &HashSet<IVec2>, animals: &[Animal]) -> io::Result<()> {
         let mut bytes = Vec::new();

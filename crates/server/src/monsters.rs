@@ -6,8 +6,10 @@ const SIGHT: f64 = 16.0;
 const WANDER_SPEED: f64 = 1.0;
 const SECONDS_BETWEEN_HITS: f64 = 1.2;
 const SECONDS_BETWEEN_ARROWS: f64 = 2.2;
-/// Skeletons stay between these distances.
-const SHOOTING: std::ops::Range<f64> = 4.0..12.0;
+/// Blazes shoot three times, then breathe.
+const SECONDS_BETWEEN_EMBERS: f64 = 0.35;
+const SECONDS_BETWEEN_VOLLEYS: f64 = 4.0;
+const SECONDS_BETWEEN_FIREBALLS: f64 = 4.5;
 const CLIMB_SPEED: f64 = 4.0;
 /// From here, spiders jump on their prey.
 const LEAP: std::ops::Range<f64> = 2.0..4.5;
@@ -24,6 +26,9 @@ pub enum MonsterKind {
     Skeleton,
     Spider,
     Enderman,
+    Piglin,
+    Ghast,
+    Blaze,
 }
 
 struct Traits {
@@ -44,6 +49,9 @@ impl MonsterKind {
             Self::Skeleton => (0.3, 1.7, 20, 3.0, 0.0, 0),
             Self::Spider => (0.6, 0.85, 16, 3.8, 1.6, 2),
             Self::Enderman => (0.3, 2.8, 40, 5.5, 1.8, 7),
+            Self::Piglin => (0.3, 1.8, 20, 4.0, 1.4, 6),
+            Self::Ghast => (1.9, 3.8, 10, 2.5, 0.0, 0),
+            Self::Blaze => (0.3, 1.7, 20, 2.6, 0.0, 0),
         };
         Traits {
             half_width,
@@ -55,6 +63,24 @@ impl MonsterKind {
         }
     }
 
+    fn flies(self) -> bool {
+        matches!(self, Self::Ghast | Self::Blaze)
+    }
+
+    /// How far it sees, and stops coming closer when it shoots.
+    fn shooting(self) -> Option<(f64, std::ops::Range<f64>)> {
+        match self {
+            Self::Skeleton => Some((SIGHT, 4.0..12.0)),
+            Self::Ghast => Some((48.0, 12.0..34.0)),
+            Self::Blaze => Some((32.0, 4.0..14.0)),
+            _ => None,
+        }
+    }
+
+    fn is_fireproof(self) -> bool {
+        matches!(self, Self::Piglin | Self::Ghast | Self::Blaze)
+    }
+
     pub fn voice(self) -> Noise {
         match self {
             Self::Zombie => Noise::Groan {},
@@ -62,6 +88,9 @@ impl MonsterKind {
             Self::Skeleton => Noise::Rattle {},
             Self::Spider => Noise::Chirp {},
             Self::Enderman => Noise::Warp {},
+            Self::Piglin => Noise::Snort {},
+            Self::Ghast => Noise::Moan {},
+            Self::Blaze => Noise::Rattle {},
         }
     }
 
@@ -78,6 +107,9 @@ impl MonsterKind {
             Self::Skeleton => [(Block::Bone, some), (Block::Arrow, more)],
             Self::Spider => [(Block::String, some), (Block::Air, 0)],
             Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
+            Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
+            Self::Ghast => [(Block::Gunpowder, some), (Block::Air, 0)],
+            Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
         }
     }
 }
@@ -122,6 +154,8 @@ pub struct Monster {
     /// Wants to be somewhere else.
     is_startled: bool,
     is_burning: bool,
+    /// How many it shot.
+    shots: u32,
 }
 
 impl Monster {
@@ -142,6 +176,7 @@ impl Monster {
             is_angry: false,
             is_startled: false,
             is_burning: false,
+            shots: 0,
         }
     }
 
@@ -186,14 +221,20 @@ impl Monster {
         let traits = self.kind.traits();
         let is_calm = match self.kind {
             MonsterKind::Spider => is_sunny && !self.is_angry,
-            MonsterKind::Enderman => !self.is_angry,
+            MonsterKind::Enderman | MonsterKind::Piglin => !self.is_angry,
             _ => false,
         };
         // Those who are angry don't lose us so easily.
-        let sight = if self.is_angry { SIGHT * 2.0 } else { SIGHT };
+        let shooting = self.kind.shooting();
+        let sight = match &shooting {
+            Some((sight, _)) => *sight,
+            None if self.is_angry => SIGHT * 2.0,
+            None => SIGHT,
+        };
         self.is_angry &= distance < sight;
         let sees = distance < sight && !is_calm;
-        let can_shoot = self.kind == MonsterKind::Skeleton && sees && {
+        let range = shooting.map(|(_, range)| range).unwrap_or_default();
+        let can_shoot = !range.is_empty() && sees && {
             let line = target + DVec3::Y * 1.4 - self.eyes();
             let (direction, length) = (line.normalize_or_zero(), line.length());
             let wall = world.trace(self.eyes(), direction, length, Block::is_solid);
@@ -209,9 +250,9 @@ impl Monster {
             // Close enough: don't walk into the player.
             let forward = flat.normalize_or_zero() * traits.speed;
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
-            if can_shoot && distance < SHOOTING.start {
+            if can_shoot && distance < range.start {
                 -forward
-            } else if flat.length() < 0.7 || can_shoot && distance < SHOOTING.end {
+            } else if flat.length() < 0.7 || can_shoot && distance < range.end {
                 DVec3::ZERO
             } else {
                 forward
@@ -229,10 +270,21 @@ impl Monster {
         if walk != DVec3::ZERO && !sees {
             self.yaw = (walk.x as f32).atan2(-walk.z as f32);
         }
+        let flies = self.kind.flies();
+        // A bit above us, up and down.
+        let above = match sees {
+            true => target.y + traits.height - position.y,
+            false => 0.0,
+        };
+        let sway = (self.age * 0.8 + self.id as f64).sin() * 0.6;
+        let rise = above.clamp(-1.5, 1.5) + sway;
         let motion = Motion {
-            walk,
+            walk: if flies { walk.with_y(rise) } else { walk },
+            fly: flies,
             // Over the obstacle, or up to the surface.
-            jump: self.body.in_water || self.body.blocked && walk != DVec3::ZERO,
+            jump: self.body.in_water
+                || self.body.in_lava
+                || self.body.blocked && walk != DVec3::ZERO,
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
@@ -247,11 +299,22 @@ impl Monster {
 
         let is_ready = sees && self.until_hit <= 0.0;
         match self.kind {
-            MonsterKind::Skeleton if can_shoot && is_ready => {
-                self.until_hit = SECONDS_BETWEEN_ARROWS;
+            MonsterKind::Skeleton | MonsterKind::Ghast | MonsterKind::Blaze
+                if can_shoot && is_ready =>
+            {
+                self.shots += 1;
+                self.until_hit = match self.kind {
+                    MonsterKind::Blaze if !self.shots.is_multiple_of(3) => SECONDS_BETWEEN_EMBERS,
+                    MonsterKind::Blaze => SECONDS_BETWEEN_VOLLEYS,
+                    MonsterKind::Ghast => SECONDS_BETWEEN_FIREBALLS,
+                    _ => SECONDS_BETWEEN_ARROWS,
+                };
                 Deed::Shoot(player)
             }
-            MonsterKind::Zombie | MonsterKind::Spider | MonsterKind::Enderman
+            MonsterKind::Zombie
+            | MonsterKind::Spider
+            | MonsterKind::Enderman
+            | MonsterKind::Piglin
                 if is_ready && distance < traits.reach =>
             {
                 self.until_hit = SECONDS_BETWEEN_HITS;
@@ -275,11 +338,8 @@ impl Monster {
                     Deed::Nothing
                 }
             }
-            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Spider
-                if sees && passes(5.0) =>
-            {
-                Deed::Call
-            }
+            MonsterKind::Creeper | MonsterKind::Enderman => Deed::Nothing,
+            _ if sees && passes(5.0) => Deed::Call,
             _ => Deed::Nothing,
         }
     }
@@ -288,6 +348,9 @@ impl Monster {
     /// in water.
     fn burn(&mut self, is_sunny: bool, seconds: f64) {
         let is_undead = matches!(self.kind, MonsterKind::Zombie | MonsterKind::Skeleton);
+        if self.kind.is_fireproof() {
+            return;
+        }
         self.is_burning = self.body.in_lava || is_undead && is_sunny && !self.body.in_water;
         let is_melting = self.kind == MonsterKind::Enderman && self.body.in_water;
         if !self.is_burning && !is_melting {
@@ -312,6 +375,13 @@ impl Monster {
                 },
                 MonsterKind::Skeleton => EntityKind::Skeleton {},
                 MonsterKind::Spider => EntityKind::Spider {},
+                MonsterKind::Piglin => EntityKind::Piglin {
+                    angry: self.is_angry,
+                },
+                MonsterKind::Ghast => EntityKind::Ghast {
+                    shooting: self.shots > 0 && self.until_hit > SECONDS_BETWEEN_FIREBALLS - 0.7,
+                },
+                MonsterKind::Blaze => EntityKind::Blaze {},
                 MonsterKind::Enderman => EntityKind::Enderman {
                     angry: self.is_angry,
                 },
@@ -452,5 +522,28 @@ mod tests {
             matches!(enderman.tick(&world, &near, true, 0.05), Deed::Hit { .. })
         });
         assert!(hits.count() > 1);
+    }
+
+    #[test]
+    fn blazes_shoot_three_times_and_piglins_leave_us_alone() {
+        let world = world();
+        let start = DVec3::new(4.5, 33.0, 16.5);
+        let target = [DVec3::new(12.5, 32.0, 16.5)];
+        let mut blaze = Monster::new(1, MonsterKind::Blaze, start);
+        let shots: Vec<u32> = (0..60)
+            .filter(|_| blaze.tick(&world, &target, false, 0.05) == Deed::Shoot(0))
+            .collect();
+        assert_eq!(shots.len(), 3);
+        assert!(shots[2] - shots[0] < 20, "{shots:?}");
+        assert!(blaze.body.position.y > 32.5, "it fell");
+        let mut piglin = Monster::new(2, MonsterKind::Piglin, target[0]);
+        let hits = |piglin: &mut Monster| {
+            (0..60)
+                .filter(|_| matches!(piglin.tick(&world, &target, false, 0.05), Deed::Hit { .. }))
+                .count()
+        };
+        assert_eq!(hits(&mut piglin), 0);
+        piglin.is_angry = true;
+        assert!(hits(&mut piglin) > 1);
     }
 }

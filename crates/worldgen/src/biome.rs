@@ -14,6 +14,8 @@ pub enum Biome {
     Swamp,
     SequoiaForest,
     Mountains,
+    /// Not on the surface: see `Realm`.
+    Nether,
 }
 
 /// The climate each land biome likes: (biome, temperature, humidity).
@@ -110,6 +112,7 @@ fn height(biome: Biome, noise: &impl Fn(u32, f64, u32) -> f32) -> f32 {
             74.0 + noise(25, 150.0, 3) * 7.0 + plateau * 13.0
         }
         Biome::Jungle => 76.0 + noise(26, 90.0, 4) * 24.0,
+        Biome::Nether => 0.0,
         Biome::Swamp => 64.6 + noise(27, 45.0, 3) * 4.0,
         Biome::SequoiaForest => 84.0 + noise(28, 190.0, 4) * 28.0,
         Biome::Mountains => {

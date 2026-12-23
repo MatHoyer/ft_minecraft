@@ -508,3 +508,70 @@ fn torches_light_a_closed_room() {
     assert!(lit > dark + 50, "{dark} without torches, {lit} with");
     assert!(terrain.lamp_at(IVec3::new(0, 21, -1)) > 100);
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn the_nether_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let column = glam::IVec2::new(world::Realm::Nether.center() / 32, 0);
+    let fortress = worldgen::Fortress::near(42, column);
+    let mut terrain = Terrain::new();
+    // Beside a bridge, where there is the most room.
+    let room = |place: IVec3| {
+        (0..512)
+            .filter(|i| {
+                let at = place + (IVec3::new(i % 8, i / 64, i / 8 % 8) - 4) * IVec3::new(4, 3, 4);
+                let (chunk, local) = world::split(at);
+                let column = generator.column(glam::IVec2::new(chunk.x, chunk.z));
+                column[chunk.y as usize].get(local) == Block::Air
+            })
+            .count()
+    };
+    let place = (-7..0)
+        .map(|far| fortress.center + IVec3::new(far * 12, 8, 13))
+        .max_by_key(|place| room(*place))
+        .unwrap()
+        .as_dvec3();
+    load(&mut terrain, generator, place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(std::f32::consts::FRAC_PI_2 - 0.5, -0.3);
+    let kinds = [
+        EntityKind::Piglin { angry: true },
+        EntityKind::Blaze {},
+        EntityKind::Ghast { shooting: true },
+        EntityKind::Fireball { big: true },
+    ];
+    let ahead = camera.look().as_dvec3().with_y(0.0).normalize();
+    let right = ahead.cross(DVec3::Y);
+    let entities = kinds.into_iter().enumerate().map(|(i, kind)| {
+        let (far, side) = [(5.0, -2.0), (5.0, 0.5), (14.0, 5.0), (7.0, 2.6)][i];
+        Entity {
+            id: i as u32,
+            kind,
+            position: place + ahead * far + right * side - DVec3::Y * 1.8,
+            yaw: camera.yaw + std::f32::consts::PI,
+            pitch: 0.0,
+            swings: 0,
+            hurts: 0,
+            burning: false,
+        }
+    });
+    let mut creatures = Creatures::default();
+    creatures.receive(entities.collect());
+    let mut boxes = Boxes::default();
+    let corner = camera.chunk_corner();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, corner, Light { sky: 25, lamp: 90 });
+    }
+    let door = (place + ahead * 6.0 - right * 4.5).floor().as_ivec3() - IVec3::Y;
+    for y in 0..3 {
+        for x in 0..2 {
+            let at = door + IVec3::new(0, y, x);
+            boxes.furniture(Block::PortalAlongZ, 0, at, corner, Light::FULL);
+        }
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "nether");
+}
