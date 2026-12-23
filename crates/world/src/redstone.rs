@@ -21,7 +21,7 @@ pub const AROUND: [IVec3; 6] = [
 ];
 
 /// Off, then on.
-const STATES: [[Block; 2]; 22] = {
+const STATES: [[Block; 2]; 28] = {
     use Block::*;
     [
         [Redstone, LitRedstone],
@@ -46,6 +46,12 @@ const STATES: [[Block; 2]; 22] = {
         [OffWallRedstoneTorchEast, WallRedstoneTorchEast],
         [OffWallRedstoneTorchNorth, WallRedstoneTorchNorth],
         [OffWallRedstoneTorchWest, WallRedstoneTorchWest],
+        [PoweredRail, OnPoweredRail],
+        [PoweredRailEast, OnPoweredRailEast],
+        [PoweredRailUp, OnPoweredRailUp],
+        [PoweredRailUpEast, OnPoweredRailUpEast],
+        [PoweredRailUpNorth, OnPoweredRailUpNorth],
+        [PoweredRailUpWest, OnPoweredRailUpWest],
     ]
 };
 
@@ -67,7 +73,7 @@ impl Block {
 
     /// Lies on the ground, and goes away with it.
     pub fn needs_floor(self) -> bool {
-        self.is_plant() || self.is_on_floor() || self.flat() == Self::Sign
+        self.is_plant() || self.is_on_floor() || self.is_rail() || self.flat() == Self::Sign
     }
 
     /// The flat parts of a circuit.
@@ -295,13 +301,14 @@ pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> Vec<(IVec3, Block)> 
     changes
 }
 
-/// What a torch, a repeater or a lamp becomes. None if it stays.
+/// What a torch, a repeater, a lamp or a rail becomes. None if it stays.
 pub fn react(world: &World, place: IVec3) -> Option<Block> {
     let block = world.block(place);
     let is_on = match block.base() {
         Block::RedstoneTorch => !is_charged(world, place + holder(block)),
         Block::RedstoneRepeater => gives(world, place - block.facing(), place),
         Block::RedstoneLamp => is_powered(world, place),
+        Block::PoweredRail => crate::rails::is_rail_powered(world, place),
         _ => return None,
     };
     let after = block.switched(is_on);

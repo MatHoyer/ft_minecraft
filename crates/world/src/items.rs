@@ -22,7 +22,7 @@ impl Block {
             || (Self::Shears as u16..=Self::Carrot as u16).contains(&(self as u16))
             || (Self::Bow as u16..=Self::EnderPearl as u16).contains(&(self as u16))
             || self.armor().is_some()
-            || matches!(self, Self::ShulkerShell | Self::Boat)
+            || matches!(self, Self::ShulkerShell | Self::Boat | Self::Minecart)
             || (Self::OrangeDye as u16..=Self::InkSac as u16).contains(&(self as u16))
             || (Self::FishingRod as u16..=Self::CookedFish as u16).contains(&(self as u16))
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
@@ -43,7 +43,7 @@ impl Block {
     pub fn most_in_slot(self) -> u32 {
         match self {
             Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox | Self::Boat => 1,
-            Self::FishingRod => 1,
+            Self::FishingRod | Self::Minecart => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,
             _ if self.is_bottled() => 1,
@@ -94,7 +94,7 @@ impl Block {
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
             | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable
             | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
-            | EndStoneBrick | PurpurPillar | ShulkerBox => Some(Tool::Pickaxe),
+            | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),

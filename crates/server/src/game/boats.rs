@@ -2,10 +2,10 @@
 
 use glam::{DVec3, IVec3};
 use protocol::{NO_TARGET, Noise, REACH, ToClient};
-use world::{Block, columns_around};
+use world::columns_around;
 
 use super::Game;
-use crate::boats::{Boat, SEATS};
+use crate::boats::Boat;
 
 /// Someone further than this from their boat was moved out of it.
 const FURTHEST_RIDER: f64 = 2.0;
@@ -26,7 +26,7 @@ impl Game {
         let id = self.new_id();
         let position = place.as_dvec3() + DVec3::new(0.5, height, 0.5);
         let yaw = self.players[index].yaw;
-        self.boats.push(Boat::new(id, position, yaw));
+        self.boats.push(Boat::new(id, position, yaw, false));
         true
     }
 
@@ -37,7 +37,7 @@ impl Game {
         };
         let player = &mut self.players[index];
         let is_close = player.eyes().distance(boat.body.position) < REACH + 1.5;
-        if is_close && player.seat.is_none() && boat.riders.len() < SEATS {
+        if is_close && player.seat.is_none() && boat.riders.len() < boat.seats() {
             boat.riders.push(player.id);
             player.body.position = boat.body.position;
             player.gliding = false;
@@ -53,10 +53,12 @@ impl Game {
         };
         for (place, rider) in boat.riders.iter().enumerate() {
             if let Some(player) = self.players.iter_mut().find(|p| p.id == *rider) {
-                player.seat = Some(protocol::seat(boat.yaw, place == 0));
+                player.seat = Some(boat.seat(place));
+                player.leans = false;
                 player.send(ToClient::Ride {
                     boat: boat.id,
-                    rows: place == 0,
+                    rows: place == 0 && !boat.is_cart,
+                    ahead: boat.ahead(place),
                     position: boat.body.position,
                     yaw: boat.yaw,
                 });
@@ -73,6 +75,7 @@ impl Game {
         player.send(ToClient::Ride {
             boat: NO_TARGET,
             rows: false,
+            ahead: 0.0,
             position: player.body.position,
             yaw: 0.0,
         });
@@ -110,7 +113,7 @@ impl Game {
         if let Some(boat) = self
             .boats
             .iter_mut()
-            .find(|b| b.riders.first() == Some(&id))
+            .find(|b| !b.is_cart && b.riders.first() == Some(&id))
         {
             boat.yaw = yaw.filter(|yaw| yaw.is_finite()).unwrap_or(boat.yaw);
             boat.body.position = position;
@@ -118,7 +121,7 @@ impl Game {
             for (place, rider) in boat.riders.iter().enumerate() {
                 if let Some(player) = self.players.iter_mut().find(|p| p.id == *rider) {
                     player.body.position = position;
-                    player.seat = Some(protocol::seat(boat.yaw, place == 0));
+                    player.seat = Some(boat.seat(place));
                 }
             }
         }
@@ -135,7 +138,7 @@ impl Game {
             }
         }
         let boat = self.boats.remove(place);
-        self.drop(Block::Boat, 1, boat.body.position);
+        self.drop(boat.item(), 1, boat.body.position);
         self.make_noise(Noise::Break {}, boat.body.position);
         true
     }
@@ -155,7 +158,8 @@ impl Game {
                 self.leave_boat(index);
             }
         }
-        for boat in &mut self.boats {
+        self.move_carts(seconds);
+        for boat in self.boats.iter_mut().filter(|boat| !boat.is_cart) {
             let chunk = world::split(boat.body.position.floor().as_ivec3()).0;
             if boat.riders.is_empty() && self.world.chunk(chunk).is_some() {
                 boat.body.float(&self.world, DVec3::ZERO, seconds);
@@ -175,7 +179,7 @@ mod tests {
     use glam::IVec2;
     use protocol::ToServer;
     use std::sync::Arc;
-    use world::{Chunk, Column};
+    use world::{Block, Chunk, Column};
 
     #[test]
     fn two_friends_cross_the_water_and_the_boat_stays() {

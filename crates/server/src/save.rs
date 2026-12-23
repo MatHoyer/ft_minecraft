@@ -283,17 +283,28 @@ impl Save {
     }
 
     pub fn save_boats(&self, boats: &[Boat]) -> io::Result<()> {
-        let mut bytes = Vec::new();
-        for boat in boats {
-            boat.body.position.write(&mut bytes);
-            boat.yaw.write(&mut bytes);
+        for (name, is_cart) in [("boats", false), ("minecarts", true)] {
+            let mut bytes = Vec::new();
+            for boat in boats.iter().filter(|boat| boat.is_cart == is_cart) {
+                boat.body.position.write(&mut bytes);
+                boat.yaw.write(&mut bytes);
+            }
+            replace_file(&self.folder.join(name), &bytes)?;
         }
-        replace_file(&self.folder.join("boats"), &bytes)
+        Ok(())
     }
 
     /// Where they are, and where they point.
     pub fn load_boats(&self) -> Vec<(DVec3, f32)> {
-        let bytes = fs::read(self.folder.join("boats")).unwrap_or_default();
+        self.load_places("boats")
+    }
+
+    pub fn load_carts(&self) -> Vec<(DVec3, f32)> {
+        self.load_places("minecarts")
+    }
+
+    fn load_places(&self, name: &str) -> Vec<(DVec3, f32)> {
+        let bytes = fs::read(self.folder.join(name)).unwrap_or_default();
         let mut input = bytes.as_slice();
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
     }

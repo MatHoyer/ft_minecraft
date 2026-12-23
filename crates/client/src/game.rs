@@ -122,6 +122,8 @@ pub struct Game {
     hurt: f64,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
     held_keys: HashSet<KeyCode>,
+    /// What the server knows: we push the minecart we are in.
+    leans: bool,
     held_button: Option<MouseButton>,
     /// Seconds before the next one.
     until_action: f64,
@@ -173,6 +175,7 @@ impl Game {
             time: MORNING,
             hurt: 0.0,
             held_keys: HashSet::new(),
+            leans: false,
             held_button: None,
             until_action: 0.0,
             until_move: 0.0,
@@ -202,6 +205,11 @@ impl Game {
             && let Some(boat) = self.creatures.0.get(&ride.boat)
         {
             self.player.follow(boat.position, boat.yaw);
+            let leans = self.held_keys.contains(&KeyCode::KeyW);
+            if leans != self.leans {
+                self.leans = leans;
+                self.connection.send(ToServer::Lean { forward: leans });
+            }
         }
         let before = self.player.body.position;
         let blocks = self
@@ -397,12 +405,15 @@ impl Game {
             ToClient::Ride {
                 boat,
                 rows,
+                ahead,
                 position,
                 yaw,
             } => {
+                self.leans = false;
                 let ride = Ride {
                     boat,
                     rows,
+                    ahead,
                     hull: Body::new(position, 0.69, 0.56),
                     yaw,
                 };
@@ -652,7 +663,7 @@ impl Game {
                 if self.in_hand().is_hoe()
                     || matches!(
                         self.in_hand(),
-                        Block::BoneMeal | Block::EndCrystal | Block::Boat
+                        Block::BoneMeal | Block::EndCrystal | Block::Boat | Block::Minecart
                     )
                     || self.in_hand() == Block::Shears
                         && self.terrain.world.block(hit.block) == Block::Pumpkin

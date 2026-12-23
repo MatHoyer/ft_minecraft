@@ -229,6 +229,10 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
     };
     let facing = block.facing();
     match block.shape() {
+        None if let Some(ends) = block.rail_ends() => {
+            let is_slope = ends[0].y > 0;
+            vec![part([0, 0, 0], [16, if is_slope { 10 } else { 2 }, 16])]
+        }
         None => vec![Part::FULL],
         Some(Shape::Slab { is_top }) => vec![half(is_top)],
         Some(Shape::Stairs { is_top }) => {

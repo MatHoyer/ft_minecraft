@@ -52,6 +52,8 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
         // The other states only differ by their shape.
         let shown = match block {
             Block::OffRedstoneTorch | Block::LitRedstoneLamp => block,
+            // Seen from above, each its way.
+            _ if block.is_rail() => block,
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -342,9 +344,46 @@ fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
     shade(color, 1.0 + light * amount)
 }
 
+/// From above: `y` goes toward +z.
+fn rail(block: Block, ends: [IVec3; 2], x: i32, y: i32) -> [u8; 4] {
+    let is_powered = block.base() == Block::PoweredRail;
+    let sides = ends[0].with_y(0) + ends[1].with_y(0);
+    // How far on the side, and how far along.
+    let (across, along) = if sides != IVec3::ZERO {
+        // Around the corner between the two sides.
+        let corner = glam::Vec2::new(sides.x as f32, sides.z as f32) * 8.0 + 8.0;
+        let from = glam::Vec2::new(x as f32, y as f32) + 0.5 - corner;
+        let angle = from.y.abs().atan2(from.x.abs()) / std::f32::consts::FRAC_PI_2;
+        (from.length() as i32, (angle * 12.0) as i32 + 1)
+    } else if ends[0].x != 0 {
+        (y, x)
+    } else {
+        (x, y)
+    };
+    let metal = if is_powered {
+        [222, 178, 74]
+    } else {
+        [176, 176, 180]
+    };
+    let light = if block.is_on() {
+        [236, 64, 48]
+    } else {
+        [104, 40, 36]
+    };
+    match across {
+        3 | 12 => opaque(rough(metal, x, y, 0.15)),
+        7 | 8 if is_powered => opaque(rough(light, x, y, 0.1)),
+        1..=14 if matches!(along % 4, 1 | 2) => opaque(rough([124, 92, 58], x, y, 0.2)),
+        _ => [0; 4],
+    }
+}
+
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     use Block::*;
     let color = block.color().map_or([0; 3], |color| COLORS[color].light);
+    if let Some(ends) = block.rail_ends() {
+        return rail(block, ends, x, y);
+    }
     if block.is_sign() {
         let is_board = (2..10).contains(&y) && (1..15).contains(&x);
         let is_line = (y == 4 || y == 7) && (3..13).contains(&x);
@@ -1210,6 +1249,21 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         dye if (Block::OrangeDye as u16..=Block::InkSac as u16).contains(&(dye as u16)) => {
             let color = dye.dyes().map_or([0; 3], |color| COLORS[color].light);
             return heap(color, x, y);
+        }
+        Block::Minecart => {
+            let away = (x * 2 - 15).abs();
+            let is_body = (5..12).contains(&y) && away <= 14 - (y - 5) / 2;
+            let is_wheel = (12..14).contains(&y) && (5..10).contains(&away);
+            let light = match y {
+                5 => 0.6,
+                _ if away > 11 => 0.8,
+                _ => 1.0,
+            };
+            return match (is_body, is_wheel) {
+                (true, _) => opaque(rough(shade([142, 144, 150], light), x, y, 0.12)),
+                (_, true) => opaque([70, 70, 74]),
+                _ => [0; 4],
+            };
         }
         Block::Boat => {
             let away = (x * 2 - 15).abs();

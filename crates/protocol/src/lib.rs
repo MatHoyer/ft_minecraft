@@ -89,6 +89,8 @@ wire! {
         Glide { gliding: bool },
         /// Where the boat they row points, before each move.
         Steer { yaw: f32 },
+        /// Pushes the minecart they are in, or stops.
+        Lean { forward: bool },
         /// Gets out of the boat.
         Leave { },
         /// On a sign.
@@ -134,8 +136,9 @@ wire! {
         Burn { burning: bool },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },
-        /// In this boat now, rowing it or not, or out of it if there is `NO_TARGET`.
-        Ride { boat: u32, rows: bool, position: DVec3, yaw: f32 },
+        /// In this boat or minecart now, rowing it or not, or out of it if there is
+        /// `NO_TARGET`. `ahead` is for `seat`.
+        Ride { boat: u32, rows: bool, ahead: f32, position: DVec3, yaw: f32 },
         /// Adds speed to the player: they were hit.
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
@@ -223,6 +226,7 @@ wire! {
         /// Heals the dragon.
         Crystal { },
         Boat { },
+        Minecart { },
         /// At the end of the line of this player.
         Bobber { owner: u32 },
         /// Of the dragon: flies, then becomes a cloud.
@@ -288,10 +292,13 @@ pub fn sign_text(text: &str) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
-/// How far from the middle of a boat its first or second passenger sits.
-pub fn seat(yaw: f32, is_first: bool) -> DVec3 {
-    let ahead = if is_first { 0.1 } else { -0.65 };
-    DVec3::new(yaw.sin() as f64, 0.0, -yaw.cos() as f64) * ahead
+/// How far ahead of the middle of a boat people sit.
+pub const FRONT_SEAT: f32 = 0.1;
+pub const BACK_SEAT: f32 = -0.65;
+
+/// From the middle of a boat or a minecart to someone in it.
+pub fn seat(yaw: f32, ahead: f32) -> DVec3 {
+    DVec3::new(yaw.sin() as f64, 0.0, -yaw.cos() as f64) * ahead as f64
 }
 
 /// Nobody: a swing that hits nothing.

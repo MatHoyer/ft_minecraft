@@ -31,6 +31,8 @@ pub struct Ride {
     pub boat: u32,
     /// We move it. If not, it is where the server says.
     pub rows: bool,
+    /// See `protocol::seat`.
+    pub ahead: f32,
     pub hull: Body,
     pub yaw: f32,
 }
@@ -184,7 +186,7 @@ impl Player {
         self.body.in_water = ride.hull.in_water;
         self.body.on_ground = false;
         self.top = self.body.position.y;
-        let seat = protocol::seat(ride.yaw, ride.rows);
+        let seat = protocol::seat(ride.yaw, ride.ahead);
         self.camera.position = self.body.position + seat + DVec3::Y * SEATED_EYES;
     }
 
@@ -269,6 +271,7 @@ mod tests {
         let ride = |rows| Ride {
             boat: 1,
             rows,
+            ahead: 0.0,
             hull: Body::new(start, 0.69, 0.56),
             yaw: std::f32::consts::FRAC_PI_2,
         };
