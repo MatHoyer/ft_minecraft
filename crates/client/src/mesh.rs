@@ -209,6 +209,8 @@ fn add_shaped(
 ) {
     // Ladders have holes.
     let material = match block.base() {
+        // Its face is on one side only.
+        Block::WitherSkull => block,
         Block::Ladder => Block::Ladder,
         _ => block.material(),
     };

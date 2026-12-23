@@ -806,6 +806,68 @@ fn a_hut_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_wither_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    for offset in columns_around(world::VIEW_COLUMNS + 1) {
+        let mut column: world::Column =
+            std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Netherrack));
+        terrain.insert(offset, column);
+    }
+    let ground = |x: i32, y: i32, z: i32| IVec3::new(x, world::CHUNK_SIZE + y, z);
+    // Another one, about to be called.
+    for (x, y) in [(-4, 0), (-5, 1), (-4, 1), (-3, 1)] {
+        terrain.set_block(ground(x, y, -7), Block::SoulSand);
+    }
+    for x in [-5, -4] {
+        terrain.set_block(ground(x, 2, -7), Block::PlacedSkull);
+    }
+    let mut camera = Camera::new(ground(0, 2, 0).as_dvec3());
+    camera.turn(0.0, -0.05);
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let entity = |id, kind, x: f64, z: f64| Entity {
+        id,
+        kind,
+        position: ground(0, 0, 0).as_dvec3() + DVec3::new(x, 0.0, z),
+        yaw: 2.8,
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    let mut creatures = Creatures::default();
+    creatures.receive(vec![
+        entity(1, EntityKind::Wither { growing: false }, 0.0, -6.0),
+        entity(2, EntityKind::Wither { growing: true }, 4.5, -9.0),
+        entity(3, EntityKind::WitherSkeleton {}, 2.5, -5.0),
+        entity(4, EntityKind::Skeleton {}, 3.8, -5.0),
+        entity(5, EntityKind::Skull {}, -1.0, -3.0),
+    ]);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    use crate::hud;
+    use protocol::Stack;
+    let items = [Block::WitherSkull, Block::NetherStar, Block::SoulSand];
+    hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
+    hud::boss(&mut ui, 200, true);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "wither",
+    );
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_mine_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
@@ -1321,7 +1383,7 @@ fn new_screens_are_drawn() {
     hud::health(&mut ui, 17, 3);
     hud::hunger(&mut ui, 12);
     hud::experience(&mut ui, (24, 140));
-    hud::boss(&mut ui, 170);
+    hud::boss(&mut ui, 170, false);
     hud::pockets(&mut ui, &slots, hud::Window::Trade, mouse);
     hud::offers(&mut ui, &slots, &offers, 24, mouse);
     let camera = Camera::new(DVec3::new(0.0, 100.0, 0.0));

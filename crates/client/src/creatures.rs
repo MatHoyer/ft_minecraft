@@ -62,9 +62,10 @@ impl Creature {
 
     fn update(&mut self, seconds: f64) {
         let speed = match self.kind {
-            EntityKind::Arrow {} | EntityKind::Fireball { .. } | EntityKind::Breath {} => {
-                ARROW_CATCH_UP
-            }
+            EntityKind::Arrow {}
+            | EntityKind::Fireball { .. }
+            | EntityKind::Skull {}
+            | EntityKind::Breath {} => ARROW_CATCH_UP,
             _ => CATCH_UP,
         };
         let part = 1.0 - (-speed * seconds).exp();
@@ -100,6 +101,8 @@ impl Creature {
                 (0.4, 1.8)
             }
             EntityKind::Witch { .. } => (0.4, 1.95),
+            EntityKind::WitherSkeleton {} => (0.45, 2.35),
+            EntityKind::Wither { .. } => (0.95, 3.5),
             EntityKind::Spider {} => (0.7, 0.9),
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),
@@ -141,6 +144,7 @@ impl Creature {
             } => (0.7, 1.7),
             EntityKind::Animal { .. } => (0.5, 1.35),
             EntityKind::Item { .. }
+            | EntityKind::Skull {}
             | EntityKind::Fireball { .. }
             | EntityKind::Block { .. }
             | EntityKind::Orb {}
@@ -231,6 +235,8 @@ impl Creatures {
                         | EntityKind::Block { .. }
                         | EntityKind::Arrow {}
                         | EntityKind::Fireball { .. }
+                        | EntityKind::Skull {}
+                        | EntityKind::Wither { .. }
                         | EntityKind::Ghast { .. }
                         | EntityKind::Blaze {}
                         | EntityKind::Slime { .. }

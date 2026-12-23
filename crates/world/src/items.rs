@@ -33,7 +33,11 @@ impl Block {
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
             || matches!(
                 self,
-                Self::Quartz | Self::PumpkinSeeds | Self::Elytra | Self::FireworkRocket
+                Self::Quartz
+                    | Self::NetherStar
+                    | Self::PumpkinSeeds
+                    | Self::Elytra
+                    | Self::FireworkRocket
             )
             || (Self::Lapis as u16..=Self::Book as u16).contains(&(self as u16))
             || (Self::GlowstoneDust as u16..=Self::EyeOfEnder as u16).contains(&(self as u16))

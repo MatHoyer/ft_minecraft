@@ -36,6 +36,8 @@ pub enum ShotKind {
     Ember,
     /// Of a ghast: explodes.
     Fireball,
+    /// Of a wither: explodes too.
+    Skull,
     /// Of the dragon: becomes a cloud.
     Breath,
     /// Of a shulker: follows its target.
@@ -91,6 +93,7 @@ impl Shot {
             ShotKind::Splash(..) | ShotKind::Egg => 0,
             ShotKind::Bullet => 4,
             ShotKind::Fireball => 6,
+            ShotKind::Skull => 8,
             ShotKind::Arrow => {
                 let bonus = match self.strength {
                     0 => 1.0,
@@ -184,6 +187,7 @@ impl Shot {
                 ShotKind::Bullet => EntityKind::Bullet {},
                 ShotKind::Ember => EntityKind::Fireball { big: false },
                 ShotKind::Fireball => EntityKind::Fireball { big: true },
+                ShotKind::Skull => EntityKind::Skull {},
             },
             position: self.position,
             yaw: self.velocity.x.atan2(-self.velocity.z) as f32,

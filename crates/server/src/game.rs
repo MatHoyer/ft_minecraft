@@ -15,6 +15,7 @@ mod shields;
 mod signs;
 mod trees;
 mod weather;
+mod withers;
 mod wolves;
 
 use std::collections::{HashMap, HashSet};
@@ -74,6 +75,9 @@ const SECONDS_BETWEEN_SPAWNS: f64 = 8.0;
 const EXPLOSION_RADIUS: i32 = 3;
 const TNT_RADIUS: i32 = 4;
 const FIREBALL_RADIUS: i32 = 2;
+/// Of what a wither shoots, and of its own explosion once it has grown.
+const SKULL_RADIUS: i32 = 1;
+const WAKING_RADIUS: i32 = 6;
 /// To the dragon it was healing.
 const CRYSTAL_DAMAGE: u8 = 10;
 const DRAGON_DAMAGE: u8 = 8;
@@ -204,7 +208,7 @@ impl Game {
             .zip(boats.chain(carts))
             .map(|(id, ((position, yaw), is_cart))| Boat::new(id, position, yaw, is_cart))
             .collect();
-        Self {
+        let mut game = Self {
             atlas: None,
             world: World::default(),
             generator,
@@ -251,7 +255,9 @@ impl Game {
             since_save: 0.0,
             until_hoppers: 0.0,
             save,
-        }
+        };
+        game.load_withers();
+        game
     }
 
     pub fn handle(&mut self, event: Event) {
@@ -1051,6 +1057,7 @@ impl Game {
                 vec![(position, hung.facing_to(out))]
             }
             Block::Ladder => vec![(position, block.facing_to(out))],
+            Block::WitherSkull => vec![(position, Block::PlacedSkull.facing_to(side))],
             // Toward what was clicked.
             Block::Hopper if FACINGS.contains(&out) => {
                 vec![(position, Block::SideHopper.facing_to(-out))]
@@ -1103,6 +1110,8 @@ impl Game {
             }
             if block == Block::ShulkerBox {
                 self.open_box(index, slot, position);
+            } else if block == Block::WitherSkull {
+                self.wake_wither(position);
             } else if block == Block::Hopper {
                 self.fill_chest(position);
             } else if block == Block::Sign {
@@ -2141,13 +2150,15 @@ impl Game {
                     if hunter.is_some() {
                         let points = match kind {
                             MonsterKind::Blaze => 10,
+                            MonsterKind::Wither => 50,
                             MonsterKind::Slime(size) => size as u32,
                             _ => 5,
                         };
                         self.add_experience(points, position);
                     }
                     for (block, count) in kind.loot(luck) {
-                        let more = if count > 0 { more } else { 0 };
+                        let is_one = count == 0 || kind == MonsterKind::Wither;
+                        let more = if is_one { 0 } else { more };
                         self.drop(block, count + more, position);
                     }
                 }
@@ -2161,6 +2172,9 @@ impl Game {
                     };
                     self.rouse(id, target);
                     self.strike(target, damage, position);
+                    if kind == MonsterKind::WitherSkeleton && wolf.is_none() {
+                        self.affect(player, Effect::Wither, world::PLAIN, 1.0);
+                    }
                 }
                 Deed::Shoot(player) => {
                     const SPEED: f64 = 32.0;
@@ -2183,6 +2197,11 @@ impl Game {
                             let speed = (target - mouth).normalize_or_zero() * 14.0;
                             self.shoot(ShotKind::Fireball, mouth, speed, id);
                         }
+                        MonsterKind::Wither => {
+                            let mouth = position + DVec3::Y * 2.9 + ahead * 1.5;
+                            let speed = (target - mouth).normalize_or_zero() * 16.0;
+                            self.shoot(ShotKind::Skull, mouth, speed, id);
+                        }
                         MonsterKind::Blaze => self.shoot(ShotKind::Ember, from, ahead * 18.0, id),
                         MonsterKind::Witch => {
                             let potion = self.pick_potion(position, player, luck >> 21);
@@ -2193,6 +2212,11 @@ impl Game {
                     }
                 }
                 Deed::Explode => self.explode(position, EXPLOSION_RADIUS),
+                Deed::Wake => {
+                    self.make_noise(Noise::Roar {}, position);
+                    self.explode(position + DVec3::Y * 1.5, WAKING_RADIUS);
+                }
+                Deed::Smash => self.smash(position),
                 Deed::Teleport => self.warp(id),
             }
         }
@@ -2416,6 +2440,17 @@ impl Game {
                     }
                     self.explode(shot.position, FIREBALL_RADIUS);
                 }
+                End::Hit(_) | End::Wall if shot.kind == ShotKind::Skull => {
+                    if let End::Hit(id) = end
+                        && id != shot.owner
+                    {
+                        self.strike(id, shot.damage(), shot.position - shot.velocity);
+                        if let Some(index) = self.players.iter().position(|p| p.id == id) {
+                            self.affect(index, Effect::Wither, world::PLAIN, 1.0);
+                        }
+                    }
+                    self.explode(shot.position, SKULL_RADIUS);
+                }
                 End::Wall if shot.kind == ShotKind::Ember => {
                     let before = shot.position - shot.velocity.normalize_or_zero() * 0.1;
                     let place = before.floor().as_ivec3();
@@ -2439,6 +2474,9 @@ impl Game {
                         // Too quick for arrows.
                         self.warp(id);
                         kept.push(shot);
+                        continue;
+                    }
+                    if monster.is_some_and(Monster::stops_arrows) {
                         continue;
                     }
                     let from = shot.position - shot.velocity;
@@ -2546,7 +2584,12 @@ impl Game {
         }
         let power = 7.0 + 3.0 * reach as f64;
         let damage_at = |place: DVec3| (power - place.distance(center) * 3.0).max(0.0) as u8;
-        let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
+        // Withers would kill themselves.
+        let monsters = self
+            .monsters
+            .iter()
+            .filter(|m| m.kind != MonsterKind::Wither)
+            .map(|m| (m.id, m.body.position));
         let animals = self.animals.iter().map(|a| (a.id, a.body.position));
         let hurt: Vec<(u32, u8)> = monsters
             .chain(animals)
@@ -2627,8 +2670,13 @@ impl Game {
                     .push(Monster::new(id, MonsterKind::Ghast, place));
             }
         } else if let Some(place) = self.floor_near(place) {
-            self.monsters
-                .push(Monster::new(id, MonsterKind::Piglin, place));
+            let floor = (place - DVec3::Y * 0.5).floor().as_ivec3();
+            let is_fortress = self.world.block(floor) == Block::NetherBrick;
+            let kind = match is_fortress && luck % 10 < 8 {
+                true => MonsterKind::WitherSkeleton,
+                false => MonsterKind::Piglin,
+            };
+            self.monsters.push(Monster::new(id, kind, place));
         }
     }
 
@@ -2654,23 +2702,10 @@ impl Game {
 
     /// The fight in the End. It waits when nobody is there.
     fn tick_dragon(&mut self, seconds: f64) {
-        let is_there = |player: &Player| {
-            // Not on the outer islands.
-            let place = Realm::local(player.body.position).with_y(0.0);
-            let is_in_end = Realm::at(player.body.position.x as i32) == Realm::End;
-            player.travel.is_none() && is_in_end && place.length() < 500.0
-        };
         let there: Vec<usize> = (0..self.players.len())
-            .filter(|index| is_there(&self.players[*index]))
+            .filter(|index| self.players[*index].fights_dragon())
             .collect();
-        let left = (self.dragon_health as u32 * 255 / MOST_HEALTH as u32) as u8;
-        for player in &mut self.players {
-            let left = if is_there(player) { left } else { 0 };
-            if player.shown_boss != left {
-                player.shown_boss = left;
-                player.send(ToClient::Boss { left });
-            }
-        }
+        self.show_bosses();
         if there.is_empty() {
             self.clouds.clear();
             if self.dragon_health > 0 {
@@ -3217,6 +3252,9 @@ impl Game {
         if let Err(error) = self.save.save_boxes(&self.boxes) {
             log::error!("cannot save the boxes: {error}");
         }
+        if let Err(error) = self.save.save_withers(self.withers()) {
+            log::error!("cannot save the withers: {error}");
+        }
         if let Err(error) = self.save.save_signs(&self.signs) {
             log::error!("cannot save the signs: {error}");
         }
@@ -3693,7 +3731,7 @@ mod tests {
         }
         game.tick_dragon(0.05);
         let dragon = game.dragon.as_ref().unwrap().id;
-        assert_eq!(game.players[0].shown_boss, 255);
+        assert_eq!(game.players[0].shown_boss, (255, false));
         assert_eq!(game.crystals.len(), 10);
 
         // An arrow breaks a crystal, and hurts the dragon above it.
@@ -3731,7 +3769,7 @@ mod tests {
             game.tick_dragon(0.05);
         }
         assert!(game.dragon.is_none());
-        assert_eq!(game.players[0].shown_boss, 0);
+        assert_eq!(game.players[0].shown_boss, (0, false));
         assert_eq!(game.world.block(portal), Block::EndPortal);
         assert_eq!(game.world.block(exit + IVec3::Y * 4), Block::DragonEgg);
         game.players[0].body.position = portal.as_dvec3() + DVec3::new(0.5, 0.2, 0.5);

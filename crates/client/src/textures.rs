@@ -54,6 +54,8 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             Block::OffRedstoneTorch | Block::LitRedstoneLamp => block,
             // Seen from above, each its way.
             _ if block.is_rail() => block,
+            // A skull in hand is seen from closer.
+            _ if block.base() == Block::WitherSkull => block,
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -95,6 +97,9 @@ pub enum Skin {
     WolfHide,
     Armor,
     SkeletonFace,
+    WitherFace,
+    WitherHide,
+    WitherSkullFace,
     Bones,
     Ribs,
     SpiderFace,
@@ -129,7 +134,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 51] = [
+    const ALL: [Self; 54] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -152,6 +157,9 @@ impl Skin {
         Self::WolfHide,
         Self::Armor,
         Self::SkeletonFace,
+        Self::WitherFace,
+        Self::WitherHide,
+        Self::WitherSkullFace,
         Self::Bones,
         Self::Ribs,
         Self::SpiderFace,
@@ -449,7 +457,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => opaque(rough([240, 230, 222], x, y, 0.06)),
         };
     }
-    if block.is_shaped() {
+    if block.is_shaped() && block.base() != WitherSkull {
         // What it looks like from the side: in the world, it has its material.
         let is_there = match block {
             Fence => matches!(x, 2..5 | 11..14) || matches!(y, 3..6 | 9..12),
@@ -729,6 +737,22 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let is_edge = x == 0 || y == 0 || x == 15 || y == 15;
             let light = if is_edge { 0.93 } else { 1.0 };
             opaque(rough(shade([236, 230, 222], light), x, y, 0.05))
+        }
+        // In hand, then on the ground: the face is in the middle of the bottom.
+        WitherSkull | PlacedSkull => {
+            let (across, down) = match block {
+                WitherSkull => ((x - 2) * 2 / 3, (y - 3) * 2 / 3),
+                _ => (x - 4, y - 8),
+            };
+            if block == WitherSkull && !((2..14).contains(&x) && (3..15).contains(&y)) {
+                return [0; 4];
+            }
+            let is_face = block == WitherSkull || side == Side::Around;
+            opaque(match (across, down) {
+                (1 | 2 | 5 | 6, 3 | 4) if is_face => [20, 20, 22],
+                (2..=5, 6) if is_face => [104, 102, 108],
+                _ => rough([62, 60, 66], x, y, 0.25),
+            })
         }
         // Two eyes over a mouth.
         Observer => {
@@ -1460,6 +1484,15 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             return opaque(rough(shade([64, 200, 110], light), x, y, 0.12));
         }
         Block::Lapis => return lump([52, 84, 196], x, y),
+        Block::NetherStar => {
+            let far = |place: i32| (place as f32 - 7.5).abs();
+            let size = far(x).sqrt() + far(y).sqrt();
+            let glow = (3.1 - size).clamp(0.0, 1.0);
+            return match size < 3.1 {
+                true => opaque(shade([196, 214, 216], 0.92 + glow * 0.3)),
+                false => [0; 4],
+            };
+        }
         Block::Quartz => return lump([230, 220, 212], x, y),
         Block::Paper => {
             let is_sheet = (3..13).contains(&x) && (2..14).contains(&y) && x + y > 6;
@@ -1830,6 +1863,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
             Effect::Slowness => [104, 122, 146],
             Effect::Harming => [88, 28, 44],
             Effect::Invisibility | Effect::Levitation | Effect::Absorption => [172, 182, 196],
+            Effect::Wither => [58, 54, 60],
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],
@@ -2073,6 +2107,18 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             (6..=9, _) => rough([206, 206, 200], x, y, 0.14),
             (1..=14, 1 | 2 | 5 | 6 | 9 | 10) => rough([198, 198, 192], x, y, 0.14),
             _ => [84, 84, 84],
+        },
+        Skin::WitherFace => match (x, y) {
+            (2..=5 | 10..=13, 6..=8) => [214, 222, 232],
+            (7 | 8, 9 | 10) => [22, 22, 24],
+            (3..=12, 12) => [150, 154, 162],
+            _ => rough([54, 52, 58], x, y, 0.25),
+        },
+        Skin::WitherHide => rough([54, 52, 58], x, y, 0.25),
+        Skin::WitherSkullFace => match (x, y) {
+            (2..=5 | 10..=13, 6..=8) | (7 | 8, 9 | 10) => [18, 18, 20],
+            (3..=12, 12) => [104, 102, 108],
+            _ => rough([54, 52, 58], x, y, 0.25),
         },
         Skin::SkeletonFace => match (x, y) {
             (2..=5 | 10..=13, 6..=8) => [48, 48, 50],

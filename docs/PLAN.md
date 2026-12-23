@@ -109,6 +109,7 @@ Part 6, a richer world:
 55. [x] Nether quartz, comparators and observers
 56. [x] Repeaters that wait longer
 57. [x] Detector rails
+58. [x] Wither skeletons, and the wither
 
 ## Rules
 

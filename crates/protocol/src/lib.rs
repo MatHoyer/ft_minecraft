@@ -171,8 +171,8 @@ wire! {
         Lightning { position: DVec3 },
         /// The biome the player is in now, for the music.
         Biome { number: u8 },
-        /// What is left of the dragon, up to 255. 0 without one.
-        Boss { left: u8 },
+        /// What is left of the dragon or of a wither, up to 255. 0 without one.
+        Boss { left: u8, is_wither: bool },
     }
 
     pub enum Click {
@@ -272,6 +272,11 @@ wire! {
         /// A whole one, that falls.
         Block { block: Block },
         Animal { species: Species, shorn: bool, young: bool, loving: bool },
+        WitherSkeleton { },
+        /// Nothing hurts it while it grows.
+        Wither { growing: bool },
+        /// Of a wither: explodes.
+        Skull { },
     }
 }
 
