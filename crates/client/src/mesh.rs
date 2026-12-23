@@ -238,6 +238,7 @@ fn add_shaped(
                 | Block::ChorusPlant
                 | Block::ChorusFlower
                 | Block::BrewingStand
+                | Block::Hopper
                 | Block::EndRod => IVec3::Y,
                 _ => face.out,
             };

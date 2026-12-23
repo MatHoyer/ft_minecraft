@@ -1587,6 +1587,8 @@ fn shapes_are_drawn() {
         (0, 20, -5, Block::Anvil.facing_to(IVec3::X)),
         (-2, 20, -3, Block::IronBlock),
         (-3, 20, -4, Block::BrewingStand),
+        (3, 20, 0, Block::SideHopper.facing_to(IVec3::NEG_X)),
+        (4, 20, 0, Block::Hopper),
         (-3, 20, -5, Block::Melon),
         (2, 20, -1, Block::ShulkerBox),
         (3, 20, -2, Block::Sign),

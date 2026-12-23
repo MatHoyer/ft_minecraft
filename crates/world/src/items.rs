@@ -99,9 +99,8 @@ impl Block {
             | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur
-            | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail => {
-                Some(Tool::Pickaxe)
-            }
+            | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail
+            | Hopper => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -167,7 +166,7 @@ impl Block {
         use Block::*;
         match self.material() {
             Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
-            Furnace | LitFurnace | Anvil | Purpur | BrewingStand => Some(WoodPickaxe),
+            Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             IronBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
