@@ -84,6 +84,7 @@ Part 6, a richer world:
 30. [x] The dragon again, and the outer islands of the End
 31. [x] Potions, brewing stands, melons and nether wart
 32. [x] Iron golems, and pumpkins
+33. [x] A password for servers
 
 ## Rules
 

@@ -70,6 +70,14 @@ const SECONDS_FOR_LAVA: f64 = 1.5;
 /// Clients count from 1, everything else from here.
 const FIRST_ENTITY_ID: u32 = 1 << 31;
 
+struct Stranger {
+    outbox: Outbox,
+    /// Plays on the computer that runs the world.
+    is_local: bool,
+    /// What they typed.
+    password: String,
+}
+
 pub struct Game {
     /// None when nobody wants a map.
     pub atlas: Option<Atlas>,
@@ -82,8 +90,7 @@ pub struct Game {
     offsets: Vec<IVec2>,
     spawn: DVec3,
     /// Connected, but didn't say their name yet.
-    /// And whether they are on this computer.
-    strangers: HashMap<u32, (Outbox, bool)>,
+    strangers: HashMap<u32, Stranger>,
     players: Vec<Player>,
     items: Vec<Item>,
     monsters: Vec<Monster>,
@@ -194,12 +201,25 @@ impl Game {
                 outbox,
                 is_local,
             } => {
-                self.strangers.insert(client, (outbox, is_local));
+                let stranger = Stranger {
+                    outbox,
+                    is_local,
+                    password: String::new(),
+                };
+                self.strangers.insert(client, stranger);
             }
             Event::Message {
                 client,
                 message: ToServer::Join { version, name },
             } => self.join(client, version, &name),
+            Event::Message {
+                client,
+                message: ToServer::Password { text },
+            } => {
+                if let Some(stranger) = self.strangers.get_mut(&client) {
+                    stranger.password = text;
+                }
+            }
             Event::Message { client, message } => {
                 if let Some(index) = self.players.iter().position(|p| p.id == client) {
                     self.act(index, message);
@@ -216,11 +236,22 @@ impl Game {
     }
 
     fn join(&mut self, client: u32, version: u32, name: &str) {
-        let Some((outbox, is_local)) = self.strangers.remove(&client) else {
+        let Some(stranger) = self.strangers.remove(&client) else {
             return;
         };
+        let Stranger {
+            outbox,
+            is_local,
+            password,
+        } = stranger;
         if version != protocol::VERSION {
             let reason = "this server runs another version of the game".into();
+            let _ = outbox.send(ToClient::Goodbye { reason });
+            return;
+        }
+        if !self.save.is_password(&password) {
+            log::warn!("client {client} doesn't have the password");
+            let reason = "this server needs a password, and this is not it".into();
             let _ = outbox.send(ToClient::Goodbye { reason });
             return;
         }
@@ -279,7 +310,7 @@ impl Game {
     fn act(&mut self, index: usize, message: ToServer) {
         let player = &mut self.players[index];
         match message {
-            ToServer::Join { .. } => {}
+            ToServer::Join { .. } | ToServer::Password { .. } => {}
             ToServer::Move {
                 position,
                 yaw,
@@ -3677,6 +3708,48 @@ mod tests {
         assert_eq!(game.items[0].stack.count, 10);
         assert_eq!(game.players[0].pockets.window, Window::Inventory);
         drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn only_those_with_the_password_join() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_password_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut client = 0;
+        let mut joins = |typed: Option<&str>| {
+            client += 1;
+            let (outbox, queue) = Outbox::for_tests();
+            game.handle(Event::Connected {
+                client,
+                outbox,
+                is_local: true,
+            });
+            let password = typed.map(|text| ToServer::Password { text: text.into() });
+            let hello = ToServer::Join {
+                version: protocol::VERSION,
+                name: "Bob".into(),
+            };
+            for message in password.into_iter().chain([hello]) {
+                game.handle(Event::Message { client, message });
+            }
+            let is_in = game.players.iter().any(|player| player.id == client);
+            let first = queue.try_recv().unwrap();
+            assert_eq!(is_in, matches!(first, ToClient::Welcome { .. }));
+            assert_eq!(!is_in, matches!(first, ToClient::Goodbye { .. }));
+            is_in
+        };
+        assert!(joins(None) && joins(Some("useless")));
+        let file = folder.join("password");
+        std::fs::write(&file, "s3cret\n").unwrap();
+        assert!(joins(Some("s3cret")));
+        assert!(
+            !joins(None) && !joins(Some("")) && !joins(Some("s3cre")) && !joins(Some("S3cret"))
+        );
+        // Can't be read: better nobody than everyone.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(!joins(Some("s3cret")));
         std::fs::remove_dir_all(folder).unwrap();
     }
 
