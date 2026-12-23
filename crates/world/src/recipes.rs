@@ -77,6 +77,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(4, Block::PlankStairs, &["P  ", "PP ", "PPP"]),
     recipe(4, Block::StoneBrickStairs, &["q  ", "qq ", "qqq"]),
     recipe(4, Block::SandstoneStairs, &["z  ", "zz ", "zzz"]),
+    recipe(16, Block::GlassPane, &["hhh", "hhh"]),
+    recipe(16, Block::IronBars, &["III", "III"]),
     recipe(3, Block::Fence, &["P/P", "P/P"]),
     recipe(1, Block::FenceGate, &["/P/", "/P/"]),
     recipe(3, Block::Ladder, &["/ /", "///", "/ /"]),
