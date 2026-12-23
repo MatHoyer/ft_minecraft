@@ -252,6 +252,11 @@ fn add_shaped(
                 | Block::Hopper
                 | Block::EndRod => IVec3::Y,
                 Block::CocoaBeans if face.out.y == 0 => block.facing(),
+                Block::Trapdoor | Block::IronTrapdoor => {
+                    let size = part.max - part.min;
+                    let is_thin = size.dot(face.right.abs()).min(size.dot(face.up.abs())) < 4;
+                    if is_thin { IVec3::Y } else { IVec3::Z }
+                }
                 // The thin side.
                 _ if is_pane && (part.max - part.min).dot(face.right.abs()) < 3 => IVec3::Y,
                 _ => face.out,

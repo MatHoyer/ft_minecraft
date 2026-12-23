@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 92] = {
+const TURNED: [[Block; 4]; 100] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -409,6 +409,49 @@ const TURNED: [[Block; 4]; 92] = {
             CocoaYellowWest,
         ],
         [CocoaRipe, CocoaRipeEast, CocoaRipeNorth, CocoaRipeWest],
+        [Trapdoor, TrapdoorEast, TrapdoorNorth, TrapdoorWest],
+        [
+            TrapdoorTop,
+            TrapdoorTopEast,
+            TrapdoorTopNorth,
+            TrapdoorTopWest,
+        ],
+        [
+            OpenTrapdoor,
+            OpenTrapdoorEast,
+            OpenTrapdoorNorth,
+            OpenTrapdoorWest,
+        ],
+        [
+            OpenTrapdoorTop,
+            OpenTrapdoorTopEast,
+            OpenTrapdoorTopNorth,
+            OpenTrapdoorTopWest,
+        ],
+        [
+            IronTrapdoor,
+            IronTrapdoorEast,
+            IronTrapdoorNorth,
+            IronTrapdoorWest,
+        ],
+        [
+            IronTrapdoorTop,
+            IronTrapdoorTopEast,
+            IronTrapdoorTopNorth,
+            IronTrapdoorTopWest,
+        ],
+        [
+            OpenIronTrapdoor,
+            OpenIronTrapdoorEast,
+            OpenIronTrapdoorNorth,
+            OpenIronTrapdoorWest,
+        ],
+        [
+            OpenIronTrapdoorTop,
+            OpenIronTrapdoorTopEast,
+            OpenIronTrapdoorTopNorth,
+            OpenIronTrapdoorTopWest,
+        ],
     ]
 };
 
@@ -505,6 +548,8 @@ impl Block {
             SandstoneStairsTop => SandstoneStairs,
             QuartzStairsTop => QuartzStairs,
             OpenGate => FenceGate,
+            TrapdoorTop | OpenTrapdoor | OpenTrapdoorTop => Trapdoor,
+            IronTrapdoorTop | OpenIronTrapdoor | OpenIronTrapdoorTop => IronTrapdoor,
             WallTorch => Torch,
             WallSign => Sign,
             SideHopper => Hopper,
@@ -539,12 +584,33 @@ impl Block {
             OpenDoorTop => ClosedDoorTop,
             FenceGate => OpenGate.facing_to(self.facing()),
             OpenGate => FenceGate.facing_to(self.facing()),
+            Trapdoor => OpenTrapdoor.facing_to(self.facing()),
+            TrapdoorTop => OpenTrapdoorTop.facing_to(self.facing()),
+            OpenTrapdoor => Trapdoor.facing_to(self.facing()),
+            OpenTrapdoorTop => TrapdoorTop.facing_to(self.facing()),
+            IronTrapdoor => OpenIronTrapdoor.facing_to(self.facing()),
+            IronTrapdoorTop => OpenIronTrapdoorTop.facing_to(self.facing()),
+            OpenIronTrapdoor => IronTrapdoor.facing_to(self.facing()),
+            OpenIronTrapdoorTop => IronTrapdoorTop.facing_to(self.facing()),
             _ => self,
         }
     }
 
+    pub fn is_trapdoor(self) -> bool {
+        matches!(self.base(), Self::Trapdoor | Self::IronTrapdoor)
+    }
+
+    pub fn is_open_trapdoor(self) -> bool {
+        use Block::*;
+        matches!(
+            self.flat(),
+            OpenTrapdoor | OpenTrapdoorTop | OpenIronTrapdoor | OpenIronTrapdoorTop
+        )
+    }
+
     pub fn is_open_door(self) -> bool {
-        matches!(self.base(), Self::Door | Self::FenceGate) && !self.is_solid()
+        self.is_open_trapdoor()
+            || matches!(self.base(), Self::Door | Self::FenceGate) && !self.is_solid()
     }
 
     /// Where its other half is.

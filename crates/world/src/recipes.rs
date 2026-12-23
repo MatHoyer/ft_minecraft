@@ -80,6 +80,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(16, Block::GlassPane, &["hhh", "hhh"]),
     recipe(16, Block::IronBars, &["III", "III"]),
     recipe(3, Block::Fence, &["P/P", "P/P"]),
+    recipe(2, Block::Trapdoor, &["PPP", "PPP"]),
+    recipe(1, Block::IronTrapdoor, &["II", "II"]),
     recipe(1, Block::FenceGate, &["/P/", "/P/"]),
     recipe(3, Block::Ladder, &["/ /", "///", "/ /"]),
     recipe(1, Block::IronBlock, &["III", "III", "III"]),

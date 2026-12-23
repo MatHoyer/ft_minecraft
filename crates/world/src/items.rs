@@ -118,14 +118,14 @@ impl Block {
             | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian
             | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
-            | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock | EnchantingTable
-            | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil | DamagedAnvil
-            | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | Ice
-            | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars | NetherQuartzOre
-            | QuartzBlock | Observer => Some(Tool::Pickaxe),
+            | IronTrapdoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
+            | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil
+            | DamagedAnvil | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox
+            | Rail | Ice | PackedIce | PoweredRail | DetectorRail | Hopper | IronBars
+            | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
-            | JackOLantern => Some(Tool::Axe),
+            | JackOLantern | Trapdoor => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             Cobweb => Some(Tool::Sword),
@@ -191,7 +191,7 @@ impl Block {
             ChippedAnvil | DamagedAnvil => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
-            CoalBlock | RedstoneBlock | IronBars => Some(WoodPickaxe),
+            CoalBlock | RedstoneBlock | IronBars | IronTrapdoor => Some(WoodPickaxe),
             IronBlock | LapisBlock => Some(StonePickaxe),
             GoldBlock | DiamondBlock | EmeraldBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {

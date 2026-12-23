@@ -100,6 +100,10 @@ enum Shape {
     Hopper,
     Skull,
     Pane,
+    Trapdoor {
+        is_open: bool,
+        is_top: bool,
+    },
     /// From 0 to 2.
     Cocoa(i32),
     /// Of snow, from 1 to 7.
@@ -122,6 +126,10 @@ impl Block {
         match flat {
             Self::Fence => Some(Shape::Fence),
             Self::GlassPane | Self::IronBars => Some(Shape::Pane),
+            _ if flat.is_trapdoor() => Some(Shape::Trapdoor {
+                is_open: flat.is_open_trapdoor(),
+                is_top: flat.raised() == flat,
+            }),
             Self::FenceGate => Some(Shape::Gate { is_open: false }),
             Self::OpenGate => Some(Shape::Gate { is_open: true }),
             Self::Ladder => Some(Shape::Ladder),
@@ -195,6 +203,16 @@ impl Block {
 
     /// At the top of its place rather than at the bottom, for slabs and stairs.
     pub fn raised(self) -> Self {
+        let trapdoor = match self.flat() {
+            Self::Trapdoor => Some(Self::TrapdoorTop),
+            Self::OpenTrapdoor => Some(Self::OpenTrapdoorTop),
+            Self::IronTrapdoor => Some(Self::IronTrapdoorTop),
+            Self::OpenIronTrapdoor => Some(Self::OpenIronTrapdoorTop),
+            _ => None,
+        };
+        if let Some(top) = trapdoor {
+            return top.facing_to(self.facing());
+        }
         let turned = |(_, low, top): &(Self, Self, Self)| {
             (*low == self.flat()).then(|| top.facing_to(self.facing()))
         };
@@ -320,6 +338,14 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             let pod = part([6 - age, 7 - 2 * age, 1], [10 + age, 12, 5 + 2 * age]);
             let stem = part([7, 12, 0], [9, 14, 3 + age]);
             vec![pod.facing(facing), stem.facing(facing)]
+        }
+        // Open, it is against what it hangs on.
+        Some(Shape::Trapdoor { is_open: true, .. }) => {
+            vec![part([0, 0, 0], [16, 16, 3]).facing(facing)]
+        }
+        Some(Shape::Trapdoor { is_top, .. }) => {
+            let low = if is_top { 13 } else { 0 };
+            vec![part([0, low, 0], [16, low + 3, 16])]
         }
         Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
         Some(Shape::Anvil) => {
@@ -507,6 +533,24 @@ pub(crate) fn enter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trapdoors_open_against_their_wall_and_remember_their_half() {
+        for block in [Block::Trapdoor, Block::IronTrapdoor] {
+            for (closed, low) in [(block, 0), (block.raised(), 13)] {
+                let closed = closed.facing_to(IVec3::X);
+                let parts = |block| shown_parts(block, |_| Block::Air);
+                assert_eq!(parts(closed), [part([0, low, 0], [16, low + 3, 16])]);
+                let open = closed.toggled();
+                assert_eq!(parts(open), [part([0, 0, 0], [3, 16, 16])]);
+                assert!(open.is_open_door() && !closed.is_open_door());
+                assert_eq!((open.toggled(), open.drop()), (closed, block));
+                assert!(open.raised().is_open_door());
+            }
+        }
+        assert!(Block::OpenTrapdoor.is_used_by_hand());
+        assert!(!Block::IronTrapdoor.is_used_by_hand(), "needs power");
+    }
 
     #[test]
     fn panes_go_to_what_is_beside_them() {

@@ -101,7 +101,12 @@ impl Body {
         self.in_water = block.is_water();
         self.in_lava = block.is_lava();
         let feet = (self.position + DVec3::Y * 0.1).floor().as_ivec3();
-        self.on_ladder = world.block(feet).base() == Block::Ladder;
+        let ladder = match world.block(feet) {
+            // The way out at the top of a ladder.
+            hatch if hatch.is_open_trapdoor() => world.block(feet - IVec3::Y),
+            block => block,
+        };
+        self.on_ladder = ladder.base() == Block::Ladder;
         self.in_web = [block, world.block(feet)].contains(&Block::Cobweb);
         middle
     }

@@ -1779,6 +1779,13 @@ fn shapes_are_drawn() {
         (8, 20, -10, Block::IronBars),
         (8, 21, -10, Block::IronBars),
         (2, 20, -9, Block::GlassPane),
+        (8, 20, -7, Block::Trapdoor),
+        (8, 20, -8, Block::Stone),
+        (8, 21, -7, Block::OpenTrapdoor),
+        (7, 20, -7, Block::IronTrapdoorTop),
+        (7, 21, -7, Block::OpenIronTrapdoor),
+        (7, 21, -8, Block::Stone),
+        (8, 21, -8, Block::Stone),
         (8, 20, -9, Block::IronBars),
         (3, 20, -8, Block::FenceGate),
         (4, 20, -8, Block::Fence),
@@ -1836,8 +1843,8 @@ fn shapes_are_drawn() {
         Block::SandstoneStairs,
         Block::Fence,
         Block::FenceGate,
-        Block::GlassPane,
-        Block::IronBars,
+        Block::Trapdoor,
+        Block::IronTrapdoor,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     hud::sign(&mut ui, "Bob's house\nkeep o");

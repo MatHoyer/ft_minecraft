@@ -432,6 +432,19 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             (is_board || is_post) as u8 * 255,
         ];
     }
+    if block.is_trapdoor() {
+        // Two by two holes, in a frame.
+        let (a, b) = (x.min(15 - x), y.min(15 - y));
+        let is_frame = a < 3 || b < 3 || a > 6 || b > 6;
+        let is_edge = a == 0 || b == 0;
+        let light = if is_edge { 0.86 } else { 1.0 };
+        return match (side, block) {
+            (Side::Around, Trapdoor) if !is_frame && a > 3 && b > 3 => [0; 4],
+            (_, Trapdoor) => opaque(rough(shade([164, 128, 84], light), x, y / 4 * 4, 0.14)),
+            (Side::Around, _) if (a, b) == (2, 2) => opaque([150, 152, 156]),
+            _ => opaque(rough(shade([204, 204, 206], light), x, y, 0.08)),
+        };
+    }
     if matches!(block, GlassPane | IronBars) {
         let is_bar = x % 5 == 2 || x % 5 == 3 && y % 15 == 0 || matches!(y, 0 | 15);
         return match (block, side) {

@@ -527,7 +527,10 @@ impl Game {
             }
             ToServer::Open { block } if player.can_reach(block) => {
                 let kind = self.world.block(block);
-                if matches!(kind.base(), Block::Door | Block::FenceGate) {
+                if matches!(
+                    kind.base(),
+                    Block::Door | Block::FenceGate | Block::Trapdoor
+                ) {
                     self.toggle_door(block);
                 } else if kind.is_bed() {
                     self.lie_down(index, block);
@@ -1113,7 +1116,9 @@ impl Game {
                 vec![(position, Block::SideHopper.facing_to(-out))]
             }
             _ if block.is_shaped() => {
-                let turned = block.facing_to(-side);
+                // Trapdoors hang on what was clicked.
+                let hangs = block.is_trapdoor() && FACINGS.contains(&out);
+                let turned = block.facing_to(if hangs { out } else { -side });
                 let placed = if is_high { turned.raised() } else { turned };
                 vec![(position, placed)]
             }
@@ -1379,7 +1384,10 @@ impl Game {
         let halves = [Some(IVec3::ZERO), door.other_half()];
         let halves = halves.into_iter().flatten().map(|half| position + half);
         // A door can't close on someone.
-        if door.is_open_door() && halves.clone().any(|half| self.is_someone_in(half)) {
+        if door.is_open_door()
+            && !door.is_trapdoor()
+            && halves.clone().any(|half| self.is_someone_in(half))
+        {
             return;
         }
         for half in halves {
@@ -4825,6 +4833,7 @@ mod tests {
             Block::Ladder,
             Block::FenceGate,
             Block::CocoaBeans,
+            Block::Trapdoor,
         ];
         let saved = SavedPlayer {
             position: DVec3::new(10.5, 32.0, 10.5),
@@ -4887,6 +4896,17 @@ mod tests {
                 .count()
         };
         assert_eq!((count(Block::Torch), count(Block::Ladder)), (1, 1));
+
+        let hatch = wall - IVec3::X;
+        game.world.set_block(wall, Block::Stone);
+        for (is_high, closed) in [(false, Block::Trapdoor), (true, Block::TrapdoorTop)] {
+            game.world.set_block(hatch, Block::Air);
+            let closed = closed.facing_to(IVec3::NEG_X);
+            assert_eq!(place(&mut game, hatch, 6, wall, is_high), closed);
+            game.act(0, ToServer::Open { block: hatch });
+            assert_eq!(game.world.block(hatch), closed.toggled());
+        }
+        game.world.set_block(wall, Block::Air);
 
         let gate = IVec3::new(10, 32, 8);
         assert!(place(&mut game, gate, 4, gate - IVec3::Y, false).is_solid());
