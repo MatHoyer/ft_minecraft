@@ -40,6 +40,7 @@ impl Block {
             BlazeRod => Some(120.0),
             Stick => Some(5.0),
             _ if self.is_wool() => Some(5.0),
+            _ if self.is_carpet() => Some(3.35),
             _ => None,
         }
     }
@@ -55,7 +56,7 @@ impl Block {
             Self::Planks if self.base() != Self::Ladder => 30,
             Self::Bookshelf => 40,
             _ if self.is_leaves() => 60,
-            _ if self.is_wool() => 70,
+            _ if self.is_wool() || self.is_carpet() => 70,
             Self::TallGrass | Self::DryGrass | Self::Fern | Self::DeadBush => 100,
             Self::RedFlower | Self::YellowFlower | Self::BlueFlower => 100,
             Self::Tnt => 100,

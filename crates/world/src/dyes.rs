@@ -1,4 +1,4 @@
-//! The 16 colors of wool and beds, and how to make them.
+//! The 16 colors of wool, carpets and beds, and how to make them.
 
 use crate::{Block, Recipe};
 
@@ -6,14 +6,22 @@ pub struct Color {
     /// What gives it. Brown only comes from sheep.
     pub dye: Option<Block>,
     pub wool: Block,
+    pub carpet: Block,
     pub bed: Block,
     pub light: [u8; 3],
 }
 
-const fn color(dye: Option<Block>, wool: Block, bed: Block, light: [u8; 3]) -> Color {
+const fn color(
+    dye: Option<Block>,
+    wool: Block,
+    carpet: Block,
+    bed: Block,
+    light: [u8; 3],
+) -> Color {
     Color {
         dye,
         wool,
+        carpet,
         bed,
         light,
     }
@@ -22,32 +30,70 @@ const fn color(dye: Option<Block>, wool: Block, bed: Block, light: [u8; 3]) -> C
 pub const COLORS: [Color; 16] = {
     use Block::*;
     [
-        color(Some(BoneMeal), Wool, WhiteBed, [236, 234, 228]),
-        color(Some(OrangeDye), OrangeWool, OrangeBed, [222, 136, 66]),
-        color(Some(MagentaDye), MagentaWool, MagentaBed, [184, 92, 172]),
+        color(Some(BoneMeal), Wool, WhiteCarpet, WhiteBed, [236, 234, 228]),
+        color(
+            Some(OrangeDye),
+            OrangeWool,
+            OrangeCarpet,
+            OrangeBed,
+            [222, 136, 66],
+        ),
+        color(
+            Some(MagentaDye),
+            MagentaWool,
+            MagentaCarpet,
+            MagentaBed,
+            [184, 92, 172],
+        ),
         color(
             Some(LightBlueDye),
             LightBlueWool,
+            LightBlueCarpet,
             LightBlueBed,
             [120, 172, 210],
         ),
-        color(Some(YellowDye), YellowWool, YellowBed, [230, 198, 88]),
-        color(Some(LimeDye), LimeWool, LimeBed, [136, 182, 72]),
-        color(Some(PinkDye), PinkWool, PinkBed, [226, 152, 170]),
-        color(Some(GrayDye), GrayWool, GrayBed, [88, 92, 98]),
+        color(
+            Some(YellowDye),
+            YellowWool,
+            YellowCarpet,
+            YellowBed,
+            [230, 198, 88],
+        ),
+        color(Some(LimeDye), LimeWool, LimeCarpet, LimeBed, [136, 182, 72]),
+        color(
+            Some(PinkDye),
+            PinkWool,
+            PinkCarpet,
+            PinkBed,
+            [226, 152, 170],
+        ),
+        color(Some(GrayDye), GrayWool, GrayCarpet, GrayBed, [88, 92, 98]),
         color(
             Some(LightGrayDye),
             LightGrayWool,
+            LightGrayCarpet,
             LightGrayBed,
             [164, 164, 160],
         ),
-        color(Some(CyanDye), CyanWool, CyanBed, [62, 136, 146]),
-        color(Some(PurpleDye), PurpleWool, PurpleBed, [128, 76, 160]),
-        color(Some(Lapis), BlueWool, BlueBed, [72, 84, 158]),
-        color(None, BrownWool, BrownBed, [126, 88, 60]),
-        color(Some(GreenDye), GreenWool, GreenBed, [96, 118, 54]),
-        color(Some(RedDye), RedWool, Bed, [172, 70, 66]),
-        color(Some(InkSac), BlackWool, BlackBed, [46, 46, 52]),
+        color(Some(CyanDye), CyanWool, CyanCarpet, CyanBed, [62, 136, 146]),
+        color(
+            Some(PurpleDye),
+            PurpleWool,
+            PurpleCarpet,
+            PurpleBed,
+            [128, 76, 160],
+        ),
+        color(Some(Lapis), BlueWool, BlueCarpet, BlueBed, [72, 84, 158]),
+        color(None, BrownWool, BrownCarpet, BrownBed, [126, 88, 60]),
+        color(
+            Some(GreenDye),
+            GreenWool,
+            GreenCarpet,
+            GreenBed,
+            [96, 118, 54],
+        ),
+        color(Some(RedDye), RedWool, RedCarpet, Bed, [172, 70, 66]),
+        color(Some(InkSac), BlackWool, BlackCarpet, BlackBed, [46, 46, 52]),
     ]
 };
 
@@ -71,6 +117,10 @@ impl Block {
     pub fn is_wool(self) -> bool {
         let dyed = Self::OrangeWool as u16..=Self::BlackWool as u16;
         self == Self::Wool || dyed.contains(&(self as u16))
+    }
+
+    pub fn is_carpet(self) -> bool {
+        (Self::WhiteCarpet as u16..=Self::BlackCarpet as u16).contains(&(self as u16))
     }
 
     /// In pockets, or one of its halves.
@@ -99,10 +149,12 @@ impl Block {
         Some((Self::ALL[foot], Self::ALL[foot + 4]))
     }
 
-    /// Of wool and beds: its place in `COLORS`.
+    /// Of wool, carpets and beds: its place in `COLORS`.
     pub fn color(self) -> Option<usize> {
         let base = self.base();
-        COLORS.iter().position(|c| c.wool == base || c.bed == base)
+        COLORS
+            .iter()
+            .position(|c| [c.wool, c.carpet, c.bed].contains(&base))
     }
 
     /// The color that it gives to other things.
@@ -119,7 +171,7 @@ pub fn crafted(grid: &[Block; 9]) -> Option<(Block, u32)> {
         [Block::RedFlower] => Some((Block::RedDye, 1)),
         [Block::YellowFlower] => Some((Block::YellowDye, 1)),
         [Block::BlueFlower] => Some((Block::LightBlueDye, 1)),
-        [a, b] => dyed(a, b).or_else(|| dyed(b, a)),
+        [a, b] => dyed(a, b).or_else(|| dyed(b, a)).or_else(|| carpet(grid)),
         [_, _, _, _, _, _] => bed(grid),
         _ => None,
     };
@@ -134,10 +186,19 @@ fn dyed(dye: Block, thing: Block) -> Option<(Block, u32)> {
     let color = &COLORS[dye.dyes()?];
     let after = match thing {
         _ if thing.is_wool() => color.wool,
+        _ if thing.is_carpet() => color.carpet,
         _ if thing.is_bed() => color.bed,
         _ => return None,
     };
     (after != thing).then_some((after, 1))
+}
+
+/// Two pieces of the same wool, side by side.
+fn carpet(grid: &[Block; 9]) -> Option<(Block, u32)> {
+    let left = grid.iter().position(|block| *block != Block::Air)?;
+    let wool = grid[left];
+    let is_carpet = wool.is_wool() && left % 3 < 2 && grid[left + 1] == wool;
+    is_carpet.then(|| (COLORS[wool.color().unwrap_or(0)].carpet, 3))
 }
 
 /// Three pieces of the same wool above three planks.
@@ -188,6 +249,7 @@ mod tests {
             let before = &COLORS[(i + 1) % COLORS.len()];
             assert_eq!(two(dye, before.wool), Some((color.wool, 1)));
             assert_eq!(two(dye, before.bed), Some((color.bed, 1)));
+            assert_eq!(two(dye, before.carpet), Some((color.carpet, 1)));
             assert_eq!(two(dye, color.wool), None);
         }
         assert_eq!(two(RedDye, Stone), None);
@@ -199,6 +261,11 @@ mod tests {
             let (w, p, o) = (color.wool, Planks, Air);
             assert!(w.is_wool() && !w.is_bed() && w.is_opaque());
             assert_eq!(w.color(), Some(i));
+            let carpet = color.carpet;
+            assert_eq!(crafted(&[o, w, w, o, o, o, o, o, o]), Some((carpet, 3)));
+            assert_eq!(crafted(&[o, o, w, w, o, o, o, o, o]), None, "two rows");
+            assert!(carpet.is_shaped() && carpet.needs_floor() && !carpet.is_solid());
+            assert_eq!((carpet.color(), carpet.material()), (Some(i), w));
             for grid in [[w, w, w, p, p, p, o, o, o], [o, o, o, w, w, w, p, p, p]] {
                 assert_eq!(crafted(&grid), Some((color.bed, 1)));
             }

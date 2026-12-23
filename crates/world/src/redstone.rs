@@ -73,7 +73,11 @@ impl Block {
 
     /// Lies on the ground, and goes away with it.
     pub fn needs_floor(self) -> bool {
-        self.is_plant() || self.is_on_floor() || self.is_rail() || self.flat() == Self::Sign
+        self.is_plant()
+            || self.is_on_floor()
+            || self.is_rail()
+            || self.is_carpet()
+            || self.flat() == Self::Sign
     }
 
     /// The flat parts of a circuit.

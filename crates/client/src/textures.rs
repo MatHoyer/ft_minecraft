@@ -464,6 +464,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             }
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
+            _ if block.is_carpet() => (10..13).contains(&y),
             _ => (5..12).contains(&y),
         };
         let shown = if matches!(block, Anvil | BrewingStand) || block.is_chorus() {
