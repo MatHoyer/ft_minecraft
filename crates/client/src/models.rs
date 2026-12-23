@@ -2,7 +2,7 @@
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{Armor, EntityKind, Species};
-use world::{Block, FACINGS, World};
+use world::{Block, COLORS, FACINGS, World};
 
 use crate::{
     creatures::Creature,
@@ -964,7 +964,7 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
-                species: Species::Sheep {},
+                species: Species::Sheep { color },
                 shorn,
                 ..
             } => {
@@ -973,7 +973,9 @@ impl Boxes {
                     let angle = if x * z > 0.0 { step } else { -step };
                     limb(x, 0.55, z, angle, 0.09, 0.55, skin);
                 }
-                let wool = block_layer(Block::Wool, IVec3::Y);
+                let wool = COLORS
+                    .get(*color as usize)
+                    .map_or(0, |color| block_layer(color.wool, IVec3::Y));
                 let (coat, thick) = if *shorn {
                     (skin, 0.0)
                 } else {

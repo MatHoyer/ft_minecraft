@@ -3,7 +3,7 @@
 
 use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind, Noise, Offer, Species, Wire};
-use world::{Block, Body, Motion, World};
+use world::{Block, Body, COLORS, Motion, World};
 
 use worldgen::JOBS;
 
@@ -133,6 +133,8 @@ pub struct Animal {
     pub health: u8,
     hurts: u8,
     pub is_shorn: bool,
+    /// Of the wool, in `world::COLORS`.
+    color: u8,
     until_meal: f64,
     /// Seconds left.
     love: f64,
@@ -167,6 +169,7 @@ impl Animal {
             health: kind.health(),
             hurts: 0,
             is_shorn: false,
+            color: 0,
             until_meal: SECONDS_BETWEEN_MEALS * (id % 8 + 1) as f64 / 8.0,
             love: 0.0,
             until_young: 0.0,
@@ -182,6 +185,38 @@ impl Animal {
             until_hit: 0.0,
             swings: 0,
         }
+    }
+
+    /// Most sheep are white. `luck` is any number.
+    pub fn with_luck(mut self, luck: u32) -> Self {
+        if self.kind == AnimalKind::Sheep {
+            let natural = match luck % 1000 {
+                0..50 => Block::BlackWool,
+                50..100 => Block::GrayWool,
+                100..150 => Block::LightGrayWool,
+                150..180 => Block::BrownWool,
+                180..182 => Block::PinkWool,
+                _ => Block::Wool,
+            };
+            self.color = natural.color().unwrap_or(0) as u8;
+        }
+        self
+    }
+
+    pub fn wool(&self) -> Block {
+        let color = COLORS.get(self.color as usize);
+        color.map_or(Block::Wool, |color| color.wool)
+    }
+
+    /// Returns false if nothing changes.
+    pub fn dye(&mut self, dye: Block) -> bool {
+        let color = dye.dyes().map(|color| color as u8);
+        let is_new = self.kind == AnimalKind::Sheep && !self.is_shorn;
+        match color.filter(|color| is_new && *color != self.color) {
+            Some(color) => self.color = color,
+            None => return false,
+        }
+        true
     }
 
     pub fn hurt(&mut self, damage: u8, from: DVec3) {
@@ -246,11 +281,17 @@ impl Animal {
         if !self.is_looking_for(other) || !is_close {
             return None;
         }
+        let other_color = other.color;
         for parent in [&mut *self, other] {
             parent.love = 0.0;
             parent.until_young = SECONDS_BETWEEN_YOUNG;
         }
         let mut child = Self::new(id, self.kind, self.body.position);
+        child.color = if id.is_multiple_of(2) {
+            self.color
+        } else {
+            other_color
+        };
         child.youth = SECONDS_TO_GROW_UP;
         Some(child)
     }
@@ -273,7 +314,7 @@ impl Animal {
         match self.kind {
             AnimalKind::Sheep => [
                 (Block::RawMutton, 1 + luck % 2),
-                (Block::Wool, !self.is_shorn as u32),
+                (self.wool(), !self.is_shorn as u32),
             ],
             AnimalKind::Cow => [(Block::RawBeef, many), (Block::Leather, few)],
             AnimalKind::Pig => [(Block::RawPork, many), (Block::Air, 0)],
@@ -373,7 +414,7 @@ impl Animal {
             id: self.id,
             kind: EntityKind::Animal {
                 species: match self.kind {
-                    AnimalKind::Sheep => Species::Sheep {},
+                    AnimalKind::Sheep => Species::Sheep { color: self.color },
                     AnimalKind::Cow => Species::Cow {},
                     AnimalKind::Pig => Species::Pig {},
                     AnimalKind::Chicken => Species::Chicken {},
@@ -399,7 +440,8 @@ impl Animal {
         (self.kind as u8).write(out);
         self.body.position.write(out);
         self.health.write(out);
-        self.is_shorn.write(out);
+        // Together: worlds from before colors only have the first bit.
+        (self.is_shorn as u8 | self.color << 1).write(out);
         self.until_young.write(out);
         self.youth.write(out);
         if self.kind.has_home() {
@@ -411,7 +453,8 @@ impl Animal {
         let kind = *AnimalKind::ALL.get(u8::read(input)? as usize)?;
         let mut animal = Self::new(id, kind, Wire::read(input)?);
         animal.health = Wire::read(input)?;
-        animal.is_shorn = Wire::read(input)?;
+        let wool = u8::read(input)?;
+        (animal.is_shorn, animal.color) = (wool & 1 == 1, wool >> 1);
         animal.until_young = Wire::read(input)?;
         animal.youth = Wire::read(input)?;
         if kind.has_home() {
@@ -427,6 +470,40 @@ mod tests {
     use glam::IVec2;
     use std::sync::Arc;
     use world::Chunk;
+
+    #[test]
+    fn sheep_keep_their_color_and_give_it() {
+        let place = DVec3::new(5.0, 10.0, 5.0);
+        let sheep = |id| Animal::new(id, AnimalKind::Sheep, place);
+        let all = (0..1000).map(|luck| sheep(1).with_luck(luck).wool());
+        let white = all.filter(|wool| *wool == Block::Wool).count();
+        assert_eq!(white, 818);
+
+        let mut dyed = sheep(2);
+        assert!(!dyed.dye(Block::BoneMeal) && !dyed.dye(Block::Stick));
+        assert!(dyed.dye(Block::Lapis) && !dyed.dye(Block::Lapis));
+        assert!(dyed.loot(0).contains(&(Block::BlueWool, 1)));
+        let read = |bytes: &[u8]| Animal::read(3, &mut &bytes[..]).unwrap();
+        let mut bytes = Vec::new();
+        dyed.write(&mut bytes);
+        assert_eq!(read(&bytes).wool(), Block::BlueWool);
+        dyed.shear();
+        assert!(!dyed.dye(Block::InkSac), "no wool to dye");
+        // The young has the color of one of its parents.
+        let mut other = sheep(4);
+        (dyed.love, other.love) = (1.0, 1.0);
+        let child = dyed.child_with(&mut other, 6).unwrap();
+        assert_eq!(child.wool(), Block::BlueWool);
+        // From a world without colors.
+        let mut bytes = Vec::new();
+        other.write(&mut bytes);
+        let wool = 1 + 3 * 8 + 1;
+        for old in [0, 1] {
+            bytes[wool] = old;
+            let sheep = read(&bytes);
+            assert_eq!((sheep.wool(), sheep.is_shorn), (Block::Wool, old == 1));
+        }
+    }
 
     #[test]
     fn a_shorn_sheep_flees_then_eats_grass_to_grow_wool() {
