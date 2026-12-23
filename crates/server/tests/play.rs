@@ -37,6 +37,7 @@ struct Client {
     inventory: Vec<(Block, u32)>,
     others: Vec<protocol::Entity>,
     health: u8,
+    biome: Option<u8>,
 }
 
 impl Client {
@@ -54,6 +55,7 @@ impl Client {
             inventory: Vec::new(),
             others: Vec::new(),
             health: 0,
+            biome: None,
         };
         client.say(ToServer::Join {
             version: protocol::VERSION,
@@ -90,7 +92,8 @@ impl Client {
                 }
                 ToClient::Health { health } => self.health = health,
                 ToClient::Teleport { position } => self.position = position,
-                ToClient::Push { .. } => {}
+                ToClient::Push { .. } | ToClient::Sound { .. } => {}
+                ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,
             }
         }
@@ -124,6 +127,7 @@ fn blocks_are_shared_picked_up_placed_and_saved() {
     let block = alice.ground();
     bob.ground();
     let kind = alice.world.block(block);
+    alice.wait("to know her biome", |c| c.biome.is_some());
 
     alice.say(ToServer::Break { block });
     alice.wait("to see the hole", |c| !c.world.block(block).is_solid());

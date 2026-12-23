@@ -4,10 +4,14 @@ use glam::{DVec3, IVec2, IVec3};
 use protocol::{Entity, EntityKind, INVENTORY_SLOTS, MAX_HEALTH, REACH, Stack, ToClient};
 use world::{Block, Body};
 
+use worldgen::Biome;
+
 use crate::{network::Outbox, save::SavedPlayer};
 
 /// Fastest allowed move: flying and sprinting, plus some margin for the network.
 const MAX_SPEED: f64 = 60.0;
+/// Before the first monster comes.
+const SECONDS_OF_PEACE: f64 = 20.0;
 const MAX_STACK: u32 = 999;
 const SECONDS_PER_HEART: f64 = 4.0;
 
@@ -28,6 +32,10 @@ pub struct Player {
     /// How far they may move before we find it suspicious.
     allowance: f64,
     healing: f64,
+    /// Seconds before one may appear nearby.
+    pub until_monster: f64,
+    /// The last one they were told about.
+    pub biome: Option<Biome>,
     /// The connection is dead: remove them.
     pub gone: bool,
 }
@@ -50,6 +58,8 @@ impl Player {
             sent: HashSet::new(),
             allowance: MAX_SPEED,
             healing: 0.0,
+            until_monster: SECONDS_OF_PEACE,
+            biome: None,
             gone: false,
         }
     }

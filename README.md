@@ -5,7 +5,7 @@ Targets Linux, macOS and Windows. See [docs/PLAN.md](docs/PLAN.md) for the desig
 
 ## Run
 
-Install [Rust](https://rustup.rs), then:
+Install [Rust](https://rustup.rs) (and `libasound2-dev` on Debian or Ubuntu, for the sound), then:
 
 ```sh
 cargo run --release -p client                      # play alone

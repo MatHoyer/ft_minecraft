@@ -239,7 +239,7 @@ fn the_world_is_drawn_from_everywhere() {
         })
         .unwrap();
     let lake = (0..40_000)
-        .map(|i| IVec3::new(i % 200 * 4, 61, i / 200 * 4))
+        .map(|i| IVec3::new(i % 200 * 16, 61, i / 200 * 16))
         .find(|p| generator.surface(p.x, p.z).ground < 57)
         .unwrap();
     for (name, position, turn) in [

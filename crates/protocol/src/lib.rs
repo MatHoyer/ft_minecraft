@@ -9,7 +9,7 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -52,6 +52,20 @@ wire! {
         /// Adds speed to the player: they were hit.
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
+        Sound { noise: Noise, position: DVec3 },
+        /// The biome the player is in now, for the music.
+        Biome { number: u8 },
+    }
+
+    pub enum Noise {
+        Break { },
+        Place { },
+        Pickup { },
+        Attack { },
+        Hurt { },
+        Groan { },
+        Hiss { },
+        Explosion { },
     }
 
     pub enum EntityKind {

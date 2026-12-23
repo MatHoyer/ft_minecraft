@@ -40,6 +40,13 @@ impl Outbox {
         }
     }
 
+    #[cfg(test)]
+    pub fn for_tests() -> (Self, Receiver<ToClient>) {
+        let (messages, queue) = mpsc::sync_channel(MAX_WAITING_MESSAGES);
+        let waiting = Default::default();
+        (Self { messages, waiting }, queue)
+    }
+
     /// How many messages are not sent yet. Big ones should wait for the others.
     pub fn waiting(&self) -> usize {
         self.waiting.load(Ordering::Relaxed)

@@ -1,4 +1,5 @@
 mod app;
+mod audio;
 mod camera;
 mod chunks;
 mod connection;
@@ -15,6 +16,7 @@ mod player;
 mod render_tests;
 mod renderer;
 mod sky_light;
+mod synth;
 mod terrain;
 mod textures;
 mod ui;

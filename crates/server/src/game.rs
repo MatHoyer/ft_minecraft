@@ -1,12 +1,13 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{MAX_HEALTH, NO_TARGET, REACH, ToClient, ToServer};
+use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, ToClient, ToServer};
 use world::{Block, Column, Pool, VIEW_COLUMNS, World, background_threads, columns_around};
 use worldgen::Generator;
 
 use crate::{
     items::Item,
+    monsters::{Deed, Monster, MonsterKind},
     network::{Event, Outbox},
     player::Player,
     save::{Save, SavedPlayer},
@@ -20,6 +21,11 @@ const PICKUP_DISTANCE: f64 = 1.8;
 /// Players are not told about things further than this.
 const ENTITY_DISTANCE: f64 = 128.0;
 const SECONDS_BETWEEN_SAVES: f64 = 60.0;
+const NOISE_DISTANCE: f64 = 48.0;
+/// Monsters around each player.
+const MAX_MONSTERS: usize = 5;
+const SECONDS_BETWEEN_SPAWNS: f64 = 8.0;
+const EXPLOSION_RADIUS: i32 = 3;
 const PLAYER_DAMAGE: u8 = 4;
 /// Clients count from 1, everything else from here.
 const FIRST_ENTITY_ID: u32 = 1 << 31;
@@ -37,6 +43,7 @@ pub struct Game {
     strangers: HashMap<u32, Outbox>,
     players: Vec<Player>,
     items: Vec<Item>,
+    monsters: Vec<Monster>,
     next_id: u32,
     since_save: f64,
 }
@@ -54,6 +61,7 @@ impl Game {
             strangers: HashMap::new(),
             players: Vec::new(),
             items: Vec::new(),
+            monsters: Vec::new(),
             next_id: FIRST_ENTITY_ID,
             since_save: 0.0,
             save,
@@ -152,6 +160,8 @@ impl Game {
             ToServer::Place { block, slot } => self.place(index, block, slot),
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
+                let position = player.eyes();
+                self.make_noise(Noise::Attack {}, position);
                 if target != NO_TARGET {
                     self.attack(index, target);
                 }
@@ -167,6 +177,7 @@ impl Game {
             .iter()
             .any(|side| self.world.block(position + side) == Block::Water);
         self.set_block(position, if floods { Block::Water } else { Block::Air });
+        self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         self.drop_item(block, position);
         // Plants can't float.
         if self.world.block(position + IVec3::Y).is_plant() {
@@ -204,6 +215,7 @@ impl Game {
             && self.set_block(position, block)
         {
             self.players[index].take(slot);
+            self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
         }
     }
 
@@ -226,6 +238,14 @@ impl Game {
 
     fn attack(&mut self, attacker: usize, target: u32) {
         let from = self.players[attacker].body.position;
+        if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
+            if from.distance(monster.body.position) < REACH + 1.5 {
+                monster.hurt(PLAYER_DAMAGE, from);
+                let position = monster.body.position;
+                self.make_noise(Noise::Hurt {}, position);
+            }
+            return;
+        }
         let Some(victim) = self.players.iter().position(|p| p.id == target) else {
             return;
         };
@@ -237,6 +257,7 @@ impl Game {
 
     fn hurt_player(&mut self, index: usize, damage: u8, from: DVec3) {
         let spawn = self.spawn;
+        self.make_noise(Noise::Hurt {}, self.players[index].body.position);
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
         player.health = player.health.saturating_sub(damage);
@@ -257,6 +278,126 @@ impl Game {
         });
     }
 
+    fn make_noise(&mut self, noise: Noise, position: DVec3) {
+        for player in &mut self.players {
+            if player.body.position.distance(position) < NOISE_DISTANCE {
+                player.send(ToClient::Sound {
+                    noise: noise.clone(),
+                    position,
+                });
+            }
+        }
+    }
+
+    fn move_monsters(&mut self, seconds: f64) {
+        let targets: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
+        let mut deeds = Vec::new();
+        self.monsters.retain_mut(|monster| {
+            let deed = monster.tick(&self.world, &targets, seconds);
+            let leaves = matches!(deed, Deed::Leave | Deed::Explode);
+            deeds.push((deed, monster.body.position));
+            !leaves
+        });
+        for (deed, position) in deeds {
+            match deed {
+                Deed::Nothing | Deed::Leave => {}
+                Deed::Groan => self.make_noise(Noise::Groan {}, position),
+                Deed::Hiss => self.make_noise(Noise::Hiss {}, position),
+                Deed::Hit { player, damage } => {
+                    self.make_noise(Noise::Attack {}, position);
+                    self.hurt_player(player, damage, position);
+                }
+                Deed::Explode => self.explode(position),
+            }
+        }
+    }
+
+    fn explode(&mut self, center: DVec3) {
+        self.make_noise(Noise::Explosion {}, center);
+        let middle = center.floor().as_ivec3();
+        let reach = EXPLOSION_RADIUS;
+        for i in 0..(2 * reach + 1).pow(3) {
+            let side = 2 * reach + 1;
+            let offset = IVec3::new(i % side, i / side % side, i / side / side) - reach;
+            let position = middle + offset;
+            if offset.length_squared() <= reach * reach
+                && position.y > 0
+                && self.world.block(position).is_breakable()
+            {
+                self.set_block(position, Block::Air);
+            }
+        }
+        for index in 0..self.players.len() {
+            let distance = self.players[index].body.position.distance(center);
+            let damage = 16.0 - distance * 3.0;
+            if damage >= 1.0 {
+                self.hurt_player(index, damage as u8, center);
+            }
+        }
+    }
+
+    /// Once in a while, somewhere around each player, on the ground or in caves.
+    fn spawn_monsters(&mut self, seconds: f64) {
+        for index in 0..self.players.len() {
+            let player = &mut self.players[index];
+            player.until_monster -= seconds;
+            if player.until_monster > 0.0 {
+                continue;
+            }
+            player.until_monster = SECONDS_BETWEEN_SPAWNS;
+            let position = player.body.position;
+            let around = |m: &&Monster| m.body.position.distance(position) < NOISE_DISTANCE;
+            if self.monsters.iter().filter(around).count() >= MAX_MONSTERS {
+                continue;
+            }
+            // The numbers of entities follow each other: spread them.
+            let id = self.new_id();
+            let luck = id.wrapping_mul(0x9e37_79b9) >> 8;
+            let angle = luck as f64 * 0.01;
+            let distance = 16.0 + (luck % 16) as f64;
+            let place = position + DVec3::new(angle.cos(), 0.0, angle.sin()) * distance;
+            if let Some(place) = self.floor_near(place) {
+                let kind = match luck % 5 {
+                    0 | 1 => MonsterKind::Creeper,
+                    _ => MonsterKind::Zombie,
+                };
+                self.monsters.push(Monster::new(id, kind, place));
+            }
+        }
+    }
+
+    /// Dry ground with enough room above, as close as possible in height.
+    fn floor_near(&self, position: DVec3) -> Option<DVec3> {
+        let block = position.floor().as_ivec3();
+        let is_floor = |feet: &IVec3| {
+            let is_free = |place| {
+                let block = self.world.block(place);
+                !block.is_solid() && block != Block::Water
+            };
+            self.world.block(feet - IVec3::Y).is_opaque()
+                && is_free(*feet)
+                && is_free(feet + IVec3::Y)
+        };
+        (0..20)
+            .flat_map(|y| [y, -y])
+            .map(|y| block + IVec3::Y * y)
+            .find(is_floor)
+            .map(|feet| feet.as_dvec3() + DVec3::new(0.5, 0.01, 0.5))
+    }
+
+    fn tell_biomes(&mut self) {
+        for player in &mut self.players {
+            let block = player.body.position.floor().as_ivec3();
+            let biome = self.generator.surface(block.x, block.z).biome;
+            if player.biome != Some(biome) {
+                player.biome = Some(biome);
+                player.send(ToClient::Biome {
+                    number: biome as u8,
+                });
+            }
+        }
+    }
+
     pub fn tick(&mut self, seconds: f64) {
         while let Some((position, mut column)) = self.pool.finished() {
             self.generating.remove(&position);
@@ -269,6 +410,9 @@ impl Game {
         self.items
             .retain_mut(|item| item.tick(&self.world, seconds));
         self.pick_up_items();
+        self.move_monsters(seconds);
+        self.spawn_monsters(seconds);
+        self.tell_biomes();
         self.send_entities();
         self.send_columns();
         self.unload_columns();
@@ -284,20 +428,28 @@ impl Game {
     }
 
     fn pick_up_items(&mut self) {
+        let mut taken = Vec::new();
         self.items.retain(|item| {
-            let close = |player: &&mut Player| {
+            let is_close = |player: &&mut Player| {
                 let feet = player.body.position;
                 let height = (item.body.position.y - feet.y).clamp(0.0, player.body.height);
                 let closest = feet + DVec3::Y * height;
                 closest.distance(item.body.position) < PICKUP_DISTANCE
             };
-            !(item.can_be_picked_up()
+            let is_taken = item.can_be_picked_up()
                 && self
                     .players
                     .iter_mut()
-                    .filter(close)
-                    .any(|player| player.give(item.block)))
+                    .filter(is_close)
+                    .any(|player| player.give(item.block));
+            if is_taken {
+                taken.push(item.body.position);
+            }
+            !is_taken
         });
+        for position in taken {
+            self.make_noise(Noise::Pickup {}, position);
+        }
     }
 
     fn send_entities(&mut self) {
@@ -306,6 +458,7 @@ impl Game {
             .iter()
             .map(Player::entity)
             .chain(self.items.iter().map(Item::entity))
+            .chain(self.monsters.iter().map(Monster::entity))
             .collect();
         for player in &mut self.players {
             let position = player.body.position;
@@ -407,4 +560,45 @@ fn column_of(position: DVec3) -> IVec2 {
 /// doesn't send the same columns again and again.
 fn is_near(position: IVec2, center: IVec2) -> bool {
     (position - center).length_squared() <= (VIEW_COLUMNS + 3).pow(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use world::Chunk;
+
+    #[test]
+    fn a_creeper_explosion_hurts_and_digs_for_everyone() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_boom_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: DVec3::new(16.5, 32.0, 16.5),
+            health: MAX_HEALTH,
+            inventory: Vec::new(),
+        };
+        let mut player = Player::new(1, "Steve".into(), outbox, saved);
+        player.sent.insert(IVec2::ZERO);
+        game.players.push(player);
+        let place = DVec3::new(18.5, 32.0, 16.5);
+        game.monsters
+            .push(Monster::new(9, MonsterKind::Creeper, place));
+        for _ in 0..60 {
+            game.move_monsters(0.05);
+        }
+        assert!(game.monsters.is_empty(), "still there");
+        assert!(game.players[0].health < MAX_HEALTH);
+        assert_eq!(game.world.block(IVec3::new(18, 30, 16)), Block::Air);
+        assert_eq!(game.world.block(IVec3::new(18, 26, 16)), Block::Stone);
+        let told = messages
+            .try_iter()
+            .filter(|message| matches!(message, ToClient::Block { .. }));
+        assert!(told.count() > 10);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }

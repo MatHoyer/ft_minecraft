@@ -1,17 +1,19 @@
 use std::{collections::HashSet, time::Duration};
 
 use glam::{DVec3, IVec3};
-use protocol::{INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, REACH, Stack, ToClient, ToServer};
+use protocol::{INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use winit::{event::MouseButton, keyboard::KeyCode};
-use world::Hit;
+use world::{Block, Hit};
 
 use crate::{
+    audio::Audio,
     chunks::{Chunks, Stats},
     connection::Connection,
-    creatures::Creatures,
+    creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
     hud,
     models::Boxes,
     player::Player,
+    synth::Effect,
     terrain::Terrain,
     ui::Ui,
 };
@@ -29,6 +31,9 @@ pub struct Game {
     lost: Option<String>,
     terrain: Terrain,
     creatures: Creatures,
+    audio: Audio,
+    /// Like those of creatures, for the sound of our feet.
+    step: f32,
     names: Vec<String>,
     inventory: Vec<Stack>,
     selected: usize,
@@ -56,6 +61,8 @@ impl Game {
             lost: None,
             terrain: Terrain::new(),
             creatures: Creatures::default(),
+            audio: Audio::new(),
+            step: 0.0,
             names: Vec::new(),
             inventory: Vec::new(),
             selected: 0,
@@ -77,9 +84,11 @@ impl Game {
 
     pub fn update(&mut self, device: &wgpu::Device, chunks: &mut Chunks, seconds: f64) {
         self.receive(chunks);
+        let before = self.player.body.position;
         self.player
             .update(&self.terrain.world, &self.held_keys, seconds);
         self.creatures.update(seconds);
+        self.play_steps(self.player.body.position - before);
         self.terrain
             .update(device, chunks, self.player.body.position);
 
@@ -100,6 +109,33 @@ impl Game {
                 yaw: self.player.camera.yaw,
                 pitch: self.player.camera.pitch,
             });
+        }
+    }
+
+    fn play_steps(&mut self, travel: DVec3) {
+        let camera = &self.player.camera;
+        self.audio.listen_from(camera.position, camera.look());
+        let body = &self.player.body;
+        let before = self.step;
+        if body.in_water {
+            // Swimming up and down counts too, but strokes are slower than steps.
+            self.step += travel.length().min(1.0) as f32 * STEPS_PER_BLOCK * 0.5;
+        } else if body.on_ground {
+            self.step += travel.with_y(0.0).length().min(1.0) as f32 * STEPS_PER_BLOCK;
+        }
+        if crosses_step(before, self.step) {
+            let effect = if body.in_water {
+                Effect::Swim
+            } else {
+                Effect::Step
+            };
+            self.audio.play(effect, None, 0.35);
+        }
+        for position in self.creatures.take_steps() {
+            let feet = (position + DVec3::Y * 0.4).floor().as_ivec3();
+            let is_wet = self.terrain.world.block(feet) == Block::Water;
+            let effect = if is_wet { Effect::Swim } else { Effect::Step };
+            self.audio.play(effect, Some(position), 0.6);
         }
     }
 
@@ -131,6 +167,20 @@ impl Game {
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
+            ToClient::Biome { number } => self.audio.enter_biome(number),
+            ToClient::Sound { noise, position } => {
+                let effect = match noise {
+                    Noise::Break {} => Effect::Break,
+                    Noise::Place {} => Effect::Place,
+                    Noise::Pickup {} => Effect::Pickup,
+                    Noise::Attack {} => Effect::Attack,
+                    Noise::Hurt {} => Effect::Hurt,
+                    Noise::Groan {} => Effect::Groan,
+                    Noise::Hiss {} => Effect::Hiss,
+                    Noise::Explosion {} => Effect::Explosion,
+                };
+                self.audio.play(effect, Some(position), 0.8);
+            }
         }
     }
 

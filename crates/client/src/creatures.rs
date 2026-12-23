@@ -8,7 +8,13 @@ const CATCH_UP: f64 = 14.0;
 const SWING_SECONDS: f32 = 0.3;
 const HURT_SECONDS: f32 = 0.35;
 /// Legs move this much more for each block walked.
-const STEPS_PER_BLOCK: f32 = 3.2;
+pub const STEPS_PER_BLOCK: f32 = 3.2;
+
+/// Each half swing of the legs puts a foot down.
+pub fn crosses_step(before: f32, after: f32) -> bool {
+    let count = |step: f32| (step / std::f32::consts::PI) as i32;
+    count(before) != count(after)
+}
 
 /// A player, monster or item, as we show it.
 pub struct Creature {
@@ -23,6 +29,8 @@ pub struct Creature {
     pub swing: f32,
     pub age: f32,
     hurt: f32,
+    /// Its feet touched the ground since we last asked.
+    stepped: bool,
     last: Entity,
 }
 
@@ -38,6 +46,7 @@ impl Creature {
             swing: 0.0,
             age: 0.0,
             hurt: 0.0,
+            stepped: false,
             last: entity,
         }
     }
@@ -59,7 +68,9 @@ impl Creature {
         let walked = travel.with_y(0.0).length() as f32;
         let seconds = seconds as f32;
         let speed = walked / seconds.max(1e-4);
+        let before = self.step;
         self.step += walked.min(1.0) * STEPS_PER_BLOCK;
+        self.stepped |= crosses_step(before, self.step);
         self.step_size += ((speed * 0.6).min(0.8) - self.step_size) * part as f32;
         self.age += seconds;
         self.hurt -= seconds;
@@ -117,6 +128,18 @@ impl Creatures {
         for creature in self.0.values_mut() {
             creature.update(seconds);
         }
+    }
+
+    /// Where feet touched the ground since the last call.
+    pub fn take_steps(&mut self) -> Vec<DVec3> {
+        self.0
+            .values_mut()
+            .filter_map(|creature| {
+                let has_feet = !matches!(creature.kind, EntityKind::Item { .. });
+                let stepped = std::mem::take(&mut creature.stepped);
+                (stepped && has_feet).then_some(creature.position)
+            })
+            .collect()
     }
 
     /// The first one along a line, and its distance.

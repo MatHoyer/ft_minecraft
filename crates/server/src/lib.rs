@@ -2,6 +2,7 @@
 
 mod game;
 mod items;
+mod monsters;
 mod network;
 mod player;
 mod save;
