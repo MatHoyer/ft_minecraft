@@ -6,6 +6,7 @@ mod game;
 mod hunger;
 mod items;
 mod monsters;
+mod nature;
 mod network;
 mod player;
 mod pockets;

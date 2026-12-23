@@ -1,0 +1,117 @@
+//! What grows.
+
+use crate::{Block, Tool};
+
+/// From just planted to ripe.
+const CROPS: [&[Block]; 2] = {
+    use Block::*;
+    [
+        &[
+            WheatStage0,
+            WheatStage1,
+            WheatStage2,
+            WheatStage3,
+            WheatStage4,
+            WheatStage5,
+            WheatStage6,
+            WheatStage7,
+        ],
+        &[CarrotStage0, CarrotStage1, CarrotStage2, CarrotStage3],
+    ]
+};
+
+impl Block {
+    fn crop(self) -> Option<(&'static [Block], usize)> {
+        CROPS.iter().find_map(|stages| {
+            let stage = stages.iter().position(|block| *block == self)?;
+            Some((*stages, stage))
+        })
+    }
+
+    pub fn is_crop(self) -> bool {
+        self.crop().is_some()
+    }
+
+    /// From 0, just planted, to 1, ripe. None for the rest.
+    pub fn ripeness(self) -> Option<f32> {
+        let (stages, stage) = self.crop()?;
+        Some(stage as f32 / (stages.len() - 1) as f32)
+    }
+
+    /// The next stage, unless it is ripe.
+    pub fn grown(self) -> Option<Self> {
+        let (stages, stage) = self.crop()?;
+        stages.get(stage + 1).copied()
+    }
+
+    /// Crops with fewer stages take longer for each.
+    pub fn stages(self) -> usize {
+        self.crop().map_or(0, |(stages, _)| stages.len())
+    }
+
+    /// The crop that comes out of it, on farmland.
+    pub fn planted(self) -> Option<Self> {
+        match self {
+            Self::Seeds => Some(Self::WheatStage0),
+            Self::Carrot => Some(Self::CarrotStage0),
+            _ => None,
+        }
+    }
+
+    pub fn is_farmland(self) -> bool {
+        matches!(self, Self::Farmland | Self::WetFarmland)
+    }
+
+    pub fn is_hoe(self) -> bool {
+        matches!(self.tool(), Some((Tool::Hoe, _)))
+    }
+
+    /// A hoe turns it into farmland.
+    pub fn can_be_tilled(self) -> bool {
+        self == Self::Dirt || self.is_grass()
+    }
+
+    /// See `nature.rs` in the server.
+    pub fn changes_alone(self) -> bool {
+        self.is_grass() || self.is_farmland() || self.is_crop()
+    }
+
+    /// What falls when a plant breaks, instead of itself. `luck` is any number.
+    pub fn harvest(self, held: Self, luck: u32) -> Option<[(Self, u32); 2]> {
+        use Block::*;
+        let is_ripe = self.ripeness() == Some(1.0);
+        Some(match self {
+            TallGrass | DryGrass | Fern if held == Shears => return None,
+            TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
+            DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
+            CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
+            _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],
+            _ if is_ripe => [(Wheat, 1), (Seeds, 1 + luck % 3)],
+            _ if self.is_crop() => [(Seeds, 1), (Air, 0)],
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crops_grow_until_ripe() {
+        for seed in [Block::Seeds, Block::Carrot] {
+            let mut crop = seed.planted().unwrap();
+            assert_eq!(crop.ripeness(), Some(0.0));
+            assert_eq!(crop.harvest(Block::Air, 5).unwrap()[0], (seed, 1));
+            while let Some(next) = crop.grown() {
+                assert!(crop.is_plant() && next.ripeness() > crop.ripeness());
+                crop = next;
+            }
+            assert_eq!(crop.ripeness(), Some(1.0));
+        }
+        let [wheat, seeds] = Block::WheatStage7.harvest(Block::Air, 5).unwrap();
+        assert_eq!((wheat, seeds), ((Block::Wheat, 1), (Block::Seeds, 3)));
+        assert!(Block::TallGrass.harvest(Block::Shears, 0).is_none());
+        assert!(Block::Dirt.harvest(Block::Air, 0).is_none());
+    }
+}

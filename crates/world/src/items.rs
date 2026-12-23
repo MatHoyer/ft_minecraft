@@ -9,6 +9,7 @@ pub enum Tool {
     Axe,
     Shovel,
     Sword,
+    Hoe,
 }
 
 /// How many times faster than by hand, for wood, stone, iron and diamond.
@@ -18,7 +19,7 @@ impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
-            || (Self::Shears as u8..=Self::Feather as u8).contains(&(self as u8))
+            || (Self::Shears as u8..=Self::Carrot as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
@@ -40,13 +41,16 @@ impl Block {
             DiamondOre => Diamond,
             LitFurnace => Furnace,
             Glass => Air,
-            Grass | JungleGrass | SwampGrass | SavannaGrass => Dirt,
+            Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
     }
 
     /// Which tool it is, and how good: from 1, wood, to 4, diamond.
     pub fn tool(self) -> Option<(Tool, u8)> {
+        if (Self::WoodHoe as u8..=Self::DiamondHoe as u8).contains(&(self as u8)) {
+            return Some((Tool::Hoe, self as u8 - Self::WoodHoe as u8 + 1));
+        }
         let number = (self as u8).checked_sub(Self::WoodPickaxe as u8)?;
         let tool = match number % 4 {
             0 => Tool::Pickaxe,
@@ -66,7 +70,7 @@ impl Block {
                 Some(Tool::Axe)
             }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
-            | Snow => Some(Tool::Shovel),
+            | Snow | Farmland | WetFarmland => Some(Tool::Shovel),
             _ => None,
         }
     }

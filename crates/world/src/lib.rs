@@ -1,6 +1,7 @@
 mod block;
 mod chunk;
 mod day;
+mod farming;
 mod food;
 mod items;
 mod physics;

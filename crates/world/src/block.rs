@@ -114,11 +114,33 @@ pub enum Block {
     RottenFlesh,
     Leather,
     Feather,
+    WoodHoe,
+    StoneHoe,
+    IronHoe,
+    DiamondHoe,
+    Seeds,
+    Wheat,
+    Bread,
+    Carrot,
+    Farmland,
+    WetFarmland,
+    WheatStage0,
+    WheatStage1,
+    WheatStage2,
+    WheatStage3,
+    WheatStage4,
+    WheatStage5,
+    WheatStage6,
+    WheatStage7,
+    CarrotStage0,
+    CarrotStage1,
+    CarrotStage2,
+    CarrotStage3,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 110] = {
+    pub const ALL: [Self; 132] = {
         use Block::*;
         [
             Air,
@@ -231,6 +253,28 @@ impl Block {
             RottenFlesh,
             Leather,
             Feather,
+            WoodHoe,
+            StoneHoe,
+            IronHoe,
+            DiamondHoe,
+            Seeds,
+            Wheat,
+            Bread,
+            Carrot,
+            Farmland,
+            WetFarmland,
+            WheatStage0,
+            WheatStage1,
+            WheatStage2,
+            WheatStage3,
+            WheatStage4,
+            WheatStage5,
+            WheatStage6,
+            WheatStage7,
+            CarrotStage0,
+            CarrotStage1,
+            CarrotStage2,
+            CarrotStage3,
         ]
     };
 
@@ -243,6 +287,7 @@ impl Block {
     pub fn is_plant(self) -> bool {
         (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
             || self == Self::Torch
+            || self.is_crop()
     }
 
     /// Looks like an image in hands, not like a cube.
@@ -252,6 +297,10 @@ impl Block {
 
     pub fn is_grass(self) -> bool {
         (Self::Grass as u8..=Self::SavannaGrass as u8).contains(&(self as u8))
+    }
+
+    pub fn is_log(self) -> bool {
+        (Self::OakLog as u8..=Self::AcaciaLog as u8).contains(&(self as u8))
     }
 
     pub fn is_leaves(self) -> bool {
@@ -279,7 +328,7 @@ impl Block {
 
     /// Can be replaced when placing another block there.
     pub fn is_replaceable(self) -> bool {
-        !self.is_solid() && self != Self::Torch && !self.is_model()
+        !self.is_solid() && self != Self::Torch && !self.is_crop() && !self.is_model()
     }
 
     /// Found in new worlds, not only made by players.
@@ -300,7 +349,7 @@ impl Block {
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
             Sandstone | Wool => 0.8,
-            Grass | JungleGrass | SwampGrass | SavannaGrass => 0.6,
+            Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => 0.6,
             Cactus => 0.4,
             Glass => 0.3,
             Snow => 0.2,
@@ -325,7 +374,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Feather), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::CarrotStage3),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

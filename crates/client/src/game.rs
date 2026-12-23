@@ -296,11 +296,20 @@ impl Game {
         }
     }
 
+    /// Carrots go in the ground rather than in our mouth.
+    fn can_plant(&self) -> bool {
+        let ground = self
+            .pointed_block()
+            .map(|hit| self.terrain.world.block(hit.block));
+        self.in_hand().planted().is_some() && ground.is_some_and(Block::is_farmland)
+    }
+
     /// Holding the button with food in hand ends up eating it.
     fn eat(&mut self, seconds: f64) {
         let is_eating = self.held_button == Some(MouseButton::Right)
             && self.food < MAX_HEALTH
             && self.in_hand().food().is_some()
+            && !self.can_plant()
             && self.pockets.is_none();
         if !is_eating {
             self.eating = 0.0;
@@ -369,7 +378,11 @@ impl Game {
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
-            (MouseButton::Right, _) if self.in_hand().food().is_some() => {}
+            (MouseButton::Right, _) if self.in_hand().food().is_some() && !self.can_plant() => {}
+            (MouseButton::Right, Some(hit)) if self.in_hand().is_hoe() => {
+                self.swing = SWING_SECONDS;
+                self.connection.send(ToServer::Till { block: hit.block });
+            }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
                 // Plants are replaced, not built upon.

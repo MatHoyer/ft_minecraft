@@ -45,6 +45,8 @@ wire! {
         Break { block: IVec3 },
         /// Puts a block from an inventory slot there.
         Place { block: IVec3, slot: u8 },
+        /// Makes farmland with a hoe.
+        Till { block: IVec3 },
         /// Takes another slot in hand.
         Hold { slot: u8 },
         /// In the inventory screen.
@@ -117,16 +119,20 @@ wire! {
         Eat { },
     }
 
+    pub enum Species {
+        Sheep { },
+        Cow { },
+        Pig { },
+        Chicken { },
+    }
+
     pub enum EntityKind {
         Player { held: Block },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },
         Item { block: Block },
-        Sheep { shorn: bool },
-        Cow { },
-        Pig { },
-        Chicken { },
+        Animal { species: Species, shorn: bool, young: bool, loving: bool },
     }
 }
 

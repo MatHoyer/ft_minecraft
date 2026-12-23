@@ -1,7 +1,7 @@
 //! Everything made of boxes that move: players, monsters, items, our own hand.
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
-use protocol::EntityKind;
+use protocol::{EntityKind, Species};
 use world::Block;
 
 use crate::{
@@ -287,9 +287,45 @@ impl Boxes {
         }
     }
 
+    /// Goes up over animals in love, again and again.
+    fn heart(&mut self, from: Vec3, age: f32, light: Light) {
+        let white = Skin::White.layer();
+        let look = Look {
+            front: white,
+            rest: white,
+            tint: [220, 60, 64],
+            light,
+        };
+        let up = age.fract();
+        let place = from + Vec3::new((age * 3.0).sin() * 0.15, up * 0.5, 0.0);
+        let transform = Mat4::from_translation(place)
+            * Mat4::from_rotation_y(age)
+            * Mat4::from_scale(Vec3::splat(0.045 * (1.0 - up * 0.5)));
+        for (row, half) in [(1.0, 1.0), (2.0, 2.0), (3.0, 3.0)] {
+            let (min, max) = (
+                Vec3::new(-half, row - 3.0, -0.5),
+                Vec3::new(half, row - 2.0, 0.5),
+            );
+            self.part(transform, min, max, look);
+        }
+        for x in [-3.0, 1.0] {
+            let (min, max) = (Vec3::new(x, 1.0, -0.5), Vec3::new(x + 2.0, 2.0, 0.5));
+            self.part(transform, min, max, look);
+        }
+    }
+
     pub fn creature(&mut self, creature: &Creature, camera_chunk_corner: DVec3, light: Light) {
         let position = (creature.position - camera_chunk_corner).as_vec3();
-        let feet = Mat4::from_translation(position) * Mat4::from_rotation_y(-creature.yaw);
+        let mut feet = Mat4::from_translation(position) * Mat4::from_rotation_y(-creature.yaw);
+        if let EntityKind::Animal { young, loving, .. } = creature.kind {
+            if young {
+                feet *= Mat4::from_scale(Vec3::splat(0.5));
+            }
+            if loving {
+                let height = if young { 0.9 } else { 1.6 };
+                self.heart(position + Vec3::Y * height, creature.age, light);
+            }
+        }
         let tint = if creature.is_hurt() {
             HURT_TINT
         } else {
@@ -326,7 +362,10 @@ impl Boxes {
                 let place = Mat4::from_translation(position + Vec3::Y * height) * turn;
                 self.block(place, *block, 0.25, light);
             }
-            EntityKind::Cow {} => {
+            EntityKind::Animal {
+                species: Species::Cow {},
+                ..
+            } => {
                 let hide = look(Skin::CowHide, Skin::CowHide);
                 for (x, z) in [(-0.2, -0.35), (0.2, -0.35), (-0.2, 0.4), (0.2, 0.4)] {
                     let angle = if x * z > 0.0 { step } else { -step };
@@ -355,7 +394,10 @@ impl Boxes {
                     );
                 }
             }
-            EntityKind::Pig {} => {
+            EntityKind::Animal {
+                species: Species::Pig {},
+                ..
+            } => {
                 let hide = look(Skin::PigHide, Skin::PigHide);
                 for (x, z) in [(-0.17, -0.3), (0.17, -0.3), (-0.17, 0.35), (0.17, 0.35)] {
                     let angle = if x * z > 0.0 { step } else { -step };
@@ -381,7 +423,10 @@ impl Boxes {
                     look(Skin::PigHide, Skin::PigHide),
                 );
             }
-            EntityKind::Chicken {} => {
+            EntityKind::Animal {
+                species: Species::Chicken {},
+                ..
+            } => {
                 let (white, yellow) = (plain([240, 240, 236]), plain([226, 170, 70]));
                 for (x, angle) in [(-0.09, step), (0.09, -step)] {
                     limb(x, 0.28, 0.03, angle, 0.03, 0.28, yellow);
@@ -415,7 +460,11 @@ impl Boxes {
                     bit([x, 0.21, -0.1], [x + 0.03, 0.27, -0.05], plain([24; 3]));
                 }
             }
-            EntityKind::Sheep { shorn } => {
+            EntityKind::Animal {
+                species: Species::Sheep {},
+                shorn,
+                ..
+            } => {
                 let skin = look(Skin::ShornSheep, Skin::ShornSheep);
                 for (x, z) in [(-0.16, -0.3), (0.16, -0.3), (-0.16, 0.3), (0.16, 0.3)] {
                     let angle = if x * z > 0.0 { step } else { -step };
