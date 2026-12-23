@@ -149,7 +149,10 @@ pub fn chunk_mesh(
                 }
                 if block.is_shaped() {
                     let beside = |side| block_at(local + side);
-                    let vertices = &mut mesh.solid;
+                    let vertices = match block.dyed() {
+                        Some((Dyed::Pane, _)) => &mut mesh.water,
+                        _ => &mut mesh.solid,
+                    };
                     add_shaped(vertices, local, block, beside, light_at, lamp_at);
                     mesh.cubes += 1;
                     continue;
@@ -244,7 +247,7 @@ fn add_shaped(
             // Slabs next to each other hide their sides.
             let is_same = parts.len() == 1 && neighbour == block && face.out.y == 0;
             // Panes only reach the border to join something.
-            let is_pane = matches!(block, Block::GlassPane | Block::IronBars);
+            let is_pane = block.is_pane();
             let is_joined = is_pane && (face.out.y == 0 || neighbour == block);
             if is_at_border && (neighbour.is_opaque() || is_same || is_joined) {
                 continue;
@@ -275,7 +278,11 @@ fn add_shaped(
                 _ if is_pane && (part.max - part.min).dot(face.right.abs()) < 3 => IVec3::Y,
                 _ => face.out,
             };
-            let (texture, layer_and_face) = pack(block_layer(material, side), index as u8);
+            let (mut texture, layer_and_face) = pack(block_layer(material, side), index as u8);
+            // See the shader of water.
+            if let Some((Dyed::Pane, color)) = block.dyed() {
+                texture = color as u8 + 1;
+            }
             for (u, v) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
                 let (right, up) = (face.right * u, face.up * v);
                 let is_far = (face.out + right + up).cmpgt(IVec3::ZERO);
@@ -446,6 +453,12 @@ mod tests {
         let count = |texture| mesh.water.iter().filter(|v| v.texture == texture).count() / 4;
         assert!(mesh.solid.is_empty());
         assert_eq!((count(15), count(0)), (10, 6));
+        world.set_block(IVec3::new(5, 5, 9), Block::CyanStainedGlassPane);
+        let mesh = self::mesh(&world, IVec3::ZERO);
+        assert!(mesh.solid.is_empty());
+        let pane: Vec<_> = mesh.water.iter().filter(|v| v.texture == 10).collect();
+        assert_eq!(pane.len() / 4, 6);
+        assert!(pane.iter().all(|v| v.face & SHAPED != 0));
     }
 
     #[test]

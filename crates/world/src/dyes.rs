@@ -103,7 +103,7 @@ pub const COLORS: [Color; 16] = {
     ]
 };
 
-/// What else can have the 16 colors, in the same order as in `Block`.
+/// What else can have the 16 colors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Dyed {
     Terracotta,
@@ -111,14 +111,21 @@ pub enum Dyed {
     Powder,
     Concrete,
     Glass,
+    Pane,
 }
 
 impl Dyed {
-    const ALL: [Self; 4] = [Self::Terracotta, Self::Powder, Self::Concrete, Self::Glass];
+    /// The first color of each.
+    const ALL: [(Self, Block); 5] = [
+        (Self::Terracotta, Block::WhiteTerracotta),
+        (Self::Powder, Block::WhiteConcretePowder),
+        (Self::Concrete, Block::WhiteConcrete),
+        (Self::Glass, Block::WhiteStainedGlass),
+        (Self::Pane, Block::WhiteStainedGlassPane),
+    ];
 
     pub fn of(self, color: usize) -> Block {
-        let first = Block::WhiteTerracotta as usize;
-        Block::ALL[first + self as usize * COLORS.len() + color]
+        Block::ALL[Self::ALL[self as usize].1 as usize + color]
     }
 }
 
@@ -184,9 +191,10 @@ impl Block {
 
     /// What it is, and its place in `COLORS`.
     pub fn dyed(self) -> Option<(Dyed, usize)> {
-        let place = (self as usize).checked_sub(Self::WhiteTerracotta as usize)?;
-        let dyed = Dyed::ALL.get(place / COLORS.len())?;
-        Some((*dyed, place % COLORS.len()))
+        Dyed::ALL.into_iter().find_map(|(dyed, first)| {
+            let color = (self as usize).checked_sub(first as usize)?;
+            (color < COLORS.len()).then_some((dyed, color))
+        })
     }
 
     pub fn is_stained_glass(self) -> bool {
@@ -216,7 +224,7 @@ pub fn crafted(grid: &[Block; 9]) -> Option<(Block, u32)> {
         [Block::YellowFlower] => Some((Block::YellowDye, 1)),
         [Block::BlueFlower] => Some((Block::LightBlueDye, 1)),
         [a, b] => dyed(a, b).or_else(|| dyed(b, a)).or_else(|| carpet(grid)),
-        [_, _, _, _, _, _] => bed(grid),
+        [_, _, _, _, _, _] => bed(grid).or_else(|| panes(grid)),
         [_, _, _, _, _, _, _, _, _] => eight_dyed(&things),
         _ => None,
     };
@@ -244,6 +252,7 @@ fn eight_dyed(things: &[Block]) -> Option<(Block, u32)> {
     let count = |thing| things.iter().filter(|other| **other == thing).count();
     let sand = count(Block::Sand) + count(Block::RedSand);
     let made = match (count(Block::Terracotta), count(Block::Glass)) {
+        _ if count(Block::GlassPane) == 8 => Dyed::Pane,
         (8, _) => Dyed::Terracotta,
         (_, 8) => Dyed::Glass,
         _ if (sand, count(Block::Gravel)) == (4, 4) => Dyed::Powder,
@@ -258,6 +267,17 @@ fn carpet(grid: &[Block; 9]) -> Option<(Block, u32)> {
     let wool = grid[left];
     let is_carpet = wool.is_wool() && left % 3 < 2 && grid[left + 1] == wool;
     is_carpet.then(|| (COLORS[wool.color().unwrap_or(0)].carpet, 3))
+}
+
+/// Two rows of the same glass.
+fn panes(grid: &[Block; 9]) -> Option<(Block, u32)> {
+    let first = grid.iter().position(|block| *block != Block::Air)?;
+    let (Dyed::Glass, color) = grid[first].dyed()? else {
+        return None;
+    };
+    let rows = grid.get(first..first + 6)?;
+    let is_panes = first % 3 == 0 && rows.iter().all(|block| *block == grid[first]);
+    is_panes.then(|| (Dyed::Pane.of(color), 16))
 }
 
 /// Three pieces of the same wool above three planks.
@@ -315,6 +335,20 @@ mod tests {
     }
 
     #[test]
+    fn stained_panes_are_made_in_two_ways() {
+        let (r, p, a) = (RedStainedGlass, GlassPane, Air);
+        let made = Some((RedStainedGlassPane, 16));
+        assert_eq!(crafted(&[r, r, r, r, r, r, a, a, a]), made);
+        assert_eq!(crafted(&[a, a, a, r, r, r, r, r, r]), made);
+        assert_eq!(crafted(&[r, r, a, r, r, a, r, r, a]), None);
+        assert_eq!(crafted(&[r, r, r, r, r, Glass, a, a, a]), None);
+        let made = crafted(&[p, p, p, p, InkSac, p, p, p, p]);
+        assert_eq!(made, Some((BlackStainedGlassPane, 8)));
+        assert!(RedStainedGlassPane.is_pane() && !RedStainedGlassPane.is_opaque());
+        assert_eq!(RedStainedGlassPane.drop(), Air);
+    }
+
+    #[test]
     fn a_dye_colors_eight_blocks() {
         let (d, t, g) = (LightBlueDye, Terracotta, Glass);
         let made = crafted(&[t, t, t, t, d, t, t, t, t]);
@@ -328,6 +362,9 @@ mod tests {
         assert_eq!(crafted(&[g, t, t, t, d, t, t, t, t]), None);
         assert_eq!(BlackConcretePowder.hardened(), Some(BlackConcrete));
         assert_eq!(BlackStainedGlass.dyed(), Some((Dyed::Glass, 15)));
+        for (dyed, first) in Dyed::ALL {
+            assert_eq!((dyed.of(0), first.dyed()), (first, Some((dyed, 0))));
+        }
         assert_eq!((Terracotta.dyed(), BrickStairs.dyed()), (None, None));
         assert!(!RedStainedGlass.is_opaque() && RedConcrete.is_opaque());
     }

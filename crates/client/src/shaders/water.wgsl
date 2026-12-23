@@ -18,16 +18,15 @@ fn vertex(
     @location(2) chunk: vec3<i32>,
 ) -> Corner {
     let chunk_offset = vec3<f32>((chunk - view.camera_chunk) * CHUNK_SIZE);
-    var position = chunk_offset + vec3<f32>(position_and_texture.xyz);
-    // See LOWERINGS in mesh.rs.
-    position.y -= f32(uv_lamp_face_sky.x >> 2u) / 60.0;
+    let unpacked = unpack(position_and_texture, uv_lamp_face_sky);
+    let position = chunk_offset + unpacked.inside;
     return Corner(
         view.to_screen * vec4(position, 1.0),
         position - view.camera,
         f32(max(uv_lamp_face_sky.w, uv_lamp_face_sky.y)) / 255.0,
         u32((uv_lamp_face_sky.z & 7u) == 0u),
         position_and_texture.w,
-        vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, uv_lamp_face_sky.x >> 1u & 1u)),
+        unpacked.uv,
         vec2<f32>(uv_lamp_face_sky.wy) / 255.0,
     );
 }
@@ -53,7 +52,9 @@ fn fragment(corner: Corner) -> @location(0) vec4<f32> {
         var tints = TINTS;
         let tint = pow(tints[corner.tint - 1u] / 255.0, vec3(2.2));
         let light = corner.light.x * day_or_night() + pow(corner.light.y, 1.8);
-        let edges = min(corner.uv, 1.0 - corner.uv);
+        // Those of panes go on from block to block.
+        let uv = corner.uv - floor(corner.uv);
+        let edges = min(uv, 1.0 - uv);
         let alpha = select(0.45, 0.85, min(edges.x, edges.y) < 1.0 / 16.0);
         return vec4(add_fog(tint * light, corner.place), mix(alpha, 1.0, fog_at(corner.place)));
     }

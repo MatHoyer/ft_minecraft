@@ -2,7 +2,7 @@
 
 use glam::{DVec3, IVec3};
 
-use crate::{Block, FACINGS, World};
+use crate::{Block, Dyed, FACINGS, World};
 
 /// A box inside a block. From 0 to 16 on each axis, 24 for what can't be jumped
 /// over.
@@ -156,6 +156,7 @@ impl Block {
             Self::Chain => Some(Shape::Chain),
             _ if WALLS.iter().any(|(_, wall)| *wall == flat) => Some(Shape::Wall),
             Self::GlassPane | Self::IronBars => Some(Shape::Pane),
+            _ if matches!(flat.dyed(), Some((Dyed::Pane, _))) => Some(Shape::Pane),
             _ if flat.is_trapdoor() => Some(Shape::Trapdoor {
                 is_open: flat.is_open_trapdoor(),
                 is_top: flat.raised() == flat,
@@ -196,6 +197,11 @@ impl Block {
     /// Of stone, lower than a block but too high to jump over.
     pub fn is_wall(self) -> bool {
         self.shape() == Some(Shape::Wall)
+    }
+
+    /// Of glass, or bars.
+    pub fn is_pane(self) -> bool {
+        self.shape() == Some(Shape::Pane)
     }
 
     /// The whole block it looks like, or itself.
@@ -680,7 +686,12 @@ mod tests {
         };
         let post = part([4, 0, 4], [12, 16, 12]);
         assert_eq!(with(&[], wall), [post]);
-        for other in [wall, Block::NetherBrickWall, Block::Stone, Block::GlassPane] {
+        for other in [
+            wall,
+            Block::NetherBrickWall,
+            Block::Stone,
+            Block::RedStainedGlassPane,
+        ] {
             let line = with(&[IVec3::X, IVec3::NEG_X], other);
             assert_eq!(line, [part([0, 0, 5], [16, 14, 11])]);
             let corner = with(&[IVec3::X, IVec3::Z], other);

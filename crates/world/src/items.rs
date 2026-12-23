@@ -112,7 +112,7 @@ impl Block {
             | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal
             | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
-            _ if self.is_stained_glass() => Air,
+            _ if matches!(self.dyed(), Some((Dyed::Glass | Dyed::Pane, _))) => Air,
             base => base,
         }
     }
@@ -157,7 +157,7 @@ impl Block {
             _ if let Some((dyed, _)) = self.dyed() => match dyed {
                 Dyed::Terracotta | Dyed::Concrete => Some(Tool::Pickaxe),
                 Dyed::Powder => Some(Tool::Shovel),
-                Dyed::Glass => None,
+                Dyed::Glass | Dyed::Pane => None,
             },
             _ => None,
         }
