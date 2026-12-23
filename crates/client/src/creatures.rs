@@ -88,6 +88,9 @@ impl Creature {
             EntityKind::Player { .. } | EntityKind::Zombie {} => (0.4, 1.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Sheep { .. } => (0.5, 1.3),
+            EntityKind::Cow {} => (0.5, 1.4),
+            EntityKind::Pig {} => (0.5, 0.9),
+            EntityKind::Chicken {} => (0.3, 0.8),
             EntityKind::Item { .. } => (0.0, 0.0),
         }
     }

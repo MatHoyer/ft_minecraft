@@ -14,6 +14,10 @@ impl Block {
             DiamondOre => Some(Diamond),
             Sand | RedSand => Some(Glass),
             Cobblestone => Some(Stone),
+            RawMutton => Some(CookedMutton),
+            RawBeef => Some(CookedBeef),
+            RawPork => Some(CookedPork),
+            RawChicken => Some(CookedChicken),
             OakLog | JungleLog | SequoiaLog | AcaciaLog => Some(Charcoal),
             _ => None,
         }

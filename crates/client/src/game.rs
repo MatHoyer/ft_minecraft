@@ -31,6 +31,10 @@ const SWING_SECONDS: f64 = 0.3;
 /// Pressing forward twice this fast sprints.
 const DOUBLE_PRESS: Duration = Duration::from_millis(300);
 const SECONDS_OF_NAME: f64 = 1.5;
+const SECONDS_TO_EAT: f64 = 1.6;
+const SECONDS_PER_BITE: f64 = 0.32;
+/// With this much food or less, we can't sprint.
+const HUNGRY: u8 = 6;
 const SECONDS_OF_MESSAGE: f64 = 4.0;
 /// Doors and beds are not drawn further than this.
 const MODEL_DISTANCE: f64 = 96.0;
@@ -64,6 +68,9 @@ pub struct Game {
     /// From the server, and for how many more seconds.
     message: (String, f64),
     health: u8,
+    food: u8,
+    /// Seconds spent chewing.
+    eating: f64,
     /// Seconds since the sun rose.
     pub time: f64,
     /// Seconds left of the red flash after being hit.
@@ -104,6 +111,8 @@ impl Game {
             naming: 0.0,
             message: (String::new(), 0.0),
             health: MAX_HEALTH,
+            food: MAX_HEALTH,
+            eating: 0.0,
             time: MORNING,
             hurt: 0.0,
             held_keys: HashSet::new(),
@@ -148,6 +157,7 @@ impl Game {
         self.swing -= seconds;
         self.until_action -= seconds;
         self.dig(seconds);
+        self.eat(seconds);
         if let Some(button) = self.held_button
             && self.until_action <= 0.0
         {
@@ -231,6 +241,10 @@ impl Game {
                 }
                 self.health = health;
             }
+            ToClient::Hunger { food } => {
+                self.food = food;
+                self.player.can_sprint = food > HUNGRY;
+            }
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
@@ -248,6 +262,10 @@ impl Game {
                     Noise::Hiss {} => Effect::Hiss,
                     Noise::Explosion {} => Effect::Explosion,
                     Noise::Bleat {} => Effect::Bleat,
+                    Noise::Moo {} => Effect::Moo,
+                    Noise::Oink {} => Effect::Oink,
+                    Noise::Cluck {} => Effect::Cluck,
+                    Noise::Eat {} => Effect::Eat,
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -275,6 +293,29 @@ impl Game {
             self.connection.send(ToServer::Break { block: hit.block });
             // Negative: a short pause, during which the server answers.
             self.digging = Some((hit.block, -SECONDS_AFTER_BREAK));
+        }
+    }
+
+    /// Holding the button with food in hand ends up eating it.
+    fn eat(&mut self, seconds: f64) {
+        let is_eating = self.held_button == Some(MouseButton::Right)
+            && self.food < MAX_HEALTH
+            && self.in_hand().food().is_some()
+            && self.pockets.is_none();
+        if !is_eating {
+            self.eating = 0.0;
+            return;
+        }
+        let bite = |eating: f64| (eating / SECONDS_PER_BITE) as u32;
+        let before = bite(self.eating);
+        self.eating += seconds;
+        if self.eating >= SECONDS_TO_EAT {
+            self.eating = 0.0;
+            let slot = self.selected as u8;
+            self.connection.send(ToServer::Eat { slot });
+        } else if bite(self.eating) != before {
+            self.swing = SWING_SECONDS;
+            self.audio.play(Effect::Eat, None, 0.7);
         }
     }
 
@@ -328,6 +369,7 @@ impl Game {
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
+            (MouseButton::Right, _) if self.in_hand().food().is_some() => {}
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
                 // Plants are replaced, not built upon.
@@ -553,7 +595,8 @@ impl Game {
         }
         hud::crosshair(&mut ui);
         hud::inventory(&mut ui, &self.inventory, self.selected);
-        hud::health(&mut ui, self.health, self.inventory.len());
+        hud::health(&mut ui, self.health);
+        hud::hunger(&mut ui, self.food);
         if self.show_stats {
             let position = self.player.body.position.floor();
             let lines = [

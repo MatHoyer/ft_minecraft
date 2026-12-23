@@ -19,6 +19,10 @@ pub enum Effect {
     Step,
     Swim,
     Bleat,
+    Moo,
+    Oink,
+    Cluck,
+    Eat,
 }
 
 struct Random(u32);
@@ -54,8 +58,8 @@ impl Muffle {
 fn loudness(effect: Effect) -> f32 {
     match effect {
         Effect::Step | Effect::Attack => 0.08,
-        Effect::Swim | Effect::Pickup => 0.1,
-        Effect::Place | Effect::Break | Effect::Bleat => 0.16,
+        Effect::Swim | Effect::Pickup | Effect::Oink | Effect::Cluck | Effect::Eat => 0.1,
+        Effect::Place | Effect::Break | Effect::Bleat | Effect::Moo => 0.16,
         Effect::Hurt | Effect::Groan | Effect::Hiss => 0.18,
         Effect::Explosion => 0.4,
     }
@@ -137,6 +141,27 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
             let tremble = 0.7 + 0.3 * (t * 52.0).sin();
             let rich = voice * 0.6 + voice.powi(3) * 0.5;
             rich * tremble * (part * std::f32::consts::PI).sin()
+        }),
+        Effect::Moo => play(1.3, &mut |t, part, turn| {
+            let swell = (part * std::f32::consts::PI).sin();
+            let voice = tone(turn, 105.0 + 28.0 * swell + 2.0 * (t * 30.0).sin());
+            (voice + voice.powi(3) * 0.6) * swell
+        }),
+        Effect::Oink => play(0.4, &mut |t, part, turn| {
+            // Two short grunts.
+            let grunt = (part * std::f32::consts::TAU).sin().abs();
+            let voice = tone(turn, 135.0 - 40.0 * (part * 2.0).fract());
+            let snore = 0.6 + 0.4 * (t * 190.0).sin();
+            muffle.pass(voice.powi(3) + random.noise() * 0.3, 0.4) * snore * grunt
+        }),
+        Effect::Cluck => play(0.34, &mut |_, part, turn| {
+            let beat = (part * 3.0).fract();
+            let voice = tone(turn, 520.0 + 160.0 * (1.0 - beat));
+            voice * (-beat * 5.0).exp()
+        }),
+        Effect::Eat => play(0.28, &mut |_, part, _| {
+            let bite = (part * 2.0).fract();
+            muffle.pass(random.noise(), 0.22) * (-bite * 5.0).exp()
         }),
         Effect::Step => play(0.09, &mut |t, _, _| {
             muffle.pass(random.noise(), 0.16) * (-t * 38.0).exp() * 1.3
@@ -420,7 +445,8 @@ mod tests {
     fn effects_are_heard_and_never_too_loud() {
         use Effect::*;
         for (i, kind) in [
-            Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat,
+            Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
+            Oink, Cluck, Eat,
         ]
         .into_iter()
         .enumerate()

@@ -34,8 +34,10 @@ pub enum Deed {
         damage: u8,
     },
     Explode,
-    /// Dead, or too far from everyone.
+    /// Too far from everyone.
     Leave,
+    /// A zombie leaves something behind.
+    Die,
 }
 
 pub struct Monster {
@@ -90,6 +92,9 @@ impl Monster {
         let Some((player, target, distance)) = closest else {
             return Deed::Leave;
         };
+        if self.health == 0 && self.kind == MonsterKind::Zombie {
+            return Deed::Die;
+        }
         if self.health == 0 || distance > FORGOTTEN {
             return Deed::Leave;
         }
@@ -243,7 +248,7 @@ mod tests {
             assert_ne!(zombie.tick(&world, &[far], 0.05), Deed::Leave);
             zombie.hurt(4, far);
         }
-        assert_eq!(zombie.tick(&world, &[far], 0.05), Deed::Leave);
+        assert_eq!(zombie.tick(&world, &[far], 0.05), Deed::Die);
     }
 
     #[test]

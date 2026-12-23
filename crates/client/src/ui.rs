@@ -40,6 +40,12 @@ impl Ui {
         }
     }
 
+    /// Where everything is, from -1 to 1.
+    #[cfg(test)]
+    pub fn corners(&self) -> impl Iterator<Item = [f32; 2]> {
+        self.vertices.iter().map(|vertex| vertex.position)
+    }
+
     /// From screen pixels to big ones.
     pub fn to_big_pixels(&self, (x, y): (f32, f32)) -> (f32, f32) {
         (x / self.scale, y / self.scale)

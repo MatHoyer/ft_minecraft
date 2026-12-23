@@ -74,6 +74,10 @@ pub enum Skin {
     White,
     SheepFace,
     ShornSheep,
+    CowFace,
+    CowHide,
+    PigFace,
+    PigHide,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -82,7 +86,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 21] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -96,6 +100,10 @@ impl Skin {
         Self::White,
         Self::SheepFace,
         Self::ShornSheep,
+        Self::CowFace,
+        Self::CowHide,
+        Self::PigFace,
+        Self::PigHide,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -469,6 +477,17 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::IronIngot => return ingot([212, 210, 208], x, y),
         Block::GoldIngot => return ingot([236, 204, 96], x, y),
         Block::Shears => return shears(x, y),
+        Block::RawMutton => return steak([206, 96, 88], [238, 214, 200], x, y),
+        Block::CookedMutton => return steak([150, 98, 62], [196, 156, 112], x, y),
+        Block::RawBeef => return steak([190, 62, 58], [240, 206, 196], x, y),
+        Block::CookedBeef => return steak([122, 76, 50], [168, 118, 80], x, y),
+        Block::RawPork => return steak([238, 156, 150], [250, 216, 206], x, y),
+        Block::CookedPork => return steak([202, 146, 92], [230, 188, 132], x, y),
+        Block::RawChicken => return leg([240, 200, 180], x, y),
+        Block::CookedChicken => return leg([196, 128, 70], x, y),
+        Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::Leather => return hide([164, 104, 66], x, y),
+        Block::Feather => return feather(x, y),
         Block::Diamond => return gem([126, 208, 208], x, y),
         _ => {}
     }
@@ -546,6 +565,47 @@ fn shears(x: i32, y: i32) -> [u8; 4] {
             if up.abs() < 2 { 1.0 } else { 0.86 },
         )),
         (_, true) => [110, 100, 92, 255],
+        _ => [0; 4],
+    }
+}
+
+/// A slice, with some fat on one side.
+fn steak(meat: Color, fat: Color, x: i32, y: i32) -> [u8; 4] {
+    let (across, down) = (x * 2 - 15 + (y - 8) / 2, y * 2 - 16);
+    let distance = across * across + down * down * 2;
+    if distance > 170 {
+        return [0; 4];
+    }
+    let is_fat = distance > 118 && across + down < 4 || soft(x, y, 19) > 0.78;
+    opaque(rough(if is_fat { fat } else { meat }, x, y, 0.12))
+}
+
+/// Meat around a bone.
+fn leg(meat: Color, x: i32, y: i32) -> [u8; 4] {
+    let distance = (x - 9).pow(2) + (y - 6).pow(2);
+    let (along, aside) = (x + 15 - y, x - (15 - y));
+    match (distance < 23, aside.abs() < 2 && (2..12).contains(&along)) {
+        (true, _) => opaque(rough(shade(meat, 1.12 - distance as f32 * 0.01), x, y, 0.1)),
+        (_, true) => [236, 228, 212, 255],
+        _ => [0; 4],
+    }
+}
+
+fn hide(color: Color, x: i32, y: i32) -> [u8; 4] {
+    let is_inside = (3..13).contains(&x) && (3..13).contains(&y);
+    let is_leg = (2..5).contains(&x.min(15 - x)) && (1..15).contains(&y) && !(6..10).contains(&y);
+    let [r, g, b] = rough(color, x, y, 0.14);
+    [r, g, b, if is_inside || is_leg { 255 } else { 0 }]
+}
+
+fn feather(x: i32, y: i32) -> [u8; 4] {
+    let (along, aside) = (x + 15 - y, x - (15 - y));
+    let is_quill = aside.abs() < 1 && (3..26).contains(&along);
+    let width = if along > 22 { 27 - along } else { 4 };
+    let is_vane = aside.abs() < width && (9..27).contains(&along);
+    match (is_quill, is_vane) {
+        (true, _) => [206, 202, 196, 255],
+        (_, true) => [240, 240, 240, 255],
         _ => [0; 4],
     }
 }
@@ -635,6 +695,21 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => rough([108, 164, 96], x, y, 0.3),
         },
         Skin::SheepFace => face([222, 196, 172], [250; 3], [30; 3], [206, 150, 140]),
+        Skin::CowFace => match (x, y) {
+            (5 | 10, 12) => [120, 96, 90],
+            (3..=12, 11..=15) => rough([206, 188, 176], x, y, 0.06),
+            (6..=9, 0..=8) => [236, 232, 226],
+            _ => face([96, 72, 56], [250; 3], [24; 3], [96, 72, 56]),
+        },
+        // Large white patches.
+        Skin::CowHide if soft(x, y, 18) > 0.62 => [236, 232, 226],
+        Skin::CowHide => rough([96, 72, 56], x, y, 0.12),
+        Skin::PigFace => match (x, y) {
+            (6 | 9, 11) => [150, 84, 84],
+            (4..=11, 9..=13) => [226, 146, 142],
+            _ => face([236, 172, 166], [250; 3], [24; 3], [236, 172, 166]),
+        },
+        Skin::PigHide => rough([236, 172, 166], x, y, 0.07),
         Skin::ShornSheep => rough([222, 196, 172], x, y, 0.08),
         Skin::CreeperBody => rough([108, 164, 96], x, y, 0.3),
         _ => [255; 3],

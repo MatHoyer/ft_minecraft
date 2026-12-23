@@ -9,7 +9,12 @@ use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{CHEST_SLOTS, Stack, Wire};
 use world::{Block, Column, DAY_SECONDS, MORNING, split};
 
-use crate::{animals::Animal, furnaces::Furnace, pockets::EMPTY};
+use crate::{
+    animals::Animal,
+    furnaces::Furnace,
+    hunger::{MOST, RESERVE},
+    pockets::EMPTY,
+};
 
 /// What is kept between two runs: the seed, the changed blocks, the players.
 /// The rest of the world is generated again.
@@ -30,6 +35,8 @@ pub struct SavedPlayer {
     pub inventory: Vec<Stack>,
     /// Their bed.
     pub home: Option<IVec3>,
+    /// And what they have in reserve.
+    pub food: (u8, f32),
 }
 
 impl Save {
@@ -108,6 +115,8 @@ impl Save {
         player.health.write(&mut bytes);
         player.inventory.write(&mut bytes);
         Vec::from_iter(player.home).write(&mut bytes);
+        player.food.0.write(&mut bytes);
+        player.food.1.write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -188,6 +197,10 @@ impl Save {
             inventory: Wire::read(&mut input)?,
             // Not there in old worlds.
             home: Vec::read(&mut input).and_then(|homes| homes.first().copied()),
+            food: (
+                Wire::read(&mut input).unwrap_or(MOST),
+                Wire::read(&mut input).unwrap_or(RESERVE),
+            ),
         })
     }
 }

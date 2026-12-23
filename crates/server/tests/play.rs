@@ -87,8 +87,10 @@ impl Client {
                     assert!(self.world.set_block(position, block));
                 }
                 ToClient::Entities { mut entities } => {
-                    // Sheep live near the start, which is not what we test.
-                    entities.retain(|e| !matches!(e.kind, EntityKind::Sheep { .. }));
+                    // Animals live near the start, which is not what we test.
+                    entities.retain(|e| {
+                        matches!(e.kind, EntityKind::Player { .. } | EntityKind::Item { .. })
+                    });
                     self.others = entities;
                 }
                 ToClient::Inventory { slots } => {
@@ -97,7 +99,7 @@ impl Client {
                 ToClient::Health { health } => self.health = health,
                 ToClient::Teleport { position } => self.position = position,
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
-                ToClient::Time { .. } | ToClient::Message { .. } => {}
+                ToClient::Time { .. } | ToClient::Hunger { .. } | ToClient::Message { .. } => {}
                 ToClient::Biome { number } => self.biome = Some(number),
                 ToClient::Players { names } => self.names = names,
             }

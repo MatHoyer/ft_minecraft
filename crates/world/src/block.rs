@@ -103,11 +103,22 @@ pub enum Block {
     // Things again.
     Wool,
     Shears,
+    RawMutton,
+    CookedMutton,
+    RawBeef,
+    CookedBeef,
+    RawPork,
+    CookedPork,
+    RawChicken,
+    CookedChicken,
+    RottenFlesh,
+    Leather,
+    Feather,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 99] = {
+    pub const ALL: [Self; 110] = {
         use Block::*;
         [
             Air,
@@ -209,6 +220,17 @@ impl Block {
             BedHeadWest,
             Wool,
             Shears,
+            RawMutton,
+            CookedMutton,
+            RawBeef,
+            CookedBeef,
+            RawPork,
+            CookedPork,
+            RawChicken,
+            CookedChicken,
+            RottenFlesh,
+            Leather,
+            Feather,
         ]
     };
 
@@ -303,7 +325,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Shears), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::Feather), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

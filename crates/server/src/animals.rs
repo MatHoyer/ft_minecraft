@@ -1,19 +1,52 @@
-//! Sheep. They live in herds, and stay in the world for good.
+//! Sheep, cows, pigs and chickens. They live in herds, and stay in the world for good.
 
 use glam::DVec3;
-use protocol::{Entity, EntityKind, Wire};
-use world::{Body, Motion, World};
+use protocol::{Entity, EntityKind, Noise, Wire};
+use world::{Block, Body, Motion, World};
 
-const HEALTH: u8 = 8;
 const WALK_SPEED: f64 = 1.0;
 const FLEE_SPEED: f64 = 3.6;
 const SECONDS_OF_FEAR: f64 = 5.0;
 /// Of eating grass, before a shorn sheep has wool again.
 const SECONDS_TO_GROW: f64 = 60.0;
-const SECONDS_BETWEEN_BLEATS: f64 = 40.0;
+const SECONDS_BETWEEN_CALLS: f64 = 40.0;
+
+/// Chickens fall slowly.
+const FLUTTER_SPEED: f64 = 2.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AnimalKind {
+    Sheep,
+    Cow,
+    Pig,
+    Chicken,
+}
+
+impl AnimalKind {
+    pub const ALL: [Self; 4] = [Self::Sheep, Self::Cow, Self::Pig, Self::Chicken];
+
+    fn health(self) -> u8 {
+        match self {
+            Self::Sheep => 8,
+            Self::Cow | Self::Pig => 10,
+            Self::Chicken => 4,
+        }
+    }
+
+    /// Half its width, and its height.
+    fn size(self) -> (f64, f64) {
+        match self {
+            Self::Sheep => (0.45, 1.3),
+            Self::Cow => (0.45, 1.4),
+            Self::Pig => (0.45, 0.9),
+            Self::Chicken => (0.2, 0.7),
+        }
+    }
+}
 
 pub struct Animal {
     pub id: u32,
+    kind: AnimalKind,
     pub body: Body,
     yaw: f32,
     pub health: u8,
@@ -28,12 +61,14 @@ pub struct Animal {
 }
 
 impl Animal {
-    pub fn new(id: u32, position: DVec3) -> Self {
+    pub fn new(id: u32, kind: AnimalKind, position: DVec3) -> Self {
+        let (half_width, height) = kind.size();
         Self {
             id,
-            body: Body::new(position, 0.45, 1.3),
+            kind,
+            body: Body::new(position, half_width, height),
             yaw: 0.0,
-            health: HEALTH,
+            health: kind.health(),
             hurts: 0,
             is_shorn: false,
             until_wool: 0.0,
@@ -55,7 +90,7 @@ impl Animal {
 
     /// Returns false if there is no wool to take.
     pub fn shear(&mut self) -> bool {
-        let had_wool = !self.is_shorn;
+        let had_wool = self.kind == AnimalKind::Sheep && !self.is_shorn;
         if had_wool {
             self.is_shorn = true;
             self.until_wool = SECONDS_TO_GROW;
@@ -63,7 +98,30 @@ impl Animal {
         had_wool
     }
 
-    /// Returns true when it bleats.
+    /// What it leaves behind.
+    pub fn loot(&self, luck: u32) -> [(Block, u32); 2] {
+        let (few, many) = (luck % 3, 1 + luck / 3 % 3);
+        match self.kind {
+            AnimalKind::Sheep => [
+                (Block::RawMutton, 1 + luck % 2),
+                (Block::Wool, !self.is_shorn as u32),
+            ],
+            AnimalKind::Cow => [(Block::RawBeef, many), (Block::Leather, few)],
+            AnimalKind::Pig => [(Block::RawPork, many), (Block::Air, 0)],
+            AnimalKind::Chicken => [(Block::RawChicken, 1), (Block::Feather, few)],
+        }
+    }
+
+    pub fn call(&self) -> Noise {
+        match self.kind {
+            AnimalKind::Sheep => Noise::Bleat {},
+            AnimalKind::Cow => Noise::Moo {},
+            AnimalKind::Pig => Noise::Oink {},
+            AnimalKind::Chicken => Noise::Cluck {},
+        }
+    }
+
+    /// Returns true when it makes its noise.
     pub fn tick(&mut self, world: &World, seconds: f64) -> bool {
         let before = self.age;
         self.age += seconds;
@@ -91,21 +149,29 @@ impl Animal {
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
+        if self.kind == AnimalKind::Chicken {
+            self.body.velocity.y = self.body.velocity.y.max(-FLUTTER_SPEED);
+        }
 
         let ground = (self.body.position - DVec3::Y * 0.5).floor().as_ivec3();
         if self.is_shorn && world.block(ground).is_grass() {
             self.until_wool -= seconds;
             self.is_shorn = self.until_wool > 0.0;
         }
-        let bleats = |age: f64| (age / SECONDS_BETWEEN_BLEATS) as u64;
-        bleats(before) != bleats(self.age)
+        let calls = |age: f64| (age / SECONDS_BETWEEN_CALLS) as u64;
+        calls(before) != calls(self.age)
     }
 
     pub fn entity(&self) -> Entity {
         Entity {
             id: self.id,
-            kind: EntityKind::Sheep {
-                shorn: self.is_shorn,
+            kind: match self.kind {
+                AnimalKind::Sheep => EntityKind::Sheep {
+                    shorn: self.is_shorn,
+                },
+                AnimalKind::Cow => EntityKind::Cow {},
+                AnimalKind::Pig => EntityKind::Pig {},
+                AnimalKind::Chicken => EntityKind::Chicken {},
             },
             position: self.body.position,
             yaw: self.yaw,
@@ -116,13 +182,15 @@ impl Animal {
     }
 
     pub fn write(&self, out: &mut Vec<u8>) {
+        (self.kind as u8).write(out);
         self.body.position.write(out);
         self.health.write(out);
         self.is_shorn.write(out);
     }
 
     pub fn read(id: u32, input: &mut &[u8]) -> Option<Self> {
-        let mut animal = Self::new(id, Wire::read(input)?);
+        let kind = *AnimalKind::ALL.get(u8::read(input)? as usize)?;
+        let mut animal = Self::new(id, kind, Wire::read(input)?);
         animal.health = Wire::read(input)?;
         animal.is_shorn = Wire::read(input)?;
         animal.until_wool = SECONDS_TO_GROW;
@@ -135,7 +203,7 @@ mod tests {
     use super::*;
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
-    use world::{Block, Chunk};
+    use world::Chunk;
 
     #[test]
     fn a_shorn_sheep_flees_then_grows_wool_on_grass_only() {
@@ -149,7 +217,7 @@ mod tests {
             }
         }
         let start = DVec3::new(16.5, 32.0, 16.5);
-        let mut sheep = Animal::new(3, start);
+        let mut sheep = Animal::new(3, AnimalKind::Sheep, start);
         assert!(sheep.shear() && !sheep.shear());
         sheep.hurt(4, start + DVec3::X);
         for _ in 0..20 * 5 {
@@ -167,7 +235,7 @@ mod tests {
         let mut bytes = Vec::new();
         sheep.write(&mut bytes);
         let mut sheep = Animal::read(5, &mut bytes.as_slice()).unwrap();
-        assert!(sheep.is_shorn && sheep.health == HEALTH - 4);
+        assert!(sheep.is_shorn && sheep.health == 4);
         for _ in 0..20 * 61 {
             sheep.tick(&world, 0.05);
         }

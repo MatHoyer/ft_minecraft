@@ -1,6 +1,7 @@
 mod block;
 mod chunk;
 mod day;
+mod food;
 mod items;
 mod physics;
 mod pool;
@@ -15,6 +16,7 @@ use glam::{IVec2, IVec3, Vec3Swizzles};
 pub use block::Block;
 pub use chunk::Chunk;
 pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};
+pub use food::Food;
 pub use items::Tool;
 pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};

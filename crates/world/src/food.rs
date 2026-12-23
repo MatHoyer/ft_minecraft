@@ -1,0 +1,26 @@
+use crate::Block;
+
+/// What eating something gives.
+pub struct Food {
+    /// Out of 20.
+    pub points: u8,
+    /// Keeps hunger away for longer.
+    pub reserve: f32,
+}
+
+impl Block {
+    /// None if it can't be eaten. The numbers are those of Minecraft.
+    pub fn food(self) -> Option<Food> {
+        use Block::*;
+        let (points, reserve) = match self {
+            RawMutton | RawChicken => (2, 1.2),
+            RawBeef | RawPork => (3, 1.8),
+            CookedMutton => (6, 9.6),
+            CookedChicken => (6, 7.2),
+            CookedBeef | CookedPork => (8, 12.8),
+            RottenFlesh => (4, 0.8),
+            _ => return None,
+        };
+        Some(Food { points, reserve })
+    }
+}

@@ -60,6 +60,8 @@ wire! {
         Swing { target: u32 },
         /// Uses what is in hand on an animal.
         Use { target: u32 },
+        /// Takes a bite of what is in a slot.
+        Eat { slot: u8 },
     }
 
     pub enum ToClient {
@@ -77,6 +79,8 @@ wire! {
         /// Of the open furnace: the fire left and the work done, up to 255.
         Furnace { fire: u8, done: u8 },
         Health { health: u8 },
+        /// Out of 20 too.
+        Hunger { food: u8 },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },
         /// Adds speed to the player: they were hit.
@@ -107,6 +111,10 @@ wire! {
         Hiss { },
         Explosion { },
         Bleat { },
+        Moo { },
+        Oink { },
+        Cluck { },
+        Eat { },
     }
 
     pub enum EntityKind {
@@ -116,6 +124,9 @@ wire! {
         Creeper { swelling: bool },
         Item { block: Block },
         Sheep { shorn: bool },
+        Cow { },
+        Pig { },
+        Chicken { },
     }
 }
 
