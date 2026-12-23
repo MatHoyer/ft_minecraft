@@ -20,12 +20,15 @@ pub const INVENTORY_SLOTS: usize = 36;
 /// The first ones can be held.
 pub const HAND_SLOTS: usize = 9;
 /// After the inventory come the 9 cells of the crafting grid, what it makes,
-/// what the mouse carries, then the input, fuel and output of a furnace.
+/// what the mouse carries, then the input, fuel and output of a furnace,
+/// and what is in a chest.
 pub const GRID_START: usize = INVENTORY_SLOTS;
 pub const RESULT_SLOT: usize = GRID_START + 9;
 pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
 pub const FURNACE_START: usize = CARRIED_SLOT + 1;
-pub const SHOWN_SLOTS: usize = FURNACE_START + 3;
+pub const CHEST_START: usize = FURNACE_START + 3;
+pub const CHEST_SLOTS: usize = 27;
+pub const SHOWN_SLOTS: usize = CHEST_START + CHEST_SLOTS;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
@@ -46,7 +49,7 @@ wire! {
         Hold { slot: u8 },
         /// In the inventory screen.
         Click { slot: u8, click: Click },
-        /// Opens the screen of a crafting table or a furnace.
+        /// Opens the screen of a crafting table, a furnace or a chest.
         Open { block: IVec3 },
         /// Closes the inventory screen.
         Close { },

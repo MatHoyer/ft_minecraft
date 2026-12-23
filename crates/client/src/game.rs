@@ -273,6 +273,7 @@ impl Game {
     fn window_of(&self, block: IVec3) -> Option<hud::Window> {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
+            Block::Chest => Some(hud::Window::Chest),
             kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),
             _ => None,
         }

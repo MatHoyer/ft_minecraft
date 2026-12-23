@@ -338,6 +338,17 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(shade(wood, if is_border || is_line { 0.72 } else { 1.0 }))
         }
+        Chest => {
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_lid = side == Side::Around && y == 5;
+            let is_lock = side == Side::Around && (7..9).contains(&x) && (4..8).contains(&y);
+            let wood = rough([168, 124, 70], x, y / 4, 0.14);
+            match (is_lock, is_border || is_lid) {
+                (true, _) => [206, 206, 204, 255],
+                (_, true) => opaque(shade(wood, 0.6)),
+                _ => opaque(wood),
+            }
+        }
         Furnace | LitFurnace => {
             let is_border = x == 0 || x == 15 || y == 0 || y == 15;
             let stone = rough(shade(STONE, if is_border { 0.8 } else { 0.95 }), x, y, 0.12);

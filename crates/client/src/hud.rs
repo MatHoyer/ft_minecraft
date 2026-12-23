@@ -1,8 +1,8 @@
 //! What is drawn over the world.
 
 use protocol::{
-    CARRIED_SLOT, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH, OUTSIDE, RESULT_SLOT,
-    SHOWN_SLOTS, Stack,
+    CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH, OUTSIDE,
+    RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 
 use crate::ui::{Ui, WHITE, text_width};
@@ -25,7 +25,11 @@ pub enum Window {
     /// With a big one.
     Table,
     /// The fire left and the work done, up to 255.
-    Furnace { fire: u8, done: u8 },
+    Furnace {
+        fire: u8,
+        done: u8,
+    },
+    Chest,
 }
 
 const FUEL_SLOT: usize = FURNACE_START + 1;
@@ -40,13 +44,19 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let size = match window {
         Window::Inventory => 2,
         Window::Table => 3,
-        Window::Furnace { .. } => 0,
+        Window::Furnace { .. } | Window::Chest => 0,
     };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
     let place = |slot: usize| {
         let (column, row) = match slot {
-            FURNACE_START.. if size > 0 => return None,
+            CHEST_START.. if window == Window::Chest => {
+                let cell = slot - CHEST_START;
+                let row = (cell / HAND_SLOTS) as f32;
+                ((cell % HAND_SLOTS) as f32, row - 0.1)
+            }
+            CHEST_START.. => return None,
+            FURNACE_START.. if size > 0 || window == Window::Chest => return None,
             FURNACE_START => (3.0, 0.0),
             FUEL_SLOT => (3.0, 2.0),
             OUTPUT_SLOT => (6.5, 1.0),
@@ -98,6 +108,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Inventory => "Crafting",
         Window::Table => "Crafting table",
         Window::Furnace { .. } => "Furnace",
+        Window::Chest => "Chest",
     };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
     if let Window::Furnace { fire, done } = window {
@@ -115,7 +126,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         let width = (done as f32 / 255.0 * 40.0).floor();
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, 40.0, 5.0, DARK);
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, width, 5.0, WHITE);
-    } else {
+    } else if window != Window::Chest {
         ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
     }
     ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
@@ -243,6 +254,7 @@ mod tests {
                 (Window::Inventory, 4 + 1),
                 (Window::Table, 9 + 1),
                 (furnace, 3),
+                (Window::Chest, 27),
             ] {
                 let (_, _, places) = places(&ui, window);
                 assert_eq!(places.len(), GRID_START + more);

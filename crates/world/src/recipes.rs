@@ -17,6 +17,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(4, Block::Planks, &["L"]),
     recipe(4, Block::Stick, &["P", "P"]),
     recipe(1, Block::CraftingTable, &["PP", "PP"]),
+    recipe(1, Block::Chest, &["PPP", "P P", "PPP"]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
     recipe(4, Block::Torch, &["o", "/"]),
     recipe(1, Block::WoodPickaxe, &["PPP", " / ", " / "]),

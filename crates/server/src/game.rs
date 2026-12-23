@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use protocol::{CHEST_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use world::{
     Block, Column, DAY_SECONDS, Pool, VIEW_COLUMNS, World, background_threads, columns_around,
 };
@@ -13,7 +13,7 @@ use crate::{
     monsters::{Deed, Monster, MonsterKind},
     network::{Event, Outbox},
     player::Player,
-    pockets::Window,
+    pockets::{EMPTY, Window},
     save::{Save, SavedPlayer},
 };
 
@@ -49,6 +49,7 @@ pub struct Game {
     items: Vec<Item>,
     monsters: Vec<Monster>,
     furnaces: HashMap<IVec3, Furnace>,
+    chests: HashMap<IVec3, Vec<Stack>>,
     next_id: u32,
     /// Seconds since the sun rose.
     time: f64,
@@ -71,6 +72,7 @@ impl Game {
             items: Vec::new(),
             monsters: Vec::new(),
             furnaces: save.load_furnaces(),
+            chests: save.load_chests(),
             next_id: FIRST_ENTITY_ID,
             time: save.load_time(),
             until_time: 0.0,
@@ -173,11 +175,20 @@ impl Game {
             ToServer::Hold { slot } => player.hold(slot),
             ToServer::Click { slot, click } => {
                 let thrown = player.pockets.click(slot, &click);
-                if let Window::Furnace(position) = player.pockets.window
-                    && let Some(furnace) = self.furnaces.get_mut(&position)
-                {
-                    furnace.slots = player.pockets.furnace();
-                    self.show_furnace(position);
+                match player.pockets.window {
+                    Window::Furnace(position) => {
+                        if let Some(furnace) = self.furnaces.get_mut(&position) {
+                            furnace.slots = player.pockets.furnace();
+                            self.show_furnace(position);
+                        }
+                    }
+                    Window::Chest(position) => {
+                        if let Some(stacks) = self.chests.get_mut(&position) {
+                            stacks.clone_from_slice(player.pockets.chest());
+                            self.show_chest(position);
+                        }
+                    }
+                    Window::Inventory | Window::Table => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
@@ -186,6 +197,11 @@ impl Game {
                 let kind = self.world.block(block);
                 if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
+                } else if kind == Block::Chest {
+                    player.pockets.window = Window::Chest(block);
+                    let empty = || vec![EMPTY; CHEST_SLOTS];
+                    self.chests.entry(block).or_insert_with(empty);
+                    self.show_chest(block);
                 } else if kind.is_furnace() {
                     player.pockets.window = Window::Furnace(block);
                     self.furnaces.entry(block).or_default();
@@ -308,6 +324,19 @@ impl Game {
         }
     }
 
+    /// Tells those who look into it: friends can share one.
+    fn show_chest(&mut self, position: IVec3) {
+        let Some(stacks) = self.chests.get(&position) else {
+            return;
+        };
+        for player in &mut self.players {
+            if player.pockets.window == Window::Chest(position) {
+                player.pockets.show_chest(stacks);
+                player.send_inventory();
+            }
+        }
+    }
+
     fn tick_furnaces(&mut self, seconds: f64) {
         let mut changes = Vec::new();
         for (position, furnace) in &mut self.furnaces {
@@ -343,18 +372,18 @@ impl Game {
         }
     }
 
-    /// Its content falls on the ground.
-    fn empty_furnace(&mut self, position: IVec3) {
-        let Some(furnace) = self.furnaces.remove(&position) else {
-            return;
-        };
+    /// What was in a furnace or a chest falls on the ground.
+    fn empty(&mut self, position: IVec3, stacks: Vec<Stack>) {
         for index in 0..self.players.len() {
-            if self.players[index].pockets.window == Window::Furnace(position) {
+            let window = self.players[index].pockets.window;
+            if window == Window::Furnace(position) || window == Window::Chest(position) {
                 self.close_pockets(index);
             }
         }
-        for stack in furnace.slots.into_iter().filter(|stack| stack.count > 0) {
-            self.drop_item(stack, position);
+        for stack in stacks.into_iter().filter(|stack| stack.count > 0) {
+            // Even when there are many items already: these must not be lost.
+            let id = self.new_id();
+            self.items.push(Item::new(id, stack, position));
         }
     }
 
@@ -363,8 +392,15 @@ impl Game {
         if !self.world.set_block(position, block) {
             return false;
         }
-        if !block.is_furnace() {
-            self.empty_furnace(position);
+        if !block.is_furnace()
+            && let Some(furnace) = self.furnaces.remove(&position)
+        {
+            self.empty(position, furnace.slots.into());
+        }
+        if block != Block::Chest
+            && let Some(stacks) = self.chests.remove(&position)
+        {
+            self.empty(position, stacks);
         }
         if let Err(error) = self.save.record(position, block) {
             log::error!("cannot save a block: {error}");
@@ -735,6 +771,9 @@ impl Game {
         if let Err(error) = self.save.save_time(self.time) {
             log::error!("cannot save the time: {error}");
         }
+        if let Err(error) = self.save.save_chests(&self.chests) {
+            log::error!("cannot save the chests: {error}");
+        }
         if let Err(error) = self.save.save_furnaces(&self.furnaces) {
             log::error!("cannot save the furnaces: {error}");
         }
@@ -795,6 +834,57 @@ mod tests {
         assert!(!game.is_dark(place), "next to a torch");
         game.save();
         assert_eq!(game.save.load_time(), MORNING);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn friends_share_a_chest_and_it_spills_when_broken() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_chest_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let air: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        game.world.columns.insert(IVec2::ZERO, air);
+        let block = IVec3::new(5, 32, 5);
+        game.set_block(block, Block::Chest);
+        let mut keep = Vec::new();
+        for id in 1..3 {
+            let (outbox, messages) = Outbox::for_tests();
+            keep.push(messages);
+            let saved = SavedPlayer {
+                position: DVec3::new(4.5, 32.0, 4.5),
+                health: MAX_HEALTH,
+                inventory: vec![Stack {
+                    block: Block::Diamond,
+                    count: 5,
+                }],
+            };
+            let player = Player::new(id, format!("Steve{id}"), outbox, saved);
+            game.players.push(player);
+        }
+        let chest = protocol::CHEST_START as u8;
+        let click = |slot, click| ToServer::Click { slot, click };
+        // Not open yet: moves inside the inventory.
+        game.act(0, click(0, protocol::Click::Shift {}));
+        game.act(0, click(9, protocol::Click::Shift {}));
+        for index in 0..2 {
+            game.act(index, ToServer::Open { block });
+            game.act(index, click(0, protocol::Click::Shift {}));
+        }
+        assert_eq!(game.chests[&block][0].count, 10);
+        game.act(0, click(chest, protocol::Click::Left {}));
+        game.act(1, click(chest, protocol::Click::Left {}));
+        assert_eq!(game.chests[&block][0].count, 0);
+        assert_eq!(game.players[1].pockets.saved()[0].count, 0, "taken twice");
+        game.act(0, click(chest + 26, protocol::Click::Left {}));
+        game.save();
+        assert_eq!(game.save.load_chests()[&block][26].count, 10);
+
+        game.set_block(block, Block::Air);
+        assert!(game.chests.is_empty());
+        assert_eq!(game.items.len(), 1);
+        assert_eq!(game.items[0].stack.count, 10);
+        assert_eq!(game.players[0].pockets.window, Window::Inventory);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

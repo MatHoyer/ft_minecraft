@@ -6,10 +6,10 @@ use std::{
 };
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{Stack, Wire};
+use protocol::{CHEST_SLOTS, Stack, Wire};
 use world::{Block, Column, DAY_SECONDS, MORNING, split};
 
-use crate::furnaces::Furnace;
+use crate::{furnaces::Furnace, pockets::EMPTY};
 
 /// What is kept between two runs: the seed, the changed blocks, the players.
 /// The rest of the world is generated again.
@@ -121,6 +121,27 @@ impl Save {
         let bytes = fs::read(self.folder.join("furnaces")).unwrap_or_default();
         let mut input = bytes.as_slice();
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Furnace::read(&mut input)?))).collect()
+    }
+
+    pub fn save_chests(&self, chests: &HashMap<IVec3, Vec<Stack>>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for (position, stacks) in chests {
+            position.write(&mut bytes);
+            stacks.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("chests"), &bytes)
+    }
+
+    pub fn load_chests(&self) -> HashMap<IVec3, Vec<Stack>> {
+        let bytes = fs::read(self.folder.join("chests")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        let chest = || {
+            let position = Wire::read(&mut input)?;
+            let mut stacks: Vec<Stack> = Wire::read(&mut input)?;
+            stacks.resize(CHEST_SLOTS, EMPTY);
+            Some((position, stacks))
+        };
+        std::iter::from_fn(chest).collect()
     }
 
     pub fn save_time(&self, seconds: f64) -> io::Result<()> {

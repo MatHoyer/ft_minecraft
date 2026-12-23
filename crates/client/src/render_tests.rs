@@ -426,6 +426,7 @@ fn torches_light_a_closed_room() {
         (1, -9, Block::Furnace),
         (-1, -9, Block::Glass),
         (-3, -9, Block::CraftingTable),
+        (0, -6, Block::Chest),
     ] {
         terrain.set_block(IVec3::new(x, 20, z), block);
     }
