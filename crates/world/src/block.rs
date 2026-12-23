@@ -1,10 +1,137 @@
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Block {
     Air,
-    Grass,
-    Dirt,
+    Water,
     Stone,
+    Dirt,
+    Grass,
+    JungleGrass,
+    SwampGrass,
+    SavannaGrass,
+    Mud,
     Sand,
+    Sandstone,
+    RedSand,
+    RedClay,
+    OrangeClay,
+    PaleClay,
     Snow,
+    CoalOre,
+    IronOre,
+    GoldOre,
+    DiamondOre,
+    OakLog,
+    JungleLog,
+    SequoiaLog,
+    AcaciaLog,
+    OakLeaves,
+    JungleLeaves,
+    SequoiaLeaves,
+    AcaciaLeaves,
+    Cactus,
+    TallGrass,
+    DryGrass,
+    Fern,
+    RedFlower,
+    YellowFlower,
+    BlueFlower,
+    RedMushroom,
+    BrownMushroom,
+    DeadBush,
+}
+
+impl Block {
+    /// In the same order as the enum, so that `ALL[block as usize] == block`.
+    pub const ALL: [Self; 38] = {
+        use Block::*;
+        [
+            Air,
+            Water,
+            Stone,
+            Dirt,
+            Grass,
+            JungleGrass,
+            SwampGrass,
+            SavannaGrass,
+            Mud,
+            Sand,
+            Sandstone,
+            RedSand,
+            RedClay,
+            OrangeClay,
+            PaleClay,
+            Snow,
+            CoalOre,
+            IronOre,
+            GoldOre,
+            DiamondOre,
+            OakLog,
+            JungleLog,
+            SequoiaLog,
+            AcaciaLog,
+            OakLeaves,
+            JungleLeaves,
+            SequoiaLeaves,
+            AcaciaLeaves,
+            Cactus,
+            TallGrass,
+            DryGrass,
+            Fern,
+            RedFlower,
+            YellowFlower,
+            BlueFlower,
+            RedMushroom,
+            BrownMushroom,
+            DeadBush,
+        ]
+    };
+
+    /// None if no block has this number.
+    pub fn from_number(number: u8) -> Option<Self> {
+        Self::ALL.get(number as usize).copied()
+    }
+
+    /// Small plants: two crossed images that we walk through.
+    pub fn is_plant(self) -> bool {
+        self as u8 >= Self::TallGrass as u8
+    }
+
+    pub fn is_leaves(self) -> bool {
+        (Self::OakLeaves as u8..=Self::AcaciaLeaves as u8).contains(&(self as u8))
+    }
+
+    /// Stops things that move.
+    pub fn is_solid(self) -> bool {
+        !matches!(self, Self::Air | Self::Water) && !self.is_plant()
+    }
+
+    /// Completely hides what is behind.
+    pub fn is_opaque(self) -> bool {
+        self.is_solid() && !self.is_leaves()
+    }
+
+    /// Can be replaced when placing another block there.
+    pub fn is_replaceable(self) -> bool {
+        !self.is_solid()
+    }
+
+    /// Can be pointed at and broken.
+    pub fn is_breakable(self) -> bool {
+        !matches!(self, Self::Air | Self::Water)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_match_blocks() {
+        for (number, block) in Block::ALL.into_iter().enumerate() {
+            assert_eq!(block as usize, number);
+        }
+        assert_eq!(Block::ALL.last(), Some(&Block::DeadBush), "one is missing");
+        assert_eq!(Block::from_number(255), None);
+    }
 }

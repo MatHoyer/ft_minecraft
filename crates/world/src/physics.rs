@@ -1,0 +1,348 @@
+use glam::{DVec3, IVec3};
+
+use crate::{Block, World};
+
+const GRAVITY: f64 = 22.0;
+/// High enough to climb one block, not two.
+const JUMP_SPEED: f64 = 7.4;
+const MAX_FALL_SPEED: f64 = 50.0;
+const SWIM_SPEED: f64 = 2.2;
+const SINK_SPEED: f64 = 0.7;
+/// Water slows walking down.
+const WATER_SLOWDOWN: f64 = 0.7;
+/// Bigger moves are cut into pieces, or they would jump over walls.
+const MAX_STEP: f64 = 0.4;
+/// Keeps bodies from exactly touching blocks, where rounding decides.
+const GAP: f64 = 1e-4;
+
+/// Something that moves, falls and bumps into blocks.
+#[derive(Clone, Copy, Debug)]
+pub struct Body {
+    /// Between the feet.
+    pub position: DVec3,
+    pub velocity: DVec3,
+    pub half_width: f64,
+    pub height: f64,
+    pub on_ground: bool,
+    pub in_water: bool,
+    /// Walked into a wall during the last move.
+    pub blocked: bool,
+}
+
+/// What a body tries to do.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Motion {
+    /// Blocks per second. y only matters when flying.
+    pub walk: DVec3,
+    /// Or swim up.
+    pub jump: bool,
+    pub dive: bool,
+    pub fly: bool,
+}
+
+impl Body {
+    pub fn new(position: DVec3, half_width: f64, height: f64) -> Self {
+        Self {
+            position,
+            velocity: DVec3::ZERO,
+            half_width,
+            height,
+            on_ground: false,
+            in_water: false,
+            blocked: false,
+        }
+    }
+
+    pub fn step(&mut self, world: &World, motion: Motion, seconds: f64) {
+        let middle = self.position + DVec3::Y * self.height * 0.4;
+        self.in_water = world.block(middle.floor().as_ivec3()) == Block::Water;
+
+        // Quickly reach the wanted speed, but let knockback be felt.
+        let slowdown = if self.in_water && !motion.fly {
+            WATER_SLOWDOWN
+        } else {
+            1.0
+        };
+        let grip = 1.0 - (-12.0 * seconds).exp();
+        self.velocity.x += (motion.walk.x * slowdown - self.velocity.x) * grip;
+        self.velocity.z += (motion.walk.z * slowdown - self.velocity.z) * grip;
+
+        if motion.fly {
+            self.velocity.y += (motion.walk.y - self.velocity.y) * grip;
+        } else if self.in_water {
+            let wanted = match (motion.jump, motion.dive) {
+                // Climb out of the water onto the shore.
+                (true, _) if self.blocked => JUMP_SPEED * 0.7,
+                (true, _) => SWIM_SPEED,
+                (_, true) => -SWIM_SPEED,
+                _ => -SINK_SPEED,
+            };
+            self.velocity.y += (wanted - self.velocity.y) * (1.0 - (-6.0 * seconds).exp());
+        } else {
+            if motion.jump && self.on_ground {
+                self.velocity.y = JUMP_SPEED;
+            }
+            self.velocity.y = (self.velocity.y - GRAVITY * seconds).max(-MAX_FALL_SPEED);
+        }
+
+        let travel = self.velocity * seconds;
+        let pieces = (travel.abs().max_element() / MAX_STEP).ceil().max(1.0);
+        self.on_ground = false;
+        self.blocked = false;
+        for _ in 0..pieces as u32 {
+            for axis in [1, 0, 2] {
+                self.slide(world, axis, travel[axis] / pieces);
+            }
+        }
+    }
+
+    /// Moves along one axis, up to the first wall.
+    fn slide(&mut self, world: &World, axis: usize, distance: f64) {
+        if self.velocity[axis] == 0.0 {
+            return;
+        }
+        let mut target = self.position;
+        target[axis] += distance;
+        // A block we are already stuck in must not stop us from leaving it.
+        let hit = self
+            .touched_blocks(target)
+            .find(|block| world.is_solid(*block) && !self.touches(self.position, *block));
+        if let Some(block) = hit {
+            let (below, above) = self.extent(axis);
+            target[axis] = if distance > 0.0 {
+                block[axis] as f64 - above - GAP
+            } else {
+                block[axis] as f64 + 1.0 + below + GAP
+            };
+            self.velocity[axis] = 0.0;
+            if axis == 1 {
+                self.on_ground = distance < 0.0;
+            } else {
+                self.blocked = true;
+            }
+        }
+        self.position = target;
+    }
+
+    /// Distance from the position to each side of the body.
+    fn extent(&self, axis: usize) -> (f64, f64) {
+        if axis == 1 {
+            (0.0, self.height)
+        } else {
+            (self.half_width, self.half_width)
+        }
+    }
+
+    fn corners(&self, position: DVec3) -> (IVec3, IVec3) {
+        let side = DVec3::new(self.half_width, 0.0, self.half_width);
+        (
+            (position - side).floor().as_ivec3(),
+            (position + side + DVec3::Y * self.height)
+                .floor()
+                .as_ivec3(),
+        )
+    }
+
+    fn touched_blocks(&self, position: DVec3) -> impl Iterator<Item = IVec3> + use<> {
+        let (min, max) = self.corners(position);
+        (min.y..=max.y).flat_map(move |y| {
+            (min.z..=max.z).flat_map(move |z| (min.x..=max.x).map(move |x| IVec3::new(x, y, z)))
+        })
+    }
+
+    pub fn touches(&self, position: DVec3, block: IVec3) -> bool {
+        let (min, max) = self.corners(position);
+        block.cmpge(min).all() && block.cmple(max).all()
+    }
+}
+
+/// What a ray hits first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    pub block: IVec3,
+    /// The empty place in front of the face that was hit.
+    pub before: IVec3,
+    pub distance: f64,
+}
+
+impl World {
+    /// Unloaded places are solid, so that nothing falls out of the world, and so
+    /// is everything past the edge: an invisible wall.
+    pub fn is_solid(&self, position: IVec3) -> bool {
+        position.y < 0
+            || position.x.abs() > crate::WORLD_LIMIT
+            || position.z.abs() > crate::WORLD_LIMIT
+            || match position.y < crate::WORLD_HEIGHT {
+                true => self
+                    .chunk(crate::split(position).0)
+                    .is_none_or(|chunk| chunk.get(crate::split(position).1).is_solid()),
+                false => false,
+            }
+    }
+
+    /// The first breakable block along a line. `direction` has length 1.
+    pub fn raycast(&self, start: DVec3, direction: DVec3, max_distance: f64) -> Option<Hit> {
+        let mut block = start.floor().as_ivec3();
+        let step = direction.signum().as_ivec3();
+        let per_block = direction.recip().abs();
+        // Distance along the ray to the next block border, on each axis.
+        let mut next = DVec3::from_array(std::array::from_fn(|i| {
+            let inside = start[i] - block[i] as f64;
+            let left = if step[i] > 0 { 1.0 - inside } else { inside };
+            if direction[i] == 0.0 {
+                f64::INFINITY
+            } else {
+                left * per_block[i]
+            }
+        }));
+        let mut before = block;
+        let mut distance = 0.0;
+        while distance <= max_distance {
+            if self.block(block).is_breakable() && block.y >= 0 {
+                return Some(Hit {
+                    block,
+                    before,
+                    distance,
+                });
+            }
+            let axis = next.min_position();
+            before = block;
+            distance = next[axis];
+            block[axis] += step[axis];
+            next[axis] += per_block[axis];
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Chunk;
+    use glam::IVec2;
+    use std::sync::Arc;
+
+    /// Flat ground whose top is at y = 10.
+    fn flat_world() -> World {
+        let mut world = World::default();
+        let air = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        world.columns.insert(IVec2::ZERO, air);
+        for i in 0..32 * 32 {
+            world.set_block(IVec3::new(i % 32, 9, i / 32), Block::Stone);
+        }
+        world
+    }
+
+    fn simulate(body: &mut Body, world: &World, motion: Motion, seconds: f64) {
+        for _ in 0..(seconds * 60.0) as u32 {
+            body.step(world, motion, 1.0 / 60.0);
+        }
+    }
+
+    fn walk(x: f64) -> Motion {
+        Motion {
+            walk: DVec3::X * x,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn falls_then_walks_at_the_asked_speed_until_a_wall() {
+        let mut world = flat_world();
+        for y in 10..12 {
+            world.set_block(IVec3::new(20, y, 5), Block::Stone);
+        }
+        let mut body = Body::new(DVec3::new(5.5, 15.0, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, Motion::default(), 2.0);
+        assert!(body.on_ground && (body.position.y - 10.0).abs() < 0.01);
+        simulate(&mut body, &world, walk(1.0), 5.0);
+        assert!((body.position.x - 10.5).abs() < 0.2, "{}", body.position);
+        simulate(&mut body, &world, walk(4.0), 5.0);
+        assert!((body.position.x - 19.7).abs() < 0.01 && body.blocked);
+    }
+
+    #[test]
+    fn fast_and_slow_computers_never_cross_walls() {
+        let world = flat_world();
+        for seconds in [0.001, 0.02, 0.1] {
+            let mut body = Body::new(DVec3::new(5.5, 200.0, 5.5), 0.3, 1.8);
+            for _ in 0..(20.0 / seconds) as u32 {
+                body.step(&world, Motion::default(), seconds);
+            }
+            assert!((body.position.y - 10.0).abs() < 0.01, "{}", body.position);
+        }
+    }
+
+    #[test]
+    fn jumps_one_block_but_not_two() {
+        let mut world = flat_world();
+        world.set_block(IVec3::new(8, 10, 5), Block::Stone);
+        let jump = Motion {
+            jump: true,
+            ..walk(1.0)
+        };
+        let mut body = Body::new(DVec3::new(7.0, 10.1, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, jump, 1.5);
+        assert!(body.position.x > 8.0, "{}", body.position);
+
+        world.set_block(IVec3::new(8, 11, 5), Block::Stone);
+        let mut body = Body::new(DVec3::new(7.0, 10.1, 5.5), 0.3, 1.8);
+        simulate(&mut body, &world, jump, 5.0);
+        assert!(body.position.x < 8.0, "{}", body.position);
+    }
+
+    #[test]
+    fn swims_up_and_dives() {
+        let mut world = flat_world();
+        for i in 0..32 * 32 * 10 {
+            world.set_block(IVec3::new(i % 32, 10 + i / 1024, i / 32 % 32), Block::Water);
+        }
+        let mut body = Body::new(DVec3::new(5.5, 12.0, 5.5), 0.3, 1.8);
+        simulate(
+            &mut body,
+            &world,
+            Motion {
+                jump: true,
+                ..walk(0.0)
+            },
+            6.0,
+        );
+        assert!(body.position.y > 18.5, "{}", body.position);
+        simulate(
+            &mut body,
+            &world,
+            Motion {
+                dive: true,
+                ..walk(0.0)
+            },
+            6.0,
+        );
+        assert!(body.position.y < 10.1, "{}", body.position);
+    }
+
+    #[test]
+    fn leaves_the_world_neither_down_nor_sideways() {
+        let world = flat_world();
+        let mut body = Body::new(DVec3::new(5.5, 12.0, 5.5), 0.3, 1.8);
+        let fly = Motion {
+            fly: true,
+            ..walk(-40.0)
+        };
+        simulate(&mut body, &world, fly, 3.0);
+        assert!((body.position.x - 0.3).abs() < 0.01, "{}", body.position);
+    }
+
+    #[test]
+    fn rays_find_the_block_and_the_place_in_front() {
+        let world = flat_world();
+        let start = DVec3::new(5.5, 12.0, 5.5);
+        let hit = world.raycast(start, DVec3::NEG_Y, 5.0).unwrap();
+        assert_eq!(hit.block, IVec3::new(5, 9, 5));
+        assert_eq!(hit.before, IVec3::new(5, 10, 5));
+        assert_eq!(hit.distance, 2.0);
+        assert_eq!(world.raycast(start, DVec3::NEG_Y, 1.5), None);
+        assert_eq!(world.raycast(start, DVec3::Y, 50.0), None);
+        let slanted = DVec3::new(1.0, -1.0, 0.0).normalize();
+        assert_eq!(world.raycast(start, slanted, 5.0).unwrap().before.y, 10);
+    }
+}

@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glam::{DVec3, Vec3};
+use glam::DVec3;
 use winit::{
     application::ApplicationHandler,
     event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, WindowEvent},
@@ -14,12 +14,9 @@ use winit::{
     window::{CursorGrabMode, Fullscreen, Window, WindowId},
 };
 
-use crate::{camera::Camera, gpu::Gpu, renderer::Renderer, terrain::Terrain, ui::Ui};
+use crate::{gpu::Gpu, player::Player, renderer::Renderer, terrain::Terrain, ui::Ui};
 
 const SEED: u32 = 42;
-/// Cubes per second, from the ft_vox subject.
-const SPEED: f32 = 1.0;
-const FAST_MULTIPLIER: f32 = 20.0;
 /// Radians per unit of mouse movement.
 const MOUSE_SENSITIVITY: f32 = 0.002;
 /// After a freeze, don't jump the camera forward by the whole missed time.
@@ -45,7 +42,7 @@ struct Game {
     gpu: Gpu,
     renderer: Renderer,
     terrain: Terrain,
-    camera: Camera,
+    player: Player,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
     held_keys: HashSet<KeyCode>,
     mouse_captured: bool,
@@ -70,7 +67,7 @@ impl Game {
             gpu,
             renderer,
             terrain: Terrain::new(SEED),
-            camera: Camera::new(DVec3::new(0.5, 120.0, 0.5)),
+            player: Player::new(DVec3::new(0.5, 100.0, 0.5)),
             held_keys: HashSet::new(),
             mouse_captured: false,
             show_stats: true,
@@ -83,18 +80,20 @@ impl Game {
         let elapsed = self.last_frame.elapsed();
         self.last_frame = Instant::now();
         self.frame_seconds += (elapsed.as_secs_f32() - self.frame_seconds) * 0.05;
-        self.move_camera(elapsed.min(MAX_FRAME_TIME).as_secs_f32());
+        let seconds = elapsed.min(MAX_FRAME_TIME).as_secs_f64();
+        self.player
+            .update(&self.terrain.world, &self.held_keys, seconds);
         self.terrain.update(
             &self.gpu.device,
             &mut self.renderer.chunks,
-            self.camera.position,
+            self.player.body.position,
         );
 
         let ui = self.ui();
         let Gpu { device, queue, .. } = &self.gpu;
         let drawn = self.gpu.draw(&self.window, |encoder, target| {
             self.renderer
-                .draw(device, queue, encoder, target, &self.camera, &ui);
+                .draw(device, queue, encoder, target, &self.player.camera, &ui);
         });
         if !drawn {
             // Hidden window: vsync no longer slows us down, so don't burn the CPU.
@@ -105,9 +104,12 @@ impl Game {
 
     fn ui(&self) -> Ui {
         let mut ui = Ui::new(self.gpu.config.width, self.gpu.config.height);
+        if self.player.is_under_water(&self.terrain.world) {
+            ui.rectangle(0.0, 0.0, ui.width, ui.height, [10, 50, 120, 120]);
+        }
         if self.show_stats {
             let stats = self.renderer.chunks.stats();
-            let position = self.camera.position.floor();
+            let position = self.player.camera.position.floor();
             let lines = [
                 format!("{:.0} FPS", 1.0 / self.frame_seconds),
                 format!("{} triangles", stats.triangles),
@@ -120,21 +122,6 @@ impl Game {
             }
         }
         ui
-    }
-
-    fn move_camera(&mut self, seconds: f32) {
-        let axis = |positive, negative| {
-            self.held_keys.contains(&positive) as i8 as f32
-                - self.held_keys.contains(&negative) as i8 as f32
-        };
-        let direction = Vec3::new(
-            axis(KeyCode::KeyD, KeyCode::KeyA),
-            axis(KeyCode::Space, KeyCode::ShiftLeft),
-            axis(KeyCode::KeyW, KeyCode::KeyS),
-        );
-        let fast = self.held_keys.contains(&KeyCode::ControlLeft);
-        let speed = if fast { SPEED * FAST_MULTIPLIER } else { SPEED };
-        self.camera.travel(direction, speed * seconds);
     }
 
     fn key(&mut self, key: KeyCode, pressed: bool) {
@@ -154,6 +141,7 @@ impl Game {
                 };
                 self.window.set_fullscreen(fullscreen);
             }
+            KeyCode::KeyF => self.player.flying = !self.player.flying,
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {}
         }
@@ -226,7 +214,8 @@ impl ApplicationHandler for App {
         if let (Some(game), DeviceEvent::MouseMotion { delta: (x, y) }) = (&mut self.game, event)
             && game.mouse_captured
         {
-            game.camera
+            game.player
+                .camera
                 .turn(x as f32 * MOUSE_SENSITIVITY, -y as f32 * MOUSE_SENSITIVITY);
         }
     }

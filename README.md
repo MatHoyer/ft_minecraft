@@ -18,8 +18,10 @@ cargo run --release
 | Click / Escape | Capture / release the mouse |
 | Mouse | Look around |
 | W A S D (by position: Z Q S D on AZERTY) | Move |
-| Space / Left Shift | Up / down |
-| Left Ctrl | 20x speed |
+| Space | Jump, swim up, fly up |
+| Left Shift | Dive, fly down |
+| Left Ctrl | Sprint: 2x speed |
+| F | Fly, 20x faster than walking |
 | F3 | Show or hide the stats |
 | F11 | Fullscreen on or off |
 

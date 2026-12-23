@@ -156,7 +156,7 @@ fn terrain_loads_around_the_camera_and_unloads_behind_it() {
     let generator = Generator::new(42);
     let cave = (0..200_000)
         .map(|i| IVec3::new(i % 100, 20 + i / 10_000, i / 100 % 100))
-        .find(|p| (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z)))
+        .find(|p| (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z, generator.ground(p.x, p.z))))
         .unwrap();
     for (name, position, turn) in [
         ("terrain_near", DVec3::new(0.5, 130.0, 0.5), (0.5, -0.1)),

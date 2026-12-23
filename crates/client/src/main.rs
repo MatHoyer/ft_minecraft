@@ -5,6 +5,7 @@ mod font;
 mod frustum;
 mod gpu;
 mod mesh;
+mod player;
 #[cfg(test)]
 mod render_tests;
 mod renderer;

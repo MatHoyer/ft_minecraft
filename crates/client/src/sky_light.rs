@@ -1,5 +1,5 @@
 use glam::{IVec2, IVec3};
-use world::{Block, CHUNK_SIZE, WORLD_HEIGHT, World};
+use world::{CHUNK_SIZE, WORLD_HEIGHT, World};
 
 /// How far under the ground the light of the sky fades away.
 const FADE_BLOCKS: f32 = 14.0;
@@ -31,7 +31,7 @@ impl SkyLight {
             };
             let mut position = IVec3::new(origin.x + x, WORLD_HEIGHT, origin.y + z);
             while position.y > 0 {
-                if world.block(position - IVec3::Y) != Block::Air {
+                if world.block(position - IVec3::Y).is_opaque() {
                     break;
                 }
                 position.y -= 1;

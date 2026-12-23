@@ -1,5 +1,6 @@
 mod block;
 mod chunk;
+mod physics;
 mod pool;
 
 use std::{collections::HashMap, sync::Arc};
@@ -8,6 +9,7 @@ use glam::{IVec2, IVec3, Vec3Swizzles};
 
 pub use block::Block;
 pub use chunk::Chunk;
+pub use physics::{Body, Hit, Motion};
 pub use pool::{Pool, background_threads};
 
 /// Chunks are cubes of this many blocks per side.
@@ -16,6 +18,10 @@ pub const CHUNK_VOLUME: usize = CHUNK_SIZE.pow(3) as usize;
 /// Chunks are always loaded by full columns, from the bottom to the top.
 pub const COLUMN_CHUNKS: usize = 8;
 pub const WORLD_HEIGHT: i32 = CHUNK_SIZE * COLUMN_CHUNKS as i32;
+/// Water fills everything up to this height, included.
+pub const SEA_LEVEL: i32 = 64;
+/// The world is 5 million blocks wide on each axis, centered on 0.
+pub const WORLD_LIMIT: i32 = 2_500_000;
 /// How many columns away we see. The subject asks for 260 blocks.
 pub const VIEW_COLUMNS: i32 = 9;
 

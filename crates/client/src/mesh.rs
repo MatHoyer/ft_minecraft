@@ -1,7 +1,7 @@
 use glam::IVec3;
 use world::{Block, CHUNK_SIZE, Chunk, World};
 
-use crate::{sky_light::SkyLight, textures::Texture};
+use crate::{sky_light::SkyLight, textures::block_layer};
 
 /// 8 bytes, because there will be millions of these.
 #[repr(C)]
@@ -9,50 +9,53 @@ use crate::{sky_light::SkyLight, textures::Texture};
 pub struct Vertex {
     /// Inside the chunk, from 0 to CHUNK_SIZE.
     pub position: [u8; 3],
+    /// Layer of the texture array.
     pub texture: u8,
-    /// These four are 0 to 255 here, and 0.0 to 1.0 in the shader.
+    /// 0 or 1.
     pub uv: [u8; 2],
-    pub light: u8,
-    /// How much of the sky's light gets there. Low in caves.
+    /// Index in FACES, or one of the special values below.
+    pub face: u8,
+    /// How much of the sky's light gets there, up to 255. Low in caves.
     pub sky: u8,
 }
+
+const PLANT: u8 = 6;
+/// Added to the face for the corners at the surface of water: it is a bit
+/// lower than a full block.
+const WATER_SURFACE: u8 = 8;
 
 struct Face {
     out: IVec3,
     /// Directions of the texture's right and up.
     right: IVec3,
     up: IVec3,
-    light: u8,
 }
 
+/// The shaders rely on this order.
 const FACES: [Face; 6] = [
-    face(IVec3::Y, IVec3::X, IVec3::NEG_Z, 255),
-    face(IVec3::NEG_Y, IVec3::X, IVec3::Z, 102),
-    face(IVec3::X, IVec3::NEG_Z, IVec3::Y, 153),
-    face(IVec3::NEG_X, IVec3::Z, IVec3::Y, 153),
-    face(IVec3::Z, IVec3::X, IVec3::Y, 204),
-    face(IVec3::NEG_Z, IVec3::NEG_X, IVec3::Y, 204),
+    face(IVec3::Y, IVec3::X, IVec3::NEG_Z),
+    face(IVec3::NEG_Y, IVec3::X, IVec3::Z),
+    face(IVec3::X, IVec3::NEG_Z, IVec3::Y),
+    face(IVec3::NEG_X, IVec3::Z, IVec3::Y),
+    face(IVec3::Z, IVec3::X, IVec3::Y),
+    face(IVec3::NEG_Z, IVec3::NEG_X, IVec3::Y),
 ];
 
-const fn face(out: IVec3, right: IVec3, up: IVec3, light: u8) -> Face {
-    Face {
-        out,
-        right,
-        up,
-        light,
-    }
+const fn face(out: IVec3, right: IVec3, up: IVec3) -> Face {
+    Face { out, right, up }
 }
 
 #[derive(Default)]
 pub struct Mesh {
-    pub vertices: Vec<Vertex>,
+    pub solid: Vec<Vertex>,
+    /// Apart, because we see through it: it must be drawn after the rest.
+    pub water: Vec<Vertex>,
     /// How many cubes have at least one visible face.
     pub cubes: u32,
 }
 
-/// The faces of a chunk that touch air, 4 corners each. Corners go
-/// counter-clockwise seen from outside: that is how the GPU knows which side
-/// of a triangle to skip.
+/// The visible faces of a chunk, 4 corners each. Corners go counter-clockwise
+/// seen from outside: that is how the GPU knows which side of a triangle to skip.
 pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mesh {
     let mut mesh = Mesh::default();
     let Some(chunk) = world.chunk(chunk_position) else {
@@ -70,6 +73,7 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
             world.block(origin + local)
         }
     };
+    let light_at = |local: IVec3| light.at(local.with_y(origin.y + local.y));
     for y in 0..CHUNK_SIZE {
         for z in 0..CHUNK_SIZE {
             for x in 0..CHUNK_SIZE {
@@ -78,17 +82,36 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
                 if block == Block::Air {
                     continue;
                 }
+                if block.is_plant() {
+                    add_plant(&mut mesh.solid, local, block, light_at(local));
+                    mesh.cubes += 1;
+                    continue;
+                }
+                let is_water = block == Block::Water;
+                let at_surface = is_water && block_at(local + IVec3::Y) != Block::Water;
                 let mut exposed = false;
-                for face in &FACES {
-                    if block_at(local + face.out) == Block::Air {
-                        add_face(
-                            &mut mesh.vertices,
-                            local,
-                            block,
-                            face,
-                            light.at(local + face.out + IVec3::Y * origin.y),
-                        );
-                        exposed = true;
+                for (index, face) in FACES.iter().enumerate() {
+                    let neighbour = block_at(local + face.out);
+                    if neighbour.is_opaque() || neighbour == block {
+                        continue;
+                    }
+                    exposed = true;
+                    let vertices = if is_water {
+                        &mut mesh.water
+                    } else {
+                        &mut mesh.solid
+                    };
+                    for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+                        let from_center =
+                            face.out + face.right * (2 * u - 1) + face.up * (2 * v - 1);
+                        let lowered = at_surface && from_center.y > 0;
+                        vertices.push(Vertex {
+                            position: (local + (from_center + 1) / 2).to_array().map(|n| n as u8),
+                            texture: block_layer(block, face.out),
+                            uv: [u as u8, 1 - v as u8],
+                            face: index as u8 + lowered as u8 * WATER_SURFACE,
+                            sky: light_at(local + face.out),
+                        });
                     }
                 }
                 mesh.cubes += exposed as u32;
@@ -98,18 +121,25 @@ pub fn chunk_mesh(world: &World, chunk_position: IVec3, light: &SkyLight) -> Mes
     mesh
 }
 
-fn add_face(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, face: &Face, sky: u8) {
-    let texture = Texture::of(block, face.out) as u8;
-    for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
-        let from_center = face.out + face.right * (2 * u - 1) + face.up * (2 * v - 1);
-        let position = local + (from_center + 1) / 2;
-        vertices.push(Vertex {
-            position: position.to_array().map(|n| n as u8),
-            texture,
-            uv: [u as u8 * 255, (1 - v) as u8 * 255],
-            light: face.light,
-            sky,
-        });
+/// Two crossed images, each visible from both sides.
+fn add_plant(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, sky: u8) {
+    let texture = block_layer(block, IVec3::X);
+    for (from, to) in [
+        ((0, 0), (1, 1)),
+        ((1, 1), (0, 0)),
+        ((1, 0), (0, 1)),
+        ((0, 1), (1, 0)),
+    ] {
+        for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
+            let (x, z) = if u == 0 { from } else { to };
+            vertices.push(Vertex {
+                position: (local + IVec3::new(x, v, z)).to_array().map(|n| n as u8),
+                texture,
+                uv: [u, 1 - v as u8],
+                face: PLANT,
+                sky,
+            });
+        }
     }
 }
 
@@ -139,7 +169,7 @@ mod tests {
     #[test]
     fn every_face_of_a_lone_block_faces_outward() {
         let world = world_with([IVec3::splat(31)]);
-        let vertices = mesh(&world, IVec3::ZERO).vertices;
+        let vertices = mesh(&world, IVec3::ZERO).solid;
         assert_eq!(vertices.len(), 6 * 4);
         for corners in vertices.chunks(4) {
             let [a, b, c, d] =
@@ -153,14 +183,25 @@ mod tests {
     #[test]
     fn faces_between_two_chunks_are_hidden() {
         let world = world_with([IVec3::new(-1, 5, 0), IVec3::new(0, 5, 0)]);
-        assert_eq!(mesh(&world, IVec3::NEG_X).vertices.len() / 4, 5);
-        assert_eq!(mesh(&world, IVec3::ZERO).vertices.len() / 4, 5);
+        assert_eq!(mesh(&world, IVec3::NEG_X).solid.len() / 4, 5);
+        assert_eq!(mesh(&world, IVec3::ZERO).solid.len() / 4, 5);
+    }
+
+    #[test]
+    fn water_only_shows_where_it_meets_air() {
+        let mut world = world_with([IVec3::new(5, 5, 5)]);
+        for y in [6, 7] {
+            world.set_block(IVec3::new(5, y, 5), Block::Water);
+        }
+        let mesh = mesh(&world, IVec3::ZERO);
+        assert_eq!(mesh.solid.len() / 4, 6, "stone is visible through water");
+        assert_eq!(mesh.water.len() / 4, 4 + 5);
     }
 
     #[test]
     fn a_full_chunk_only_shows_its_outside() {
         let blocks = (0..CHUNK_SIZE.pow(3)).map(|i| IVec3::new(i % 32, 32 + i / 32 % 32, i / 1024));
         let world = world_with(blocks);
-        assert_eq!(mesh(&world, IVec3::Y).vertices.len() / 4, 6 * 32 * 32);
+        assert_eq!(mesh(&world, IVec3::Y).solid.len() / 4, 6 * 32 * 32);
     }
 }

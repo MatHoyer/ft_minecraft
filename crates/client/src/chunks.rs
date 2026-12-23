@@ -15,7 +15,8 @@ const MAX_FACES_PER_CHUNK: u32 = CHUNK_VOLUME as u32 / 2 * 6;
 
 /// Draws the chunks of the world.
 pub struct Chunks {
-    pipeline: wgpu::RenderPipeline,
+    solid: wgpu::RenderPipeline,
+    water: wgpu::RenderPipeline,
     /// Every face is 2 triangles over 4 corners, so all chunks share these.
     indices: wgpu::Buffer,
     meshes: HashMap<IVec3, GpuMesh>,
@@ -33,10 +34,15 @@ pub struct Stats {
 }
 
 struct GpuMesh {
-    vertices: wgpu::Buffer,
     chunk_position: wgpu::Buffer,
-    index_count: u32,
+    solid: Option<Faces>,
+    water: Option<Faces>,
     cubes: u32,
+}
+
+struct Faces {
+    vertices: wgpu::Buffer,
+    index_count: u32,
 }
 
 impl Chunks {
@@ -45,45 +51,57 @@ impl Chunks {
         layouts: &[&wgpu::BindGroupLayout],
         format: wgpu::TextureFormat,
     ) -> Self {
-        let pipeline = gpu::create_pipeline(
-            device,
-            PipelineOptions {
-                label: "chunks",
-                source: concat!(
-                    include_str!("shaders/view.wgsl"),
-                    include_str!("shaders/chunks.wgsl")
-                )
-                .into(),
-                layouts,
-                buffers: &[
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<Vertex>() as u64,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4],
+        let create = |label, fragment, cull_mode, writes_depth, blend| {
+            gpu::create_pipeline(
+                device,
+                PipelineOptions {
+                    label,
+                    source: concat!(
+                        include_str!("shaders/view.wgsl"),
+                        include_str!("shaders/chunks.wgsl")
+                    )
+                    .into(),
+                    fragment,
+                    layouts,
+                    buffers: &[
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: size_of::<Vertex>() as u64,
+                            step_mode: wgpu::VertexStepMode::Vertex,
+                            attributes: &wgpu::vertex_attr_array![0 => Uint8x4, 1 => Uint8x4],
+                        }),
+                        Some(wgpu::VertexBufferLayout {
+                            array_stride: size_of::<IVec3>() as u64,
+                            step_mode: wgpu::VertexStepMode::Instance,
+                            attributes: &wgpu::vertex_attr_array![2 => Sint32x3],
+                        }),
+                    ],
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend,
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                    depth: Some(wgpu::DepthStencilState {
+                        format: DEPTH_FORMAT,
+                        depth_write_enabled: Some(writes_depth),
+                        depth_compare: Some(wgpu::CompareFunction::Greater),
+                        stencil: Default::default(),
+                        bias: Default::default(),
                     }),
-                    Some(wgpu::VertexBufferLayout {
-                        array_stride: size_of::<IVec3>() as u64,
-                        step_mode: wgpu::VertexStepMode::Instance,
-                        attributes: &wgpu::vertex_attr_array![2 => Sint32x3],
-                    }),
-                ],
-                targets: &[Some(format.into())],
-                depth: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
-            },
-        );
+                    cull_mode,
+                    ..Default::default()
+                },
+            )
+        };
+        let solid = create("chunks", "fragment", Some(wgpu::Face::Back), true, None);
+        // Both sides, to see the surface from under water.
+        let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+        let water = create("water", "fragment_water", None, false, blend);
         let indices: Vec<u32> = (0..MAX_FACES_PER_CHUNK)
             .flat_map(|face| [0, 1, 2, 0, 2, 3].map(|corner| face * 4 + corner))
             .collect();
         Self {
-            pipeline,
+            solid,
+            water,
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("face indices"),
                 contents: bytemuck::cast_slice(&indices),
@@ -96,25 +114,28 @@ impl Chunks {
     }
 
     pub fn insert(&mut self, device: &wgpu::Device, chunk_position: IVec3, mesh: &Mesh) {
-        if mesh.vertices.is_empty() {
+        if mesh.solid.is_empty() && mesh.water.is_empty() {
             self.meshes.remove(&chunk_position);
             return;
         }
-        let buffer = |label, contents| {
+        let buffer = |label: &str, contents: &[u8]| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
                 contents,
                 usage: wgpu::BufferUsages::VERTEX,
             })
         };
+        let faces = |vertices: &[Vertex]| {
+            (!vertices.is_empty()).then(|| Faces {
+                vertices: buffer("chunk vertices", bytemuck::cast_slice(vertices)),
+                index_count: vertices.len() as u32 / 4 * 6,
+            })
+        };
         let mesh = GpuMesh {
-            vertices: buffer("chunk vertices", bytemuck::cast_slice(&mesh.vertices)),
-            chunk_position: buffer(
-                "chunk position",
-                bytemuck::cast_slice(&chunk_position.to_array()),
-            ),
+            chunk_position: buffer("chunk position", bytemuck::bytes_of(&chunk_position)),
+            solid: faces(&mesh.solid),
+            water: faces(&mesh.water),
             cubes: mesh.cubes,
-            index_count: mesh.vertices.len() as u32 / 4 * 6,
         };
         self.meshes.insert(chunk_position, mesh);
     }
@@ -133,7 +154,9 @@ impl Chunks {
         for (_, mesh) in self.visible() {
             stats.chunks += 1;
             stats.cubes += mesh.cubes;
-            stats.triangles += mesh.index_count / 3;
+            for faces in [&mesh.solid, &mesh.water].into_iter().flatten() {
+                stats.triangles += faces.index_count / 3;
+            }
         }
         stats
     }
@@ -147,12 +170,24 @@ impl Chunks {
 
     /// The view and the block textures must already be bound.
     pub fn draw(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_pipeline(&self.pipeline);
+        pass.set_pipeline(&self.solid);
+        self.draw_faces(pass, |mesh| mesh.solid.as_ref());
+    }
+
+    /// After everything else, because we see through it.
+    pub fn draw_water(&self, pass: &mut wgpu::RenderPass) {
+        pass.set_pipeline(&self.water);
+        self.draw_faces(pass, |mesh| mesh.water.as_ref());
+    }
+
+    fn draw_faces(&self, pass: &mut wgpu::RenderPass, faces: impl Fn(&GpuMesh) -> Option<&Faces>) {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for (_, mesh) in self.visible() {
-            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-            pass.set_vertex_buffer(1, mesh.chunk_position.slice(..));
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
+            if let Some(faces) = faces(mesh) {
+                pass.set_vertex_buffer(0, faces.vertices.slice(..));
+                pass.set_vertex_buffer(1, mesh.chunk_position.slice(..));
+                pass.draw_indexed(0..faces.index_count, 0, 0..1);
+            }
         }
     }
 }

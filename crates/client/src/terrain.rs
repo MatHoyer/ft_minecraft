@@ -18,7 +18,7 @@ const MAX_UPLOADS_PER_FRAME: usize = 4;
 
 enum Done {
     Generated(IVec2, Column),
-    Meshed(IVec2, [Mesh; COLUMN_CHUNKS]),
+    Meshed(IVec2, Box<[Mesh; COLUMN_CHUNKS]>),
 }
 
 /// Loads the world around the camera, in the background.
@@ -120,7 +120,7 @@ impl Terrain {
                     let meshes = std::array::from_fn(|y| {
                         chunk_mesh(&world, IVec3::new(position.x, y as i32, position.y), &light)
                     });
-                    Done::Meshed(position, meshes)
+                    Done::Meshed(position, Box::new(meshes))
                 });
             }
         }

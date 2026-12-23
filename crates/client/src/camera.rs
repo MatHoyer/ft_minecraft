@@ -12,8 +12,8 @@ const MAX_PITCH: f32 = 89.9 * std::f32::consts::PI / 180.0;
 pub struct Camera {
     /// f64, because f32 is only precise to half a cube 5 million cubes away.
     pub position: DVec3,
-    yaw: f32,
-    pitch: f32,
+    pub yaw: f32,
+    pub pitch: f32,
 }
 
 impl Camera {
@@ -31,25 +31,30 @@ impl Camera {
         self.pitch = (self.pitch + pitch).clamp(-MAX_PITCH, MAX_PITCH);
     }
 
-    /// Moves relative to where the camera faces: x = right, y = up, z = forward.
-    /// Going forward stays horizontal even when looking up or down.
-    pub fn travel(&mut self, direction: Vec3, distance: f32) {
-        let forward = Vec3::new(self.yaw.sin(), 0.0, -self.yaw.cos());
-        let right = Vec3::new(self.yaw.cos(), 0.0, self.yaw.sin());
-        let step = right * direction.x + Vec3::Y * direction.y + forward * direction.z;
-        self.position += (step.normalize_or_zero() * distance).as_dvec3();
+    /// Turns a direction relative to where the camera faces (x = right, y = up,
+    /// z = forward) into one in the world, of length 1 or 0.
+    /// Forward stays horizontal even when looking up or down.
+    pub fn direction_of(&self, relative: DVec3) -> DVec3 {
+        let (sin, cos) = (self.yaw as f64).sin_cos();
+        let forward = DVec3::new(sin, 0.0, -cos);
+        let right = DVec3::new(cos, 0.0, sin);
+        (right * relative.x + DVec3::Y * relative.y + forward * relative.z).normalize_or_zero()
+    }
+
+    /// What the center of the screen points at. Length 1.
+    pub fn look(&self) -> Vec3 {
+        Vec3::new(
+            self.yaw.sin() * self.pitch.cos(),
+            self.pitch.sin(),
+            -self.yaw.cos() * self.pitch.cos(),
+        )
     }
 
     /// World to screen, for an object placed at `origin` in the world.
     /// The subtraction happens in f64, so the GPU only sees small numbers.
     pub fn matrix_for(&self, origin: DVec3, aspect: f32) -> Mat4 {
-        let look = Vec3::new(
-            self.yaw.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            -self.yaw.cos() * self.pitch.cos(),
-        );
         perspective_infinite_reverse(FOV_DEGREES.to_radians(), aspect, NEAR)
-            * look_to_mat4(Vec3::ZERO, look, Vec3::Y)
+            * look_to_mat4(Vec3::ZERO, self.look(), Vec3::Y)
             * Mat4::from_translation((origin - self.position).as_vec3())
     }
 }
@@ -59,11 +64,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn turning_right_then_going_forward_moves_along_x() {
+    fn turning_right_then_going_forward_goes_along_x() {
         let mut camera = Camera::new(DVec3::ZERO);
         camera.turn(std::f32::consts::FRAC_PI_2, 1.0);
-        camera.travel(Vec3::Z, 3.0);
-        assert!(camera.position.distance(DVec3::new(3.0, 0.0, 0.0)) < 1e-5);
+        assert!(camera.direction_of(DVec3::Z).distance(DVec3::X) < 1e-6);
     }
 
     #[test]

@@ -143,6 +143,7 @@ impl Renderer {
         self.chunks.draw(&mut pass);
         pass.set_pipeline(&self.sky);
         pass.draw(0..3, 0..1);
+        self.chunks.draw_water(&mut pass);
         drop(pass);
 
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
