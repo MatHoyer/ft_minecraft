@@ -250,10 +250,10 @@ wire! {
             gliding: bool,
             sitting: bool,
         },
-        Zombie { },
+        Zombie { gear: Gear },
         /// Swells when about to explode.
         Creeper { swelling: bool, charged: bool },
-        Skeleton { },
+        Skeleton { gear: Gear },
         /// Nothing in hand, or a potion while drinking.
         Witch { held: Block },
         Spider { },
@@ -291,13 +291,13 @@ wire! {
         ChestMinecart { },
         Silverfish { },
         /// A skeleton of the snow, a zombie of the desert, and a spider of mines.
-        Stray { },
-        Husk { },
+        Stray { gear: Gear },
+        Husk { gear: Gear },
         CaveSpider { },
         /// On a wall. `turn` is in eighths.
         Frame { held: Block, turn: u8 },
         ArmorStand { held: Block, armor: Armor },
-        Drowned { },
+        Drowned { gear: Gear },
         Trident { },
     }
 }
@@ -323,6 +323,13 @@ wire! {
         pub chestplate: Block,
         pub leggings: Block,
         pub boots: Block,
+    }
+
+    /// Of a monster. Small ones are young.
+    pub struct Gear {
+        pub held: Block,
+        pub armor: Armor,
+        pub young: bool,
     }
 
     /// By a potion.
@@ -366,6 +373,35 @@ pub fn seat(yaw: f32, ahead: f32) -> DVec3 {
 
 /// Nobody: a swing that hits nothing.
 pub const NO_TARGET: u32 = 0;
+
+impl EntityKind {
+    /// Of the monsters that can have some.
+    pub fn gear(&self) -> Option<&Gear> {
+        match self {
+            Self::Zombie { gear }
+            | Self::Husk { gear }
+            | Self::Drowned { gear }
+            | Self::Skeleton { gear }
+            | Self::Stray { gear } => Some(gear),
+            _ => None,
+        }
+    }
+}
+
+impl Default for Gear {
+    fn default() -> Self {
+        Self {
+            held: Block::Air,
+            armor: Armor {
+                helmet: Block::Air,
+                chestplate: Block::Air,
+                leggings: Block::Air,
+                boots: Block::Air,
+            },
+            young: false,
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {

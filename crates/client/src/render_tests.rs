@@ -7,7 +7,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
-use protocol::{Armor, Entity, EntityKind, Species};
+use protocol::{Armor, Entity, EntityKind, Gear, Species};
 use world::{Block, CHUNK_SIZE, Chunk, Dyed, World, columns_around};
 use worldgen::Generator;
 
@@ -458,7 +458,9 @@ fn creatures_and_broken_blocks_are_drawn() {
                 boots: Block::LeatherBoots,
             },
         },
-        EntityKind::Zombie {},
+        EntityKind::Zombie {
+            gear: Gear::default(),
+        },
         EntityKind::Creeper {
             swelling: false,
             charged: false,
@@ -473,7 +475,9 @@ fn creatures_and_broken_blocks_are_drawn() {
         animal(Species::Villager { job: 0 }, false),
         animal(Species::Villager { job: 4 }, false),
         animal(Species::Golem {}, false),
-        EntityKind::Skeleton {},
+        EntityKind::Skeleton {
+            gear: Gear::default(),
+        },
         EntityKind::Spider {},
         EntityKind::Slime { size: 2 },
         EntityKind::Enderman {
@@ -892,6 +896,21 @@ fn a_wither_is_drawn() {
     let mut camera = Camera::new(ground(0, 2, 0).as_dvec3());
     camera.turn(0.0, -0.05);
     build(&mut terrain, &device, &mut renderer, camera.position);
+    let small = Gear {
+        held: Block::IronSword,
+        young: true,
+        ..Gear::default()
+    };
+    let knight = Gear {
+        held: Block::Trident,
+        armor: Armor {
+            helmet: Block::GoldHelmet,
+            chestplate: Block::IronChestplate,
+            leggings: Block::Air,
+            boots: Block::LeatherBoots,
+        },
+        young: false,
+    };
     let swimmer = |species| EntityKind::Animal {
         species,
         shorn: false,
@@ -914,13 +933,42 @@ fn a_wither_is_drawn() {
         entity(1, EntityKind::Wither { growing: false }, 0.0, -6.0),
         entity(2, EntityKind::Wither { growing: true }, 4.5, -9.0),
         entity(3, EntityKind::WitherSkeleton {}, 2.5, -5.0),
-        entity(4, EntityKind::Skeleton {}, 3.8, -5.0),
+        entity(
+            4,
+            EntityKind::Skeleton {
+                gear: knight.clone(),
+            },
+            3.8,
+            -5.0,
+        ),
         entity(5, EntityKind::Skull {}, -1.0, -3.0),
-        entity(6, EntityKind::Stray {}, -1.4, -4.0),
-        entity(7, EntityKind::Husk {}, -2.4, -4.0),
+        entity(
+            6,
+            EntityKind::Stray {
+                gear: Gear::default(),
+            },
+            -1.4,
+            -4.0,
+        ),
+        entity(
+            7,
+            EntityKind::Husk {
+                gear: Gear::default(),
+            },
+            -2.4,
+            -4.0,
+        ),
         entity(8, EntityKind::CaveSpider {}, 0.4, -3.2),
         entity(9, EntityKind::Spider {}, 1.7, -3.8),
-        entity(10, EntityKind::Drowned {}, -3.4, -4.4),
+        entity(
+            10,
+            EntityKind::Drowned {
+                gear: knight.clone(),
+            },
+            -3.4,
+            -4.4,
+        ),
+        entity(15, EntityKind::Zombie { gear: small }, -2.6, -3.0),
         entity(14, EntityKind::Trident {}, -1.6, -2.4),
         entity(11, swimmer(Species::Squid {}), 1.0, -2.6),
         entity(12, swimmer(Species::Fish { coat: 0 }), -0.35, -2.7),

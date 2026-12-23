@@ -921,6 +921,10 @@ impl Boxes {
                 self.heart(position + Vec3::Y * height, creature.age, light);
             }
         }
+        let gear = creature.kind.gear();
+        if gear.is_some_and(|gear| gear.young) {
+            feet *= Mat4::from_scale(Vec3::splat(0.52));
+        }
         if let EntityKind::WitherSkeleton {} = creature.kind {
             feet *= Mat4::from_scale(Vec3::splat(1.27));
         }
@@ -932,9 +936,9 @@ impl Boxes {
         }
         let tint = match creature.kind {
             _ if creature.is_hurt() => HURT_TINT,
-            EntityKind::Stray {} => [176, 206, 222],
+            EntityKind::Stray { .. } => [176, 206, 222],
             EntityKind::CaveSpider {} => [120, 190, 210],
-            EntityKind::Drowned {} => [150, 214, 226],
+            EntityKind::Drowned { .. } => [150, 214, 226],
             _ => NO_TINT,
         };
         let is_gliding = matches!(creature.kind, EntityKind::Player { gliding: true, .. });
@@ -2019,7 +2023,9 @@ impl Boxes {
                     part(neck, [-half, 0.0, -half], [half, half * 2.0, half], face);
                 }
             }
-            EntityKind::Skeleton {} | EntityKind::Stray {} | EntityKind::WitherSkeleton {} => {
+            EntityKind::Skeleton { .. }
+            | EntityKind::Stray { .. }
+            | EntityKind::WitherSkeleton {} => {
                 let is_dark = matches!(creature.kind, EntityKind::WitherSkeleton {});
                 let (bone, rib, face, held) = match is_dark {
                     true => {
@@ -2059,7 +2065,7 @@ impl Boxes {
                     Vec3::new(0.22, 1.37, 0.1),
                     look(rib, rib),
                 );
-                if let EntityKind::Stray {} = creature.kind {
+                if let EntityKind::Stray { .. } = creature.kind {
                     // What is left of a coat, and a hood.
                     let cloth = plain([54, 72, 84]);
                     self.part(
@@ -2086,6 +2092,10 @@ impl Boxes {
                     * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
                     * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
                 self.item(hand, held, 0.8, light);
+                if let Some(gear) = gear {
+                    let angles = [step, -step, 1.3, 1.45];
+                    self.armor(&gear.armor, feet, head, angles, light);
+                }
             }
             EntityKind::Witch { held } => {
                 let robe = Look {
@@ -2273,17 +2283,17 @@ impl Boxes {
                 );
             }
             EntityKind::Player { .. }
-            | EntityKind::Zombie {}
-            | EntityKind::Husk {}
-            | EntityKind::Drowned {}
+            | EntityKind::Zombie { .. }
+            | EntityKind::Husk { .. }
+            | EntityKind::Drowned { .. }
             | EntityKind::Piglin { .. } => {
                 let is_piglin = matches!(creature.kind, EntityKind::Piglin { .. });
-                let is_husk = matches!(creature.kind, EntityKind::Husk {});
+                let is_husk = matches!(creature.kind, EntityKind::Husk { .. });
                 let is_zombie = is_piglin
                     || is_husk
                     || matches!(
                         creature.kind,
-                        EntityKind::Zombie {} | EntityKind::Drowned {}
+                        EntityKind::Zombie { .. } | EntityKind::Drowned { .. }
                     );
                 let (face, back, arm, shirt) = if is_piglin {
                     let hide = Skin::PiglinHide;
@@ -2303,9 +2313,9 @@ impl Boxes {
                 };
                 // Zombies keep their arms in front of them.
                 let arms = match creature.kind {
-                    EntityKind::Zombie {}
-                    | EntityKind::Husk {}
-                    | EntityKind::Drowned {}
+                    EntityKind::Zombie { .. }
+                    | EntityKind::Husk { .. }
+                    | EntityKind::Drowned { .. }
                     | EntityKind::Piglin { angry: true } => 1.4,
                     _ => 0.0,
                 };
@@ -2337,6 +2347,9 @@ impl Boxes {
                         (held, 1.0, guards && in_right),
                         (other, -1.0, guards && !in_right),
                     ];
+                }
+                if let Some(gear) = gear {
+                    in_hands[0].0 = gear.held;
                 }
                 if !is_hidden {
                     limb(-0.13, 0.72, 0.0, legs_step[0], 0.12, 0.72, legs);
@@ -2394,7 +2407,11 @@ impl Boxes {
                         hide,
                     );
                 }
-                if let EntityKind::Player { armor, .. } = &creature.kind {
+                let armor = match &creature.kind {
+                    EntityKind::Player { armor, .. } => Some(armor),
+                    _ => gear.map(|gear| &gear.armor),
+                };
+                if let Some(armor) = armor {
                     let angles = [legs_step[0], legs_step[1], left, right];
                     self.armor(armor, feet, head, angles, light);
                     if armor.chestplate == Block::Elytra {

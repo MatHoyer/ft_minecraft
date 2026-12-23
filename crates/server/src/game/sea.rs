@@ -43,8 +43,9 @@ impl Game {
             let can_drown = monsters.count() < MAX_MONSTERS && self.is_dark(place);
             if can_drown && luck.is_multiple_of(4) {
                 let id = self.new_id();
-                self.monsters
-                    .push(Monster::new(id, MonsterKind::Drowned, place));
+                let drowned = Monster::new(id, MonsterKind::Drowned, place);
+                let drowned = drowned.with_gear(self.luck());
+                self.monsters.push(drowned);
                 continue;
             }
             let swimmers = self.animals.iter().filter(|a| a.is_passing());

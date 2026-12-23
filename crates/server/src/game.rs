@@ -2343,6 +2343,7 @@ impl Game {
         let cats: Vec<DVec3> = cats.map(|cat| cat.body.position).collect();
         let mut deeds = Vec::new();
         let mut left = Vec::new();
+        let mut spoils = Vec::new();
         self.monsters.retain_mut(|monster| {
             let place = monster.body.position.floor().as_ivec3();
             let is_wet = || {
@@ -2358,12 +2359,19 @@ impl Game {
                 let is_dead = deed == Deed::Die;
                 left.push((carried, is_dead.then_some(monster.body.position)));
             }
+            if deed == Deed::Die && monster.hunter.is_some() {
+                let spoils_here = monster.spoils().into_iter();
+                spoils.extend(spoils_here.map(|stack| (stack, place)));
+            }
             if deed != Deed::Nothing {
                 let position = monster.body.position;
                 deeds.push((deed, monster.id, monster.kind, position, monster.hunter));
             }
             !leaves
         });
+        for (stack, place) in spoils {
+            self.drop_item(stack, place);
+        }
         for ((block, home), death) in left {
             match death {
                 Some(place) => self.drop(block.drop(), 1, place),
@@ -2954,7 +2962,8 @@ impl Game {
                     true => kind.at_home(self.generator.surface(block.x, block.z).biome),
                     false => kind,
                 };
-                self.monsters.push(Monster::new(id, kind, place));
+                let monster = Monster::new(id, kind, place).with_gear(self.luck());
+                self.monsters.push(monster);
             }
         }
     }
@@ -3239,7 +3248,8 @@ impl Game {
                         || self.is_dark(*place)
                 });
                 if let Some(place) = place {
-                    self.monsters.push(Monster::new(id, kind, place));
+                    let monster = Monster::new(id, kind, place).with_gear(self.luck());
+                    self.monsters.push(monster);
                 }
             }
         }
