@@ -57,6 +57,8 @@ pub struct Player {
     pub haste: f64,
     /// Of shulkers: how fast we go up, in blocks per second.
     pub lift: f64,
+    /// The level of `Effect::JumpBoost`.
+    pub spring: u8,
     /// Wears wings that work.
     pub has_wings: bool,
     pub gliding: bool,
@@ -86,6 +88,7 @@ impl Player {
             can_sprint: true,
             haste: 1.0,
             lift: 0.0,
+            spring: 0,
             has_wings: false,
             gliding: false,
             boost: 0.0,
@@ -138,6 +141,7 @@ impl Player {
             glide: self.gliding.then(|| self.camera.look().as_dvec3()),
             boost: self.boost > 0.0,
             lift: self.lift,
+            spring: self.spring,
             weaves: false,
         };
         self.boost -= seconds;

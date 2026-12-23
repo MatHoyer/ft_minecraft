@@ -365,13 +365,28 @@ pub fn offer_at(ui: &Ui, offers: &[Offer], (x, y): (f32, f32)) -> Option<u8> {
 
 /// What a villager wants, and what they give for it.
 /// Or what a table does to the thing in hand.
-pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], level: u32, mouse: (f32, f32)) {
+/// Or what a beacon can do.
+pub fn offers(
+    ui: &mut Ui,
+    slots: &[Stack],
+    offers: &[Offer],
+    is_beacon: bool,
+    level: u32,
+    mouse: (f32, f32),
+) {
     let (left, top, _) = places(ui, Window::Trade);
     let is_table = offers.iter().all(|offer| offer.levels > 0);
-    let title = if is_table { "Enchanting" } else { "Villager" };
+    let title = match (is_beacon, is_table) {
+        (true, _) => "Beacon",
+        (_, true) => "Enchanting",
+        _ => "Villager",
+    };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
     if offers.is_empty() {
-        let help = "Hold a tool, a weapon or armor";
+        let help = match is_beacon {
+            true => "Needs a square of metal under it",
+            false => "Hold a tool, a weapon or armor",
+        };
         ui.text(left + 8.0, top + 30.0, help, [170, 170, 176, 255]);
     }
     let hovered = offer_at(ui, offers, mouse);
@@ -401,9 +416,16 @@ pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], level: u32, mouse:
         }
         stack(ui, x + 2.9 * SLOT, y + 2.0, &offer.gives);
     }
-    if let Some(offer) = hovered.and_then(|i| offers.get(i as usize)) {
+    if let Some(i) = hovered
+        && let Some(offer) = offers.get(i as usize)
+    {
         let name = |stack: &Stack| format!("{} {}", stack.count, stack.block.name());
+        let effect = is_beacon.then(|| world::BEACON_EFFECTS[i as usize].0);
         let text = match offer.left {
+            left if let Some(effect) = effect => match left {
+                0 => format!("{}: Works now", effect.name()),
+                _ => format!("{} for {}", effect.name(), name(&offer.wants)),
+            },
             _ if offer.levels > 0 => offer.gives.title(),
             0 => "Come back later".into(),
             _ => format!("{} for {}", name(&offer.gives), name(&offer.wants)),

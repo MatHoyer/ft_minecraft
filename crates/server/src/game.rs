@@ -1,3 +1,4 @@
+mod beacons;
 mod boats;
 mod boxes;
 mod carts;
@@ -144,6 +145,9 @@ pub struct Game {
     chests: HashMap<IVec3, Vec<Stack>>,
     boxes: Boxes,
     signs: HashMap<IVec3, String>,
+    /// What they do, for those that do something: see `world::BEACON_EFFECTS`.
+    beacons: HashMap<IVec3, u8>,
+    until_beacons: f64,
     /// The lowest corner of each one to the Nether.
     portals: Vec<IVec3>,
     dragon: Option<Dragon>,
@@ -232,6 +236,8 @@ impl Game {
             chests: save.load_chests(),
             boxes: save.load_boxes(),
             signs: save.load_signs(),
+            beacons: save.load_beacons(),
+            until_beacons: 0.0,
             portals: save.load_portals(),
             dragon: None,
             dragon_health: fight.health,
@@ -498,7 +504,8 @@ impl Game {
                     | Window::Table
                     | Window::Anvil
                     | Window::Trade(_)
-                    | Window::Enchant(_) => {}
+                    | Window::Enchant(_)
+                    | Window::Beacon(_) => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
@@ -521,6 +528,9 @@ impl Game {
                     self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
                 } else if kind.is_sign() {
                     self.ask_sign(index, block);
+                } else if kind == Block::Beacon {
+                    player.pockets.window = Window::Beacon(block);
+                    self.show_beacon(index, block);
                 } else if kind == Block::EnchantingTable {
                     player.pockets.window = Window::Enchant(block);
                     self.show_enchantings(index, block);
@@ -593,6 +603,7 @@ impl Game {
                 if animal.kind.job().is_some() {
                     player.pockets.window = Window::Trade(target);
                     player.send(ToClient::Offers {
+                        is_beacon: false,
                         offers: animal.offers(),
                     });
                     self.make_noise(Noise::Hum {}, position);
@@ -669,7 +680,8 @@ impl Game {
             ToServer::Guard { up } => player.guards = up,
             ToServer::Land { blocks } => {
                 let softer = player.pockets.armor_level(Power::FeatherFalling) as f32 * 0.12;
-                let damage = world::fall_damage(blocks) as f32 * (1.0 - softer);
+                let spring = player.effects.level(Effect::JumpBoost) as f32;
+                let damage = world::fall_damage(blocks - spring) as f32 * (1.0 - softer);
                 let damage = damage.ceil() as u8;
                 if damage > 0 {
                     self.wound(index, damage);
@@ -697,6 +709,7 @@ impl Game {
         let villager = match player.pockets.window {
             Window::Trade(villager) => villager,
             Window::Enchant(table) => return self.enchant(index, table, offer),
+            Window::Beacon(beacon) => return self.choose_effect(index, beacon, offer),
             _ => return,
         };
         let Some(villager) = self.animals.iter_mut().find(|a| a.id == villager) else {
@@ -714,6 +727,7 @@ impl Game {
         villager.count_trade(offer as usize);
         let left = player.pockets.give(chosen.gives.clone());
         player.send(ToClient::Offers {
+            is_beacon: false,
             offers: villager.offers(),
         });
         player.send_inventory();
@@ -761,7 +775,8 @@ impl Game {
 
     fn show_enchantings(&mut self, index: usize, table: IVec3) {
         let offers = self.enchantings(index, table);
-        self.players[index].send(ToClient::Offers { offers });
+        let is_beacon = false;
+        self.players[index].send(ToClient::Offers { offers, is_beacon });
     }
 
     fn enchant(&mut self, index: usize, table: IVec3, offer: u8) {
@@ -1523,6 +1538,9 @@ impl Game {
         {
             self.empty(position, stand.slots.into());
         }
+        if block != Block::Beacon {
+            self.beacons.remove(&position);
+        }
         if !block.is_sign() {
             self.signs.remove(&position);
         }
@@ -2034,6 +2052,10 @@ impl Game {
         let player = &mut self.players[index];
         player.hurts = player.hurts.wrapping_add(1);
         player.hunger.tire(0.1);
+        let damage = match damage {
+            u8::MAX => damage,
+            _ => player.effects.resist(damage),
+        };
         let left = player.effects.absorb(damage);
         if left < damage {
             player.send_effects();
@@ -3043,6 +3065,7 @@ impl Game {
         self.pick_up_items();
         self.tick_furnaces(seconds);
         self.tick_hoppers(seconds);
+        self.tick_beacons(seconds);
         self.tick_stands(seconds);
         self.move_monsters(seconds);
         self.move_shots(seconds);
@@ -3254,6 +3277,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_withers(self.withers()) {
             log::error!("cannot save the withers: {error}");
+        }
+        if let Err(error) = self.save.save_beacons(&self.beacons) {
+            log::error!("cannot save the beacons: {error}");
         }
         if let Err(error) = self.save.save_signs(&self.signs) {
             log::error!("cannot save the signs: {error}");

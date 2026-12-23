@@ -177,6 +177,17 @@ impl Boxes {
             block_layer(block, IVec3::Y),
             block_layer(block, IVec3::NEG_Y),
         );
+        if block == Block::Beacon {
+            // A star in a glass box, on obsidian.
+            let obsidian = block_layer(Block::Obsidian, IVec3::Y);
+            part([-0.375, 0.01, -0.375], [0.375, 0.19, 0.375], obsidian);
+            part([-0.3, 0.19, -0.3], [0.3, 0.8, 0.3], second);
+            return part(
+                [-0.5, 0.0, -0.5],
+                [0.5, 1.0, 0.5],
+                block_layer(Block::Glass, IVec3::Y),
+            );
+        }
         if block == Block::EndPortal {
             return part([-0.5, 0.0, -0.5], [0.5, 0.75, 0.5], first);
         }
@@ -480,6 +491,19 @@ impl Boxes {
             light: Light::FULL,
         };
         self.stretch(start, end, 0.09, look);
+    }
+
+    /// Up to the sky, from a beacon.
+    pub fn sky_beam(&mut self, beacon: IVec3, camera_chunk_corner: DVec3) {
+        let foot = beacon.as_dvec3() + DVec3::new(0.5, 0.2, 0.5) - camera_chunk_corner;
+        let look = Look {
+            front: Skin::White.layer(),
+            rest: Skin::White.layer(),
+            tint: [206, 244, 246],
+            light: Light::FULL,
+        };
+        let foot = foot.as_vec3();
+        self.stretch(foot, foot + Vec3::Y * 250.0, 0.14, look);
     }
 
     fn stretch(&mut self, start: Vec3, end: Vec3, half: f32, look: Look) {

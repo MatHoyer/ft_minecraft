@@ -35,6 +35,7 @@ pub enum Window {
     Trade(u32),
     /// The table there.
     Enchant(IVec3),
+    Beacon(IVec3),
     Anvil,
     Stand(IVec3),
 }
@@ -327,7 +328,8 @@ impl Pockets {
                     | Window::Hopper(_)
                     | Window::Trade(_)
                     | Window::Stand(_)
-                    | Window::Enchant(_) => false,
+                    | Window::Enchant(_)
+                    | Window::Beacon(_) => false,
                 }
             }
             OFF_HAND => self.window == Window::Inventory,

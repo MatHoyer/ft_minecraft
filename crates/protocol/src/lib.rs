@@ -127,7 +127,7 @@ wire! {
         /// Of the open furnace or brewing stand: the fire left and the work done, up to 255.
         Furnace { fire: u8, done: u8 },
         /// Of a villager: opens their screen.
-        Offers { offers: Vec<Offer> },
+        Offers { offers: Vec<Offer>, is_beacon: bool },
         Health { health: u8 },
         /// And how much of the next level is done, up to 255.
         Experience { level: u32, part: u8 },

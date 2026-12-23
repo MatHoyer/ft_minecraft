@@ -109,6 +109,8 @@ pub struct Game {
     experience: (u32, u8),
     /// Of the last villager we talked to.
     offers: Vec<Offer>,
+    /// The offers are those of a beacon.
+    is_at_beacon: bool,
     burning: bool,
     /// What the server knows.
     was_gliding: bool,
@@ -170,6 +172,7 @@ impl Game {
             boss: (0, false),
             experience: (0, 0),
             offers: Vec::new(),
+            is_at_beacon: false,
             burning: false,
             was_gliding: false,
             effects: Effects::default(),
@@ -406,6 +409,7 @@ impl Game {
                 }
                 self.player.haste = self.effects.speed();
                 self.player.lift = self.effects.level(world::Effect::Levitation) as f64;
+                self.player.spring = self.effects.level(world::Effect::JumpBoost);
             }
             ToClient::Splash { position, potion } => {
                 let light = self.light_at(position.as_dvec3());
@@ -451,8 +455,9 @@ impl Game {
                 self.player.flying &= creative;
             }
             ToClient::Time { seconds } => self.time = seconds,
-            ToClient::Offers { offers } => {
+            ToClient::Offers { offers, is_beacon } => {
                 self.offers = offers;
+                self.is_at_beacon = is_beacon;
                 if self.pockets.is_none() {
                     self.open_pockets(hud::Window::Trade);
                 }
@@ -578,7 +583,7 @@ impl Game {
         let block = self.pointed_block();
         let block = block.map(|hit| self.terrain.world.block(hit.block));
         creature.is_some_and(|creature| is_tame(&creature.kind))
-            || block == Some(Block::EnchantingTable)
+            || matches!(block, Some(Block::EnchantingTable | Block::Beacon))
             || block.is_some_and(Block::is_used_by_hand)
             || self.is_at_window()
     }
@@ -709,7 +714,10 @@ impl Game {
         }
         if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
-            && self.terrain.world.block(hit.block) == Block::EnchantingTable
+            && matches!(
+                self.terrain.world.block(hit.block),
+                Block::EnchantingTable | Block::Beacon
+            )
         {
             // The offers that come back open the screen.
             self.held_button = None;
@@ -866,7 +874,7 @@ impl Game {
     fn seconds_to_dig(&self, block: Block) -> f64 {
         let held = self.inventory.get(self.selected);
         let efficiency = held.map_or(0, |held| held.level(Power::Efficiency));
-        let seconds = block.seconds_to_dig(self.in_hand(), efficiency);
+        let seconds = block.seconds_to_dig(self.in_hand(), efficiency) / self.effects.digging();
         match self.player.creative && seconds.is_finite() {
             true => 0.0,
             false => seconds,
@@ -1108,6 +1116,10 @@ impl Game {
         }
         boxes.start_shadows();
         for (place, block) in self.terrain.models() {
+            // Seen from very far.
+            if block == Block::Beacon && world::beacon_level(&self.terrain.world, place) > 0 {
+                boxes.sky_beam(place, corner);
+            }
             let distance = place.as_dvec3().distance(camera.position);
             if distance < MODEL_DISTANCE {
                 // The top of a door turns with its bottom.
@@ -1232,6 +1244,7 @@ impl Game {
                     &mut ui,
                     &self.inventory,
                     &self.offers,
+                    self.is_at_beacon,
                     self.experience.0,
                     mouse,
                 );

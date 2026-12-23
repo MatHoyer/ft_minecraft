@@ -824,6 +824,16 @@ fn a_wither_is_drawn() {
     for x in [-5, -4] {
         terrain.set_block(ground(x, 2, -7), Block::PlacedSkull);
     }
+    // A beacon behind them, with one square of gold.
+    let beacon = ground(8, 1, -9);
+    for i in 0..9 {
+        terrain.set_block(
+            beacon + IVec3::new(i % 3 - 1, -1, i / 3 - 1),
+            Block::GoldBlock,
+        );
+    }
+    terrain.set_block(beacon, Block::Beacon);
+    assert_eq!(world::beacon_level(&terrain.world, beacon), 1);
     let mut camera = Camera::new(ground(0, 2, 0).as_dvec3());
     camera.turn(0.0, -0.05);
     build(&mut terrain, &device, &mut renderer, camera.position);
@@ -849,10 +859,13 @@ fn a_wither_is_drawn() {
     for creature in creatures.0.values() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
+    let corner = camera.chunk_corner();
+    boxes.furniture(Block::Beacon, 0, beacon, corner, Light::DAY);
+    boxes.sky_beam(beacon, corner);
     let mut ui = Ui::new(WIDTH, HEIGHT);
     use crate::hud;
     use protocol::Stack;
-    let items = [Block::WitherSkull, Block::NetherStar, Block::SoulSand];
+    let items = [Block::WitherSkull, Block::NetherStar, Block::Beacon];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
     hud::boss(&mut ui, 200, true);
     render_with(
@@ -1385,7 +1398,7 @@ fn new_screens_are_drawn() {
     hud::experience(&mut ui, (24, 140));
     hud::boss(&mut ui, 170, false);
     hud::pockets(&mut ui, &slots, hud::Window::Trade, mouse);
-    hud::offers(&mut ui, &slots, &offers, 24, mouse);
+    hud::offers(&mut ui, &slots, &offers, false, 24, mouse);
     let camera = Camera::new(DVec3::new(0.0, 100.0, 0.0));
     render_with(
         &device,

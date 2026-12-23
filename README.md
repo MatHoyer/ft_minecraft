@@ -107,6 +107,7 @@ When you die, what you had stays there for 5 minutes.
 | Right button on an anvil | Repair a tool with what it is made of, or put two of the same together |
 | Right button on an enchanting table | Make the tool in hand better |
 | Right button on a lever or a button | Send power through redstone |
+| Right button on a beacon, over whole squares of iron, gold or diamond blocks | Choose how it helps everyone around, for an ingot or a gem |
 | Right button on a repeater or a comparator | Make it wait longer, or switch between comparing and subtracting |
 | Right button on a rail, with a minecart | Put it there. Right button to get in, W to push it where you look, left Shift to get out. Powered rails with redstone make it fast, and stop it without |
 | Right button on a villager | Trade |
