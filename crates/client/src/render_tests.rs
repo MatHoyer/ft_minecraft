@@ -465,7 +465,10 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Skeleton {},
         EntityKind::Spider {},
         EntityKind::Slime { size: 2 },
-        EntityKind::Enderman { angry: true },
+        EntityKind::Enderman {
+            angry: true,
+            held: Block::Air,
+        },
         EntityKind::Arrow {},
         wolf(false, false),
         wolf(true, true),
@@ -485,6 +488,10 @@ fn creatures_and_broken_blocks_are_drawn() {
             swelling: false,
             charged: true,
         },
+        EntityKind::Enderman {
+            angry: false,
+            held: Block::Grass,
+        },
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
@@ -502,6 +509,7 @@ fn creatures_and_broken_blocks_are_drawn() {
                 [
                     DVec3::new(0.1, 0.02, -1.6 + moved),
                     DVec3::new(-3.6, 0.0, -2.6 + moved),
+                    DVec3::new(-1.3, 0.0, -3.0 + moved),
                 ][i - 27]
             } else if i > 25 {
                 DVec3::new(2.7, 0.0, -2.6 + moved)
