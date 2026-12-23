@@ -42,7 +42,9 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
     VIEW_COLUMNS, World, background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Biome, City, Dungeon, Fall, Generator, Mineshaft, Stronghold};
+use worldgen::{
+    ARRIVAL, Biome, City, Dungeon, Fall, Generator, LandmarkKind, Mineshaft, Stronghold,
+};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, BLACK_COAT, SIGHT},
@@ -1143,7 +1145,10 @@ impl Game {
                     || self
                         .mine(column)
                         .is_some_and(|mine| mine.chests().any(|chest| chest == position));
-                stacks[slot] = treasure(position, is_in_dungeon, self.luck());
+                let landmark = self.generator.landmark(column);
+                let landmark = landmark.filter(|mark| mark.chests().contains(&position));
+                let landmark = landmark.map(|mark| mark.kind);
+                stacks[slot] = treasure(position, is_in_dungeon, landmark, self.luck());
             }
             let column = world::split(position).0.xz();
             let city =
@@ -3676,7 +3681,7 @@ impl Game {
 }
 
 /// What can be in the chests of a fortress, a stronghold, a mine or a house. `luck` is any number.
-fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
+fn treasure(chest: IVec3, is_in_dungeon: bool, landmark: Option<LandmarkKind>, luck: u32) -> Stack {
     use Block::*;
     let fortress = [
         (GoldIngot, 5),
@@ -3756,9 +3761,61 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (DiscMeadow, 1),
         (EnchantedBook, 1),
     ];
+    let pyramid = [
+        (Bone, 6),
+        (Bone, 6),
+        (RottenFlesh, 7),
+        (String, 8),
+        (Gunpowder, 8),
+        (SpiderEye, 3),
+        (Sand, 8),
+        (IronIngot, 5),
+        (GoldIngot, 7),
+        (GoldIngot, 7),
+        (Emerald, 3),
+        (Diamond, 3),
+        (Saddle, 1),
+        (EnchantedBook, 1),
+        (GoldenApple, 1),
+    ];
+    let igloo = [
+        (Apple, 3),
+        (Coal, 4),
+        (Coal, 4),
+        (GoldNugget, 3),
+        (RottenFlesh, 3),
+        (Wheat, 3),
+        (StoneAxe, 1),
+        (Emerald, 1),
+        (GoldenApple, 1),
+    ];
+    let wreck = [
+        (Wheat, 12),
+        (Carrot, 8),
+        (Gunpowder, 5),
+        (Tnt, 2),
+        (Map, 1),
+        (Compass, 1),
+        (Clock, 1),
+        (Book, 5),
+        (Feather, 5),
+        (LeatherChestplate, 1),
+        (IronNugget, 10),
+        (IronIngot, 5),
+        (GoldIngot, 5),
+        (Lapis, 10),
+        (Emerald, 5),
+        (Diamond, 1),
+        (EnchantedBook, 1),
+    ];
     let all = match Realm::at(chest.x) {
         Realm::Nether => &fortress[..],
         Realm::End => &city,
+        _ if let Some(kind) = landmark => match kind {
+            LandmarkKind::Pyramid => &pyramid[..],
+            LandmarkKind::Igloo => &igloo,
+            LandmarkKind::Wreck => &wreck,
+        },
         _ if is_in_dungeon => &dungeon,
         // Under the sea level.
         _ if chest.y < 60 => &stronghold,

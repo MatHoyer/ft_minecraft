@@ -4,6 +4,7 @@ mod dungeon;
 mod end;
 mod features;
 mod hut;
+mod landmark;
 mod mineshaft;
 mod nether;
 mod noise;
@@ -20,6 +21,7 @@ pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
 pub use hut::Hut;
+pub use landmark::{Landmark, LandmarkKind};
 pub use mineshaft::Mineshaft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
@@ -139,6 +141,9 @@ impl Generator {
         if let Some(hut) = self.hut(position) {
             hut.draw(&mut draft);
         }
+        if let Some(landmark) = self.landmark(position) {
+            landmark.draw(self.seed, &mut draft);
+        }
         if let Some(village) = Village::near(self, position) {
             village.draw(self, &mut draft);
         }
@@ -173,6 +178,12 @@ impl Generator {
     pub fn hut(&self, column: IVec2) -> Option<Hut> {
         let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
         is_here.then(|| Hut::find(self, column)).flatten()
+    }
+
+    /// The pyramid, the igloo or the ship in a column.
+    pub fn landmark(&self, column: IVec2) -> Option<Landmark> {
+        let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
+        is_here.then(|| Landmark::find(self, column)).flatten()
     }
 
     /// The dungeon in a column. Too slow to be asked for all the time.

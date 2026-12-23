@@ -866,6 +866,46 @@ fn a_hut_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn landmarks_are_drawn() {
+    use worldgen::LandmarkKind::{Igloo, Pyramid, Wreck};
+    let (device, queue) = open_gpu();
+    let generator = Generator::new(42);
+    let all: Vec<_> = world::columns_around(60)
+        .into_iter()
+        .filter_map(|column| generator.landmark(column))
+        .collect();
+    for (kind, name, ahead, aside, up, tilt) in [
+        (Pyramid, "pyramid", 24, 12, 9.0, -0.25),
+        (Igloo, "igloo", 11, 5, 4.0, -0.25),
+        (Wreck, "wreck", 9, 11, 7.0, -0.4),
+    ] {
+        let mark = all.iter().find(|mark| mark.kind == kind).expect(name);
+        let mut renderer = new_renderer(&device, &queue);
+        let mut terrain = Terrain::new();
+        let across = IVec3::new(mark.front.z, 0, mark.front.x);
+        let place = mark.center + mark.front * ahead + across * aside;
+        let place = place.as_dvec3() + DVec3::new(0.5, up, 0.5);
+        let center = world::split(place.floor().as_ivec3()).0.xz();
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        // Only what is close is worth the wait.
+        for offset in columns_around(world::VIEW_COLUMNS + 1) {
+            let column = match offset.abs().max_element() < 4 {
+                true => generator.column(center + offset),
+                false => air.clone(),
+            };
+            terrain.insert(center + offset, column);
+        }
+        build(&mut terrain, &device, &mut renderer, place);
+        let mut camera = Camera::new(place);
+        let toward = mark.center.as_dvec3() - place;
+        camera.turn((toward.x as f32).atan2(-toward.z as f32), tilt);
+        let boxes = Boxes::default();
+        render(&device, &queue, &mut renderer, &camera, &boxes, name);
+    }
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_wither_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);
