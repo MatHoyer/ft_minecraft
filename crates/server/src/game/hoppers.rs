@@ -69,7 +69,7 @@ impl Game {
                     take(stack, 1);
                 }
                 self.show(from.0);
-                self.show(to);
+                self.show(target.0);
                 return true;
             }
         }
@@ -109,7 +109,7 @@ impl Game {
         self.chests.get_mut(&place)?.get_mut(index)
     }
 
-    /// A chest and its other half, with how many slots each has.
+    /// A chest and its other half, or the minecart that is there, with how many slots each has.
     pub(super) fn containers(&mut self, place: IVec3) -> Vec<(IVec3, usize)> {
         let block = self.world.block(place);
         let (places, slots) = match block.base() {
@@ -120,7 +120,10 @@ impl Game {
             }
             Block::ShulkerBox => (vec![place], protocol::CHEST_SLOTS),
             Block::Hopper => (vec![place], HOPPER_SLOTS),
-            _ => return Vec::new(),
+            _ => {
+                let trunk = self.trunk_at(place).into_iter();
+                return trunk.map(|t| (t, protocol::CHEST_SLOTS)).collect();
+            }
         };
         places.iter().for_each(|place| self.fill_chest(*place));
         places.into_iter().map(|place| (place, slots)).collect()

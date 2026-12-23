@@ -117,6 +117,7 @@ impl Creature {
             EntityKind::Crystal {} => (1.0, 2.0),
             EntityKind::Boat {} => (0.75, 0.6),
             EntityKind::Minecart {} => (0.5, 0.7),
+            EntityKind::ChestMinecart {} => (0.5, 1.1),
             EntityKind::Creeper { .. } => (0.4, 1.6),
             EntityKind::Animal {
                 species: Species::Chicken {},
@@ -244,6 +245,7 @@ impl Creatures {
                         | EntityKind::Crystal {}
                         | EntityKind::Boat {}
                         | EntityKind::Minecart {}
+                        | EntityKind::ChestMinecart {}
                         | EntityKind::Bobber { .. }
                         | EntityKind::Player { sitting: true, .. }
                         | EntityKind::Orb {}

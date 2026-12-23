@@ -1,10 +1,11 @@
 //! Rails, and the minecarts on them. They are boats that nobody rows.
 
 use glam::{DVec3, IVec3};
+use protocol::CHEST_SLOTS;
 use world::{Motion, Rider};
 
 use super::Game;
-use crate::boats::Boat;
+use crate::{boats::Boat, pockets::EMPTY};
 
 impl Game {
     /// Joins a new rail to those around.
@@ -19,15 +20,40 @@ impl Game {
     }
 
     /// Returns whether there was a rail for it.
-    pub(super) fn put_cart(&mut self, index: usize, rail: IVec3) -> bool {
+    pub(super) fn put_cart(&mut self, index: usize, rail: IVec3, has_chest: bool) -> bool {
         if !self.world.block(rail).is_rail() {
             return false;
         }
         let id = self.new_id();
         let position = rail.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
         let yaw = self.players[index].yaw;
-        self.boats.push(Boat::new(id, position, yaw, true));
+        let mut cart = Boat::new(id, position, yaw, true);
+        cart.has_chest = has_chest;
+        if has_chest {
+            self.chests.insert(cart.trunk(), vec![EMPTY; CHEST_SLOTS]);
+        }
+        self.boats.push(cart);
         true
+    }
+
+    /// Those that were there when the world was closed.
+    pub(super) fn load_chest_carts(&mut self) {
+        for (position, yaw, stacks) in self.save.load_chest_carts() {
+            let mut cart = Boat::new(self.new_id(), position, yaw, true);
+            cart.has_chest = true;
+            self.chests.insert(cart.trunk(), stacks);
+            self.boats.push(cart);
+        }
+    }
+
+    /// What the minecart in this block holds is there among the chests.
+    pub(super) fn trunk_at(&self, place: IVec3) -> Option<IVec3> {
+        let is_there = |cart: &&Boat| {
+            // Up slopes too.
+            let middle = cart.body.position + DVec3::Y * 0.1;
+            cart.has_chest && middle.floor().as_ivec3() == place
+        };
+        self.boats.iter().find(is_there).map(Boat::trunk)
     }
 
     // shortcut: carts go through each other, until someone wants trains.
@@ -184,6 +210,89 @@ mod tests {
         assert!(game.players[0].seat.is_none());
         assert!(game.break_boat(target));
         assert_eq!(game.items[0].stack.block, Block::Minecart);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn hoppers_fill_and_empty_minecarts() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_trains_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: false,
+        });
+        let message = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message { client: 1, message });
+        game.players[0].body.position = DVec3::new(8.5, 34.0, 10.5);
+
+        // A hopper over the rail, one under it, and a chest at the bottom.
+        let rail = IVec3::new(10, 34, 10);
+        let (above, below) = (rail + IVec3::Y, rail - IVec3::Y);
+        let bottom = below - IVec3::Y;
+        for (place, block) in [
+            (bottom, Block::Chest),
+            (below, Block::Hopper),
+            (rail, Block::DetectorRail),
+        ] {
+            game.set_block(place, block);
+            game.fill_chest(place);
+        }
+        assert!(game.world.is_held(rail), "rails go over hoppers");
+        game.players[0]
+            .pockets
+            .give(Stack::new(Block::ChestMinecart, 1));
+        game.act(0, ToServer::UseOn { block: rail });
+        let (cart, trunk) = (game.boats[0].id, game.boats[0].trunk());
+        game.set_block(above, Block::Hopper);
+        game.fill_chest(above);
+        // Without the one below, it stays full.
+        game.set_block(below - IVec3::X, Block::RedstoneTorch);
+        game.chests.get_mut(&above).unwrap()[0] = Stack::new(Block::Coal, 3);
+        for _ in 0..20 * 2 {
+            game.tick_hoppers(0.05);
+        }
+        assert_eq!(game.chests[&trunk][0], Stack::new(Block::Coal, 3));
+
+        // Someone looks into it, and nobody sits in it.
+        game.act(0, ToServer::Use { target: cart });
+        assert!(game.players[0].seat.is_none());
+        assert_eq!(game.players[0].pockets.chest()[0].count, 3);
+        game.save();
+        let other = Game::new(Save::open(&folder, 1).unwrap());
+        let saved = other.boats[0].trunk();
+        assert_eq!(other.chests[&saved][0].count, 3);
+        assert_eq!(other.chests.len(), game.chests.len());
+        drop(other);
+
+        game.set_block(below - IVec3::X, Block::Air);
+        for _ in 0..20 * 3 {
+            game.tick_hoppers(0.05);
+        }
+        assert_eq!(game.chests[&bottom][0].count, 3);
+        assert_eq!(game.players[0].pockets.chest()[0].count, 0);
+
+        // Broken, it gives back everything.
+        game.chests.get_mut(&trunk).unwrap()[26] = Stack::new(Block::Coal, 9);
+        game.items.clear();
+        assert!(game.break_boat(cart));
+        let left = game.items.iter().map(|item| item.stack.clone());
+        let left: Vec<Stack> = left.collect();
+        let whole = [
+            Stack::new(Block::Coal, 9),
+            Stack::new(Block::ChestMinecart, 1),
+        ];
+        assert_eq!(left, whole);
+        assert!(!game.chests.contains_key(&trunk));
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

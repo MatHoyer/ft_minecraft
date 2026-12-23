@@ -1569,7 +1569,7 @@ impl Boxes {
                     plain([60, 48, 40]),
                 );
             }
-            EntityKind::Minecart {} => {
+            EntityKind::Minecart {} | EntityKind::ChestMinecart {} => {
                 let place = feet * Mat4::from_rotation_x(pitch);
                 let (iron, dark) = (plain([140, 142, 148]), plain([84, 86, 92]));
                 let mut part = |min: [f32; 3], max: [f32; 3], look| {
@@ -1582,6 +1582,10 @@ impl Boxes {
                 part([-0.4, 0.1, 0.54], [0.4, 0.7, 0.62], iron);
                 for (x, z) in [(-0.36, -0.4), (0.3, -0.4), (-0.36, 0.28), (0.3, 0.28)] {
                     part([x, 0.0, z], [x + 0.06, 0.12, z + 0.12], dark);
+                }
+                if matches!(creature.kind, EntityKind::ChestMinecart {}) {
+                    let chest = place * Mat4::from_translation(Vec3::Y * 0.6);
+                    self.block(chest, Block::Chest, 0.78, light);
                 }
             }
             EntityKind::Boat {} => {

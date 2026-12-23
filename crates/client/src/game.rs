@@ -578,7 +578,10 @@ impl Game {
         let creature = creature.and_then(|id| self.creatures.0.get(&id));
         let is_tame = |kind: &protocol::EntityKind| {
             use protocol::EntityKind::*;
-            matches!(kind, Animal { .. } | Boat {} | Minecart {})
+            matches!(
+                kind,
+                Animal { .. } | Boat {} | Minecart {} | ChestMinecart {}
+            )
         };
         let block = self.pointed_block();
         let block = block.map(|hit| self.terrain.world.block(hit.block));
@@ -702,7 +705,15 @@ impl Game {
             self.swing = SWING_SECONDS;
             // Once per press.
             self.held_button = None;
-            return self.connection.send(ToServer::Use { target });
+            self.connection.send(ToServer::Use { target });
+            let creature = self.creatures.0.get(&target);
+            let has_chest = |c: &crate::creatures::Creature| {
+                matches!(c.kind, protocol::EntityKind::ChestMinecart {})
+            };
+            if creature.is_some_and(has_chest) {
+                self.open_pockets(hud::Window::Chest { is_double: false });
+            }
+            return;
         }
         if button == MouseButton::Right
             && self.in_hand() == Block::Boat
@@ -760,7 +771,11 @@ impl Game {
                 if self.in_hand().is_hoe()
                     || matches!(
                         self.in_hand(),
-                        Block::BoneMeal | Block::EndCrystal | Block::Boat | Block::Minecart
+                        Block::BoneMeal
+                            | Block::EndCrystal
+                            | Block::Boat
+                            | Block::Minecart
+                            | Block::ChestMinecart
                     )
                     || self.in_hand() == Block::Shears
                         && self.terrain.world.block(hit.block) == Block::Pumpkin

@@ -253,7 +253,8 @@ impl Save {
 
     pub fn save_chests(&self, chests: &HashMap<IVec3, Vec<Stack>>) -> io::Result<()> {
         let mut bytes = Vec::new();
-        for (position, stacks) in chests {
+        // Not those of minecarts, see `Boat::trunk`.
+        for (position, stacks) in chests.iter().filter(|(place, _)| place.y >= 0) {
             position.write(&mut bytes);
             stacks.write(&mut bytes);
         }
@@ -309,7 +310,8 @@ impl Save {
     pub fn save_boats(&self, boats: &[Boat]) -> io::Result<()> {
         for (name, is_cart) in [("boats", false), ("minecarts", true)] {
             let mut bytes = Vec::new();
-            for boat in boats.iter().filter(|boat| boat.is_cart == is_cart) {
+            let is_wanted = |boat: &&Boat| boat.is_cart == is_cart && !boat.has_chest;
+            for boat in boats.iter().filter(is_wanted) {
                 boat.body.position.write(&mut bytes);
                 boat.yaw.write(&mut bytes);
             }
@@ -319,6 +321,33 @@ impl Save {
     }
 
     /// Where they are, and where they point.
+    pub fn save_chest_carts(
+        &self,
+        boats: &[Boat],
+        chests: &HashMap<IVec3, Vec<Stack>>,
+    ) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for cart in boats.iter().filter(|boat| boat.has_chest) {
+            cart.body.position.write(&mut bytes);
+            cart.yaw.write(&mut bytes);
+            let stacks = chests.get(&cart.trunk()).cloned().unwrap_or_default();
+            stacks.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("chest_minecarts"), &bytes)
+    }
+
+    pub fn load_chest_carts(&self) -> Vec<(DVec3, f32, Vec<Stack>)> {
+        let bytes = fs::read(self.folder.join("chest_minecarts")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        let cart = || {
+            let (position, yaw) = (Wire::read(&mut input)?, Wire::read(&mut input)?);
+            let mut stacks: Vec<Stack> = Wire::read(&mut input)?;
+            stacks.resize(CHEST_SLOTS, EMPTY);
+            Some((position, yaw, stacks))
+        };
+        std::iter::from_fn(cart).collect()
+    }
+
     pub fn save_beacons(&self, beacons: &HashMap<IVec3, u8>) -> io::Result<()> {
         let mut bytes = Vec::new();
         for (place, chosen) in beacons {
