@@ -1,10 +1,10 @@
-//! What a player carries, the crafting grid, and the furnace they look into. Clicks do what they do in
-//! Minecraft.
+//! What a player carries, the crafting grid, and the furnace or chest they look
+//! into. Clicks do what they do in Minecraft.
 
 use glam::IVec3;
 use protocol::{
-    CARRIED_SLOT, Click, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT,
-    SHOWN_SLOTS, Stack,
+    CARRIED_SLOT, CHEST_START, Click, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS,
+    RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 use world::{Block, Recipe};
 
@@ -23,11 +23,12 @@ pub enum Window {
     /// With the whole grid.
     Table,
     Furnace(IVec3),
+    Chest(IVec3),
 }
 
 pub struct Pockets {
     /// The inventory, the grid, its result, what the mouse carries, and a copy
-    /// of what is in the open furnace.
+    /// of what is in the open furnace or chest.
     slots: Vec<Stack>,
     pub window: Window,
 }
@@ -61,13 +62,21 @@ impl Pockets {
     }
 
     pub fn show_furnace(&mut self, slots: &[Stack; 3]) {
-        self.slots[FURNACE_START..].clone_from_slice(slots);
+        self.slots[FURNACE_START..CHEST_START].clone_from_slice(slots);
+    }
+
+    pub fn chest(&self) -> &[Stack] {
+        &self.slots[CHEST_START..]
+    }
+
+    pub fn show_chest(&mut self, stacks: &[Stack]) {
+        self.slots[CHEST_START..].clone_from_slice(stacks);
     }
 
     /// Returns what didn't fit in the inventory.
     pub fn close(&mut self) -> Vec<Stack> {
         self.window = Window::Inventory;
-        self.show_furnace(&[EMPTY; 3]);
+        self.slots[FURNACE_START..].fill(EMPTY);
         let mut refused = Vec::new();
         for slot in (GRID_START..RESULT_SLOT).chain([CARRIED_SLOT]) {
             let stack = std::mem::replace(&mut self.slots[slot], EMPTY);
@@ -141,9 +150,10 @@ impl Pockets {
                 match self.window {
                     Window::Table => true,
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
-                    Window::Furnace(_) => false,
+                    Window::Furnace(_) | Window::Chest(_) => false,
                 }
             }
+            CHEST_START.. => matches!(self.window, Window::Chest(_)),
             FURNACE_START.. => {
                 // Only what burns can be put with the fuel.
                 let carried = &self.slots[CARRIED_SLOT];
@@ -201,6 +211,9 @@ impl Pockets {
                 } else {
                     return;
                 }
+            }
+            0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(_)) => {
+                CHEST_START..SHOWN_SLOTS
             }
             0..HAND_SLOTS => HAND_SLOTS..INVENTORY_SLOTS,
             HAND_SLOTS..INVENTORY_SLOTS => 0..HAND_SLOTS,
@@ -401,7 +414,11 @@ mod tests {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let slot = (random >> 8) as u8;
             if random >> 26 == 1 {
-                pockets.window = [Window::Table, Window::Furnace(IVec3::ZERO)][slot as usize % 2];
+                pockets.window = [
+                    Window::Table,
+                    Window::Furnace(IVec3::ZERO),
+                    Window::Chest(IVec3::ZERO),
+                ][slot as usize % 3];
             }
             let click = [LEFT, RIGHT, SHIFT][(random >> 20) as usize % 3].clone();
             // Rarely outside, or everything would be thrown at once.

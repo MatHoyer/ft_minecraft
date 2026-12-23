@@ -69,11 +69,12 @@ pub enum Block {
     IronIngot,
     GoldIngot,
     Diamond,
+    Chest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 67] = {
+    pub const ALL: [Self; 68] = {
         use Block::*;
         [
             Air,
@@ -143,6 +144,7 @@ impl Block {
             IronIngot,
             GoldIngot,
             Diamond,
+            Chest,
         ]
     };
 
@@ -192,7 +194,7 @@ impl Block {
         match self {
             CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
-            CraftingTable => 2.5,
+            CraftingTable | Chest => 2.5,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
@@ -222,7 +224,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Diamond), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::Chest), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

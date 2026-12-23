@@ -18,7 +18,7 @@ impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
-            || self as u8 >= Self::Coal as u8
+            || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
     /// How many fit in a slot.
@@ -57,7 +57,9 @@ impl Block {
         match self {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable => Some(Tool::Axe),
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
+                Some(Tool::Axe)
+            }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow => Some(Tool::Shovel),
             _ => None,

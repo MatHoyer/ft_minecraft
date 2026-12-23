@@ -24,7 +24,9 @@ impl Block {
         use Block::*;
         match self {
             Coal | Charcoal => Some(80.0),
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable => Some(15.0),
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
+                Some(15.0)
+            }
             WoodPickaxe | WoodAxe | WoodShovel | WoodSword => Some(10.0),
             Stick => Some(5.0),
             _ => None,
