@@ -1,0 +1,133 @@
+//! What can be made on a crafting grid, from the shape of what is on it.
+
+use crate::Block;
+
+pub struct Recipe {
+    pub makes: Block,
+    pub count: u32,
+    /// One letter per cell, see `matches`. All rows have the same length.
+    rows: &'static [&'static str],
+}
+
+const fn recipe(count: u32, makes: Block, rows: &'static [&'static str]) -> Recipe {
+    Recipe { makes, count, rows }
+}
+
+pub const RECIPES: &[Recipe] = &[
+    recipe(4, Block::Planks, &["L"]),
+    recipe(4, Block::Stick, &["P", "P"]),
+    recipe(1, Block::CraftingTable, &["PP", "PP"]),
+    recipe(1, Block::WoodPickaxe, &["PPP", " / ", " / "]),
+    recipe(1, Block::WoodAxe, &["PP", "P/", " /"]),
+    recipe(1, Block::WoodShovel, &["P", "/", "/"]),
+    recipe(1, Block::WoodSword, &["P", "P", "/"]),
+    recipe(1, Block::StonePickaxe, &["CCC", " / ", " / "]),
+    recipe(1, Block::StoneAxe, &["CC", "C/", " /"]),
+    recipe(1, Block::StoneShovel, &["C", "/", "/"]),
+    recipe(1, Block::StoneSword, &["C", "C", "/"]),
+    recipe(1, Block::IronPickaxe, &["III", " / ", " / "]),
+    recipe(1, Block::IronAxe, &["II", "I/", " /"]),
+    recipe(1, Block::IronShovel, &["I", "/", "/"]),
+    recipe(1, Block::IronSword, &["I", "I", "/"]),
+    recipe(1, Block::DiamondPickaxe, &["DDD", " / ", " / "]),
+    recipe(1, Block::DiamondAxe, &["DD", "D/", " /"]),
+    recipe(1, Block::DiamondShovel, &["D", "/", "/"]),
+    recipe(1, Block::DiamondSword, &["D", "D", "/"]),
+];
+
+fn matches(letter: u8, block: Block) -> bool {
+    use Block::*;
+    match letter {
+        b' ' => block == Air,
+        b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
+        b'P' => block == Planks,
+        b'/' => block == Stick,
+        b'C' => block == Cobblestone,
+        // shortcut: ores are used as they come, until there are furnaces.
+        b'I' => block == IronOre,
+        b'D' => block == DiamondOre,
+        _ => false,
+    }
+}
+
+impl Recipe {
+    /// Finds what a grid of 3 x 3 makes. The shape can be anywhere on it, and
+    /// seen in a mirror.
+    pub fn find(grid: &[Block; 9]) -> Option<&'static Self> {
+        let is_used = |x: usize, y: usize| grid[y * 3 + x] != Block::Air;
+        let used = |along: &dyn Fn(usize) -> bool| {
+            let first = (0..3).find(|i| along(i.to_owned()))?;
+            let last = (0..3).rev().find(|i| along(i.to_owned()))?;
+            Some((first, last - first + 1))
+        };
+        let (left, width) = used(&|x| (0..3).any(|y| is_used(x, y)))?;
+        let (top, height) = used(&|y| (0..3).any(|x| is_used(x, y)))?;
+        RECIPES.iter().find(|recipe| {
+            let fits = |is_mirrored: bool| {
+                (0..width * height).all(|i| {
+                    let (x, y) = (i % width, i / width);
+                    let column = if is_mirrored { width - 1 - x } else { x };
+                    let letter = recipe.rows[y].as_bytes()[column];
+                    matches(letter, grid[(top + y) * 3 + left + x])
+                })
+            };
+            let same_size = recipe.rows.len() == height && recipe.rows[0].len() == width;
+            same_size && (fits(false) || fits(true))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Block::*;
+
+    fn made(grid: [Block; 9]) -> Option<Block> {
+        Recipe::find(&grid).map(|recipe| recipe.makes)
+    }
+
+    #[test]
+    fn shapes_work_anywhere_and_mirrored() {
+        let (o, p, s) = (Air, Planks, Stick);
+        assert_eq!(made([o; 9]), None);
+        for i in 0..9 {
+            let mut grid = [o; 9];
+            grid[i] = SequoiaLog;
+            assert_eq!(made(grid), Some(Planks));
+        }
+        assert_eq!(made([o, o, o, o, p, p, o, p, p]), Some(CraftingTable));
+        assert_eq!(made([p, p, p, o, s, o, o, s, o]), Some(WoodPickaxe));
+        assert_eq!(made([p, p, o, p, s, o, o, s, o]), Some(WoodAxe));
+        assert_eq!(made([o, p, p, o, s, p, o, s, o]), Some(WoodAxe));
+        assert_eq!(made([o, p, o, o, p, o, o, s, o]), Some(WoodSword));
+        assert_eq!(made([p, p, Cobblestone, o, s, o, o, s, o]), None);
+        assert_eq!(made([p, o, p, o, p, o, o, s, o]), None);
+    }
+
+    /// Starting with bare hands, everything must be possible to make.
+    #[test]
+    fn every_recipe_is_valid_and_can_be_reached() {
+        let mut have = vec![Air];
+        for _ in 0..10 {
+            for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {
+                if have.iter().any(|held| block.drops_with(*held)) {
+                    have.push(block.drop());
+                }
+            }
+            for recipe in RECIPES {
+                let mut letters = recipe.rows.iter().flat_map(|row| row.bytes());
+                if letters.all(|letter| have.iter().any(|block| matches(letter, *block))) {
+                    have.push(recipe.makes);
+                }
+            }
+            have.sort_by_key(|block| *block as u8);
+            have.dedup();
+        }
+        for recipe in RECIPES {
+            assert!(have.contains(&recipe.makes), "{:?}", recipe.makes);
+            assert!(recipe.rows.len() <= 3 && recipe.rows[0].len() <= 3);
+            let is_even = |row: &&str| row.len() == recipe.rows[0].len();
+            assert!(recipe.rows.iter().all(is_even), "{:?}", recipe.makes);
+        }
+    }
+}

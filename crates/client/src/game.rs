@@ -4,7 +4,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Mat4, Vec3};
-use protocol::{HAND_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
+use protocol::{Click, HAND_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, Hit};
 
@@ -13,7 +13,7 @@ use crate::{
     chunks::{Chunks, Stats},
     connection::Connection,
     creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
-    hud::{self, Place},
+    hud,
     models::Boxes,
     particles::Particles,
     player::Player,
@@ -37,8 +37,9 @@ const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
 struct Pockets {
     /// Where the mouse is, in screen pixels.
     mouse: (f32, f32),
-    /// The slot whose content we are moving.
-    carried: Option<usize>,
+    /// Opened from a crafting table.
+    has_table: bool,
+    is_shift_held: bool,
 }
 
 /// What happens on this computer. The server decides the rest.
@@ -274,6 +275,13 @@ impl Game {
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
+            (MouseButton::Right, Some(hit))
+                if self.terrain.world.block(hit.block) == Block::CraftingTable =>
+            {
+                let block = hit.block;
+                self.connection.send(ToServer::OpenTable { block });
+                self.open_pockets(true);
+            }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
                 // Plants are replaced, not built upon.
@@ -338,12 +346,17 @@ impl Game {
         self.pockets.is_some()
     }
 
-    pub fn toggle_pockets(&mut self) {
+    pub fn open_pockets(&mut self, has_table: bool) {
         self.release_everything();
-        self.pockets = match self.pockets {
-            Some(_) => None,
-            None => Some(Pockets::default()),
-        };
+        self.pockets = Some(Pockets {
+            has_table,
+            ..Default::default()
+        });
+    }
+
+    pub fn close_pockets(&mut self) {
+        self.pockets = None;
+        self.connection.send(ToServer::Close {});
     }
 
     pub fn move_mouse(&mut self, x: f32, y: f32) {
@@ -353,37 +366,33 @@ impl Game {
     }
 
     /// In the inventory screen.
-    pub fn click(&mut self, (width, height): (u32, u32)) {
-        let Some(pockets) = &mut self.pockets else {
+    pub fn click(&mut self, button: MouseButton, (width, height): (u32, u32)) {
+        let Some(pockets) = &self.pockets else {
             return;
         };
+        let click = match button {
+            MouseButton::Left if pockets.is_shift_held => Click::Shift {},
+            MouseButton::Left => Click::Left {},
+            MouseButton::Right => Click::Right {},
+            _ => return,
+        };
         let ui = Ui::new(width, height);
-        let place = hud::place_at(&ui, ui.to_big_pixels(pockets.mouse));
-        match (place, pockets.carried.take()) {
-            (Some(Place::Slot(to)), Some(from)) => {
-                let (from, to) = (from as u8, to as u8);
-                self.connection.send(ToServer::Swap { from, to });
-            }
-            (Some(Place::Slot(slot)), None) => {
-                let is_full = self.inventory.get(slot).is_some_and(|s| s.count > 0);
-                pockets.carried = is_full.then_some(slot);
-            }
-            (Some(Place::Recipe(recipe)), _) => {
-                let recipe = recipe as u8;
-                self.connection.send(ToServer::Craft { recipe });
-            }
-            (None, _) => {}
+        let mouse = ui.to_big_pixels(pockets.mouse);
+        if let Some(slot) = hud::slot_at(&ui, pockets.has_table, mouse) {
+            self.connection.send(ToServer::Click { slot, click });
         }
     }
 
-    /// Throws one of what we hold, or of what the mouse carries.
+    /// Throws one of what we hold.
     fn throw(&mut self) {
-        let carried = self.pockets.as_ref().and_then(|pockets| pockets.carried);
-        let slot = carried.unwrap_or(self.selected) as u8;
+        let slot = self.selected as u8;
         self.connection.send(ToServer::Drop { slot });
     }
 
     pub fn key(&mut self, key: KeyCode, pressed: bool) {
+        if let (Some(pockets), KeyCode::ShiftLeft) = (&mut self.pockets, key) {
+            pockets.is_shift_held = pressed;
+        }
         if !pressed {
             self.held_keys.remove(&key);
             if key == KeyCode::KeyW {
@@ -512,7 +521,7 @@ impl Game {
         }
         if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
-            hud::pockets(&mut ui, &self.inventory, pockets.carried, mouse);
+            hud::pockets(&mut ui, &self.inventory, pockets.has_table, mouse);
         } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");
         }

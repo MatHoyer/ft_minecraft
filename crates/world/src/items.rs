@@ -1,4 +1,5 @@
-//! Tools, and how to make things.
+//! What blocks become in hands, and what tools do to blocks.
+//! The numbers are those of Minecraft.
 
 use crate::Block;
 
@@ -11,53 +12,27 @@ pub enum Tool {
 }
 
 /// How many times faster than by hand, for wood, stone, iron and diamond.
-const TOOL_SPEEDS: [f64; 4] = [2.5, 4.0, 6.0, 9.0];
-
-pub struct Recipe {
-    pub makes: Block,
-    pub count: u32,
-    pub needs: &'static [(Block, u32)],
-}
-
-macro_rules! recipes {
-    ($($count:literal $makes:ident: $($need_count:literal $need:ident),+;)*) => {
-        &[$(Recipe {
-            makes: Block::$makes,
-            count: $count,
-            needs: &[$((Block::$need, $need_count)),+],
-        }),*]
-    };
-}
-
-/// Their places are sent over the network.
-pub const RECIPES: &[Recipe] = recipes! {
-    4 Planks: 1 OakLog;
-    4 Planks: 1 JungleLog;
-    4 Planks: 1 SequoiaLog;
-    4 Planks: 1 AcaciaLog;
-    4 Stick: 2 Planks;
-    1 WoodPickaxe: 3 Planks, 2 Stick;
-    1 WoodAxe: 3 Planks, 2 Stick;
-    1 WoodShovel: 1 Planks, 2 Stick;
-    1 WoodSword: 2 Planks, 1 Stick;
-    1 StonePickaxe: 3 Stone, 2 Stick;
-    1 StoneAxe: 3 Stone, 2 Stick;
-    1 StoneShovel: 1 Stone, 2 Stick;
-    1 StoneSword: 2 Stone, 1 Stick;
-    1 IronPickaxe: 3 IronOre, 2 Stick;
-    1 IronAxe: 3 IronOre, 2 Stick;
-    1 IronShovel: 1 IronOre, 2 Stick;
-    1 IronSword: 2 IronOre, 1 Stick;
-    1 DiamondPickaxe: 3 DiamondOre, 2 Stick;
-    1 DiamondAxe: 3 DiamondOre, 2 Stick;
-    1 DiamondShovel: 1 DiamondOre, 2 Stick;
-    1 DiamondSword: 2 DiamondOre, 1 Stick;
-};
+const TOOL_SPEEDS: [f64; 4] = [2.0, 4.0, 6.0, 8.0];
 
 impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
-        self as u8 >= Self::Stick as u8
+        (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
+    }
+
+    /// How many fit in a slot.
+    pub fn most_in_slot(self) -> u32 {
+        if self.tool().is_some() { 1 } else { 64 }
+    }
+
+    /// What comes out when it breaks.
+    pub fn drop(self) -> Self {
+        use Block::*;
+        match self {
+            Stone => Cobblestone,
+            Grass | JungleGrass | SwampGrass | SavannaGrass => Dirt,
+            _ => self,
+        }
     }
 
     /// Which tool it is, and how good: from 1, wood, to 4, diamond.
@@ -75,9 +50,9 @@ impl Block {
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
         match self {
-            Stone | Sandstone | RedClay | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre
-            | DiamondOre => Some(Tool::Pickaxe),
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks => Some(Tool::Axe),
+            Stone | Cobblestone | Sandstone | RedClay | OrangeClay | PaleClay | CoalOre
+            | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow => Some(Tool::Shovel),
             _ => None,
@@ -92,14 +67,18 @@ impl Block {
             }
             _ => 1.0,
         };
-        self.hardness() / speed
+        let patience = if self.drops_with(held) { 1.5 } else { 5.0 };
+        self.hardness() * patience / speed
     }
 
     /// The worst pickaxe that gets something out of it.
     pub fn needed_pickaxe(self) -> Option<Block> {
+        use Block::*;
         match self {
-            Self::IronOre | Self::GoldOre => Some(Self::StonePickaxe),
-            Self::DiamondOre => Some(Self::IronPickaxe),
+            Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
+            RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
+            IronOre => Some(StonePickaxe),
+            GoldOre | DiamondOre => Some(IronPickaxe),
             _ => None,
         }
     }
@@ -153,32 +132,9 @@ mod tests {
             Dirt.seconds_to_break(DiamondPickaxe),
             Dirt.seconds_to_break(Air)
         );
-        assert!(Stone.drops_with(Air) && !IronOre.drops_with(WoodPickaxe));
+        assert!(Stone.drops_with(WoodPickaxe) && !Stone.drops_with(Air));
+        assert!(!IronOre.drops_with(WoodPickaxe));
         assert!(IronOre.drops_with(StonePickaxe) && !DiamondOre.drops_with(StonePickaxe));
         assert!(DiamondOre.drops_with(IronPickaxe) && !DiamondOre.drops_with(DiamondShovel));
-    }
-
-    /// Starting with bare hands, everything must be possible to make.
-    #[test]
-    fn every_recipe_can_be_reached() {
-        let mut have: Vec<Block> = vec![Block::Air];
-        for _ in 0..10 {
-            for block in Block::ALL {
-                let is_natural = !block.is_item() && block != Block::Planks;
-                if is_natural && have.iter().any(|held| block.drops_with(*held)) {
-                    have.push(block);
-                }
-            }
-            for recipe in RECIPES {
-                if recipe.needs.iter().all(|(block, _)| have.contains(block)) {
-                    have.push(recipe.makes);
-                }
-            }
-            have.sort_by_key(|block| *block as u8);
-            have.dedup();
-        }
-        for recipe in RECIPES {
-            assert!(have.contains(&recipe.makes), "{:?}", recipe.makes);
-        }
     }
 }

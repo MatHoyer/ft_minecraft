@@ -58,11 +58,13 @@ pub enum Block {
     DiamondAxe,
     DiamondShovel,
     DiamondSword,
+    Cobblestone,
+    CraftingTable,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 56] = {
+    pub const ALL: [Self; 58] = {
         use Block::*;
         [
             Air,
@@ -121,6 +123,8 @@ impl Block {
             DiamondAxe,
             DiamondShovel,
             DiamondSword,
+            Cobblestone,
+            CraftingTable,
         ]
     };
 
@@ -153,17 +157,25 @@ impl Block {
         !self.is_solid()
     }
 
-    /// Seconds it takes to break by hand.
-    pub fn hardness(self) -> f64 {
+    /// Found in new worlds, not only made by players.
+    pub fn is_natural(self) -> bool {
+        self.is_breakable() && (self as u8) < Self::Planks as u8
+    }
+
+    /// See `seconds_to_break`.
+    pub(crate) fn hardness(self) -> f64 {
         use Block::*;
         match self {
-            Stone | Sandstone => 2.0,
-            CoalOre | IronOre | GoldOre | DiamondOre => 3.2,
-            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks => 1.2,
-            RedClay | OrangeClay | PaleClay => 0.7,
+            CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
+            CraftingTable => 2.5,
+            OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
+            Stone => 1.5,
+            RedClay | OrangeClay | PaleClay => 1.25,
+            Sandstone => 0.8,
+            Grass | JungleGrass | SwampGrass | SavannaGrass => 0.6,
             Cactus => 0.4,
-            Snow => 0.25,
-            _ if self.is_leaves() => 0.25,
+            Snow => 0.2,
+            _ if self.is_leaves() => 0.2,
             _ if self.is_solid() => 0.5,
             _ => 0.0,
         }
@@ -186,7 +198,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::DiamondSword),
+            Some(&Block::CraftingTable),
             "one is missing"
         );
         assert_eq!(Block::from_number(255), None);

@@ -1,7 +1,8 @@
 # Plan
 
-Goal: a game that is nice to play with friends. It started from the ft_minecraft
-subject, which is done and no longer limits anything: what plays best wins.
+Goal: Minecraft in Rust, to play with friends: the same mechanics, up to the ender
+dragon, but light, fast and with clean code. When something exists in Minecraft, it
+works here the way it does there. Images and sounds are our own.
 
 ## Decisions
 
@@ -53,15 +54,28 @@ Part 3, sharing it:
 
 10. [x] Releases: start screen, game and server to download for Linux, macOS and Windows, Docker image of the server
 
-Part 4, more to do in it:
+Part 4, survival:
 
-11. [x] Tools, crafting, a real inventory, throwing things to friends
-12. [ ] Bow and arrows
-13. [ ] Flowing water
-14. [ ] Growing plants, food
-15. [ ] Villages
-16. [ ] Online map
-17. [ ] Nether
+11. [x] Tools, a real inventory, throwing things to friends
+12. [x] Crafting grid, crafting table, shaped recipes, digging times
+13. [ ] Furnace, coal, ingots, light from torches
+14. [ ] Day and night, beds, chests, doors
+15. [ ] Animals, farming, food and hunger
+16. [ ] Bow, armor, skeletons, spiders, endermen, loot
+17. [ ] Flowing water and lava, buckets, obsidian
+
+Part 5, the way to the dragon:
+
+18. [ ] Nether: portal, fortress, blazes
+19. [ ] Eyes of ender, stronghold, end portal
+20. [ ] The End: ender dragon, crystals, victory
+
+Part 6, a richer world:
+
+21. [ ] Villages and trading
+22. [ ] Experience and enchanting
+23. [ ] Redstone
+24. [ ] Online map
 
 ## Rules
 

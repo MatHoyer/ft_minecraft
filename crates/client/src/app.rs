@@ -140,6 +140,7 @@ impl Screen {
                     elapsed.min(MAX_FRAME_TIME).as_secs_f64(),
                 );
                 let lost = game.take_lost();
+                let needs_mouse = game.has_pockets_open() && self.mouse_captured;
                 let boxes = game.boxes();
                 let ui = game.ui(size, self.renderer.chunks.stats(), self.mouse_captured);
                 let scene = Scene {
@@ -151,6 +152,8 @@ impl Screen {
                 let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
                 if let Some(reason) = lost {
                     self.open_menu(reason);
+                } else if needs_mouse {
+                    self.capture_mouse(false);
                 }
                 drawn
             }
@@ -260,14 +263,18 @@ impl ApplicationHandler for App {
                             && !repeat
                             && (screen.mouse_captured || game.has_pockets_open()) =>
                     {
-                        game.toggle_pockets();
-                        let is_open = game.has_pockets_open();
-                        screen.capture_mouse(!is_open);
+                        // Once open, the next frame lets go of the mouse.
+                        if game.has_pockets_open() {
+                            game.close_pockets();
+                            screen.capture_mouse(true);
+                        } else {
+                            game.open_pockets(false);
+                        }
                     }
                     (Page::Game { game, .. }, KeyCode::Escape)
                         if pressed && !repeat && game.has_pockets_open() =>
                     {
-                        game.toggle_pockets();
+                        game.close_pockets();
                         screen.capture_mouse(true);
                     }
                     (Page::Game { .. }, KeyCode::Escape) if pressed && !repeat => {
@@ -285,9 +292,9 @@ impl ApplicationHandler for App {
                 let pressed = state == ElementState::Pressed;
                 if let Page::Game { game, .. } = &mut screen.page {
                     if game.has_pockets_open() {
-                        if pressed && button == MouseButton::Left {
+                        if pressed {
                             let config = &screen.gpu.config;
-                            game.click((config.width, config.height));
+                            game.click(button, (config.width, config.height));
                         }
                     } else if screen.mouse_captured {
                         game.mouse_button(button, pressed);
