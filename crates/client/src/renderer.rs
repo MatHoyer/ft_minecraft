@@ -67,6 +67,8 @@ pub struct Scene<'a> {
     pub time: f64,
     pub boxes: &'a Boxes,
     pub ui: &'a Ui,
+    /// Of compasses, then of clocks: where they point, from the top, clockwise.
+    pub dials: [f32; 2],
 }
 
 /// A view, and how shaders reach it.
@@ -309,6 +311,7 @@ impl Renderer {
         scene: &Scene,
     ) {
         let to_shadow = self.look_from(queue, scene);
+        self.blocks.turn_dials(queue, scene.dials);
         self.boxes.prepare(device, queue, scene.boxes);
         self.ui.prepare(device, queue, scene.ui);
 

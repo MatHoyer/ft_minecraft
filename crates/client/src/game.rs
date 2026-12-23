@@ -123,6 +123,8 @@ pub struct Game {
     eating: f64,
     /// Seconds since the sun rose.
     pub time: f64,
+    /// Where compasses point.
+    spawn: DVec3,
     pub weather: Weather,
     /// Seconds left of the red flash after being hit.
     hurt: f64,
@@ -181,6 +183,7 @@ impl Game {
             portal: 0.0,
             eating: 0.0,
             time: MORNING,
+            spawn: DVec3::ZERO,
             weather: Weather::default(),
             hurt: 0.0,
             held_keys: HashSet::new(),
@@ -463,6 +466,7 @@ impl Game {
                 self.player.flying &= creative;
             }
             ToClient::Time { seconds } => self.time = seconds,
+            ToClient::Spawn { position } => self.spawn = position,
             ToClient::Offers { offers, is_beacon } => {
                 self.offers = offers;
                 self.is_at_beacon = is_beacon;
@@ -565,6 +569,20 @@ impl Game {
             other if self.is_hand_free() && other != Block::Air => (OFF_HAND as u8, other),
             _ => (self.selected as u8, self.in_hand()),
         }
+    }
+
+    /// See `Scene::dials`.
+    pub fn dials(&self) -> [f32; 2] {
+        let camera = &self.player.camera;
+        if Realm::at(camera.position.x as i32) != Realm::Overworld {
+            // Lost.
+            return [self.time * 5.0, self.time * -7.0].map(|angle| angle as f32);
+        }
+        let way = self.spawn - camera.position;
+        let bearing = (way.x as f32).atan2(-way.z as f32);
+        // The middle of the day is a quarter after sunrise.
+        let day = (self.time / DAY_SECONDS - 0.25) * std::f64::consts::TAU;
+        [bearing - camera.yaw, day as f32]
     }
 
     fn has_shield(&self) -> bool {

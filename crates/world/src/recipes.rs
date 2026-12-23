@@ -158,6 +158,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Boat, &["P P", "PPP"]),
     recipe(1, Block::Saddle, &[" l ", "lIl"]),
     recipe(1, Block::Shield, &["PIP", "PPP", " P "]),
+    recipe(1, Block::Compass, &[" I ", "IRI", " I "]),
+    recipe(1, Block::Clock, &[" G ", "GRG", " G "]),
     recipe(1, Block::ItemFrame, &["///", "/l/", "///"]),
     recipe(1, Block::ArmorStand, &["///", " / ", "/[/"]),
     recipe(1, Block::Shears, &[" I", "I "]),

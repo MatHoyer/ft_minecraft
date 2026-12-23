@@ -111,6 +111,7 @@ fn a_long_session_stays_light_and_smooth() {
             gloom: game.weather.gloom,
             flash: game.weather.flash(),
             time: game.time,
+            dials: game.dials(),
             ui: &ui,
         };
         renderer.draw(&device, &queue, &mut encoder, &image, &scene);

@@ -128,6 +128,7 @@ impl Screen {
                     gloom: 0.0,
                     flash: 0.0,
                     time: world::MORNING,
+                    dials: [0.0; 2],
                     ui: &ui,
                 };
                 let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
@@ -155,6 +156,7 @@ impl Screen {
                     gloom: game.weather.gloom,
                     flash: game.weather.flash(),
                     time: game.time,
+                    dials: game.dials(),
                     ui: &ui,
                 };
                 let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
