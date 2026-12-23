@@ -59,6 +59,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::RedstoneRepeater, &["tRt", "QQQ"]),
     recipe(1, Block::RedstoneLamp, &[" R ", "RYR", " R "]),
     recipe(1, Block::Piston, &["PPP", "CIC", "CRC"]),
+    recipe(1, Block::StickyPiston, &["m", "i"]),
     recipe(4, Block::StoneBrick, &["QQ", "QQ"]),
     recipe(1, Block::Glowstone, &["yy", "yy"]),
     recipe(1, Block::GoldIngot, &["nnn", "nnn", "nnn"]),
@@ -94,6 +95,8 @@ fn matches(letter: u8, block: Block) -> bool {
         b'R' => block == Redstone,
         b't' => block == RedstoneTorch,
         b'Y' => block == Glowstone,
+        b'm' => block == SlimeBall,
+        b'i' => block == Piston,
         b'g' => block == Gunpowder,
         b'S' => matches!(block, Sand | RedSand),
         b'c' => block == SugarCane,
@@ -194,6 +197,7 @@ mod tests {
             GlowstoneDust,
             BlazeRod,
             EnderPearl,
+            SlimeBall,
             Obsidian,
         ];
         for _ in 0..10 {

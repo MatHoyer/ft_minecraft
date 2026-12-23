@@ -195,8 +195,16 @@ impl Game {
     }
 
     fn retract(&mut self, piston: IVec3) {
-        let head = piston + self.world.block(piston).facing();
+        let block = self.world.block(piston);
+        let head = piston + block.facing();
         self.set_block(head, Block::Air);
+        let far = head + block.facing();
+        if block.base() == Block::StickyPiston && world::is_pulled(&self.world, far) {
+            let pulled = self.world.block(far);
+            self.set_block(far, Block::Air);
+            self.set_block(head, pulled);
+            self.drop_floating(far + IVec3::Y);
+        }
         self.drop_floating(head + IVec3::Y);
         self.make_noise(Noise::Place {}, piston.as_dvec3() + 0.5);
     }

@@ -23,7 +23,7 @@ impl Block {
             || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
             || self.armor().is_some()
             || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
-            || self == Self::Emerald
+            || matches!(self, Self::Emerald | Self::SlimeBall)
             || (Self::Lapis as u8..=Self::Book as u8).contains(&(self as u8))
             || (Self::GlowstoneDust as u8..=Self::EyeOfEnder as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
@@ -79,7 +79,9 @@ impl Block {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
-            | StonePressurePlate | StoneButton | Piston | EnchantingTable => Some(Tool::Pickaxe),
+            | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable => {
+                Some(Tool::Pickaxe)
+            }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand

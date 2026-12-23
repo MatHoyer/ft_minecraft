@@ -7,7 +7,7 @@ use crate::Block;
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 11] = {
+const TURNED: [[Block; 4]; 12] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -22,15 +22,22 @@ const TURNED: [[Block; 4]; 11] = {
         [RedstoneRepeater, RepeaterEast, RepeaterNorth, RepeaterWest],
         [OnRepeater, OnRepeaterEast, OnRepeaterNorth, OnRepeaterWest],
         [Piston, PistonEast, PistonNorth, PistonWest],
+        [
+            StickyPiston,
+            StickyPistonEast,
+            StickyPistonNorth,
+            StickyPistonWest,
+        ],
         [PistonHead, PistonHeadEast, PistonHeadNorth, PistonHeadWest],
     ]
 };
 
 /// Those that can also face up and down.
-const UPRIGHT: [[Block; 3]; 2] = {
+const UPRIGHT: [[Block; 3]; 3] = {
     use Block::*;
     [
         [Piston, PistonUp, PistonDown],
+        [StickyPiston, StickyPistonUp, StickyPistonDown],
         [PistonHead, PistonHeadUp, PistonHeadDown],
     ]
 };
@@ -50,8 +57,8 @@ impl Block {
 
     pub fn facing(self) -> IVec3 {
         match self {
-            Self::PistonUp | Self::PistonHeadUp => IVec3::Y,
-            Self::PistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
+            Self::PistonUp | Self::StickyPistonUp | Self::PistonHeadUp => IVec3::Y,
+            Self::PistonDown | Self::StickyPistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
             _ => FACINGS[self.turn().unwrap_or(0)],
         }
     }
@@ -83,6 +90,7 @@ impl Block {
             LitRedstoneLamp => RedstoneLamp,
             OnRepeater => RedstoneRepeater,
             PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,
+            StickyPistonUp | StickyPistonDown => StickyPiston,
             base => base,
         }
     }
@@ -119,10 +127,9 @@ impl Block {
     pub fn is_model(self) -> bool {
         self.is_on_floor()
             || self.is_portal()
-            || matches!(
-                self.base(),
-                Self::Door | Self::Bed | Self::EndPortal | Self::Piston
-            )
+            || self.is_piston()
+            || self.is_piston_head()
+            || matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal)
     }
 }
 

@@ -100,6 +100,8 @@ pub enum Skin {
     GhastHide,
     BlazeFace,
     BlazeHide,
+    SlimeFace,
+    SlimeHide,
     DragonFace,
     DragonHide,
     DragonWing,
@@ -117,7 +119,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 44] = [
+    const ALL: [Self; 46] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -150,6 +152,8 @@ impl Skin {
         Self::GhastHide,
         Self::BlazeFace,
         Self::BlazeHide,
+        Self::SlimeFace,
+        Self::SlimeHide,
         Self::DragonFace,
         Self::DragonHide,
         Self::DragonWing,
@@ -575,6 +579,13 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => [0; 4],
         },
         // The front, the sides and the back.
+        StickyPiston => match side {
+            // Slime all over the front.
+            Side::Around if (2..14).contains(&x) && (2..14).contains(&y) => {
+                opaque(rough([122, 190, 106], x, y, 0.2))
+            }
+            _ => paint_block(Piston, side, x, y),
+        },
         Piston => match side {
             Side::Bottom => paint_block(Cobblestone, side, x, y),
             Side::Top if y > 3 => paint_block(Cobblestone, side, x, y),
@@ -869,6 +880,21 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::SlimeBall => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 16).pow(2);
+            let light = 1.2 - (x + y) as f32 * 0.02;
+            let is_shine = (x - 5).abs() + (y - 5).abs() < 2;
+            let color = if is_shine {
+                [206, 238, 196]
+            } else {
+                [122, 190, 106]
+            };
+            return if distance < 110 {
+                opaque(rough(shade(color, light), x, y, 0.15))
+            } else {
+                [0; 4]
+            };
+        }
         Block::Emerald => {
             let (across, down) = ((x * 2 - 15).abs(), (y * 2 - 15).abs());
             if across > 8 || down > 13 || across + down > 17 {
@@ -1350,6 +1376,23 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => rough([240, 188, 66], x, y, 0.3),
         },
         Skin::BlazeHide => rough([240, 180, 58], x, y, 0.35),
+        Skin::SlimeFace => match (x, y) {
+            (3..=5 | 10..=12, 4..=6) | (9 | 10, 11) => [46, 84, 42],
+            _ => paint_skin(Skin::SlimeHide, x, y),
+        },
+        Skin::SlimeHide => {
+            let is_edge = x == 0 || y == 0 || x == 15 || y == 15;
+            rough(
+                if is_edge {
+                    [92, 158, 82]
+                } else {
+                    [122, 190, 106]
+                },
+                x,
+                y,
+                0.12,
+            )
+        }
         Skin::DragonFace => match (x, y) {
             (3 | 12, 6 | 7) => [160, 40, 200],
             (1..=4 | 11..=14, 6 | 7) => [224, 122, 250],

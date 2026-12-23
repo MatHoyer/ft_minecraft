@@ -288,7 +288,11 @@ impl Boxes {
                     ),
                 };
                 let center = ground * Mat4::from_translation(Vec3::Y * 0.5) * front;
-                let face = block_layer(Block::Piston, IVec3::Z);
+                let base = match block.is_piston_head() {
+                    true => world.block(place - block.facing()),
+                    false => block,
+                };
+                let face = block_layer(base.base(), IVec3::Z);
                 if !block.is_piston_head() {
                     part(center, [-8.0, -8.0, -8.0], [8.0, 8.0, 4.0], cobble);
                     if world::is_extended(world, place) {
@@ -1079,6 +1083,14 @@ impl Boxes {
                     * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
                     * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
                 self.item(hand, Block::Bow, 0.8, light);
+            }
+            EntityKind::Slime { size } => {
+                let half = *size as f32 * 0.255;
+                let (min, max) = (
+                    Vec3::new(-half, 0.0, -half),
+                    Vec3::new(half, half * 2.0, half),
+                );
+                self.part(feet, min, max, look(Skin::SlimeFace, Skin::SlimeHide));
             }
             EntityKind::Spider {} => {
                 let hide = look(Skin::SpiderHide, Skin::SpiderHide);
