@@ -29,7 +29,7 @@ use world::{
 use worldgen::{ARRIVAL, Biome, City, Dungeon, Generator, Mineshaft, Stronghold};
 
 use crate::{
-    animals::{Act, Animal, AnimalKind, SIGHT},
+    animals::{Act, Animal, AnimalKind, BLACK_COAT, SIGHT},
     atlas::Atlas,
     boats::Boat,
     dragon::{Act as DragonAct, Cloud, Crystal, Dragon, MOST_HEALTH},
@@ -1750,7 +1750,8 @@ impl Game {
         let villagers = self.generator.villagers(column);
         let golem = self.generator.golem(column);
         let has_herd = luck.is_multiple_of(HERDS);
-        let is_empty = villagers.is_empty() && golem.is_none();
+        let hut = self.generator.hut(column);
+        let is_empty = villagers.is_empty() && golem.is_none() && hut.is_none();
         if !has_herd && is_empty || !self.herds.insert(column) {
             return;
         }
@@ -1772,6 +1773,13 @@ impl Game {
                 let cat = cat.with_luck(self.luck());
                 self.animals.push(cat);
             }
+        }
+        if let Some(hut) = hut {
+            let id = self.new_id();
+            let place = hut.center.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+            let mut cat = Animal::new(id, AnimalKind::Cat, place);
+            cat.coat = BLACK_COAT;
+            self.animals.push(cat);
         }
         if !has_herd {
             return;
@@ -2846,6 +2854,40 @@ impl Game {
         }
     }
 
+    /// A witch lives in each hut, and another one comes a while after its death.
+    fn tick_huts(&mut self, seconds: f64) {
+        const NEAR: f64 = 60.0;
+        const PAUSE: f64 = 300.0;
+        let places: Vec<DVec3> = self.players.iter().map(|p| p.body.position).collect();
+        let mut columns = HashSet::new();
+        for place in &places {
+            let center = column_of(*place);
+            columns.extend(columns_around(2).into_iter().map(|side| center + side));
+        }
+        let huts = columns.into_iter().filter_map(|c| self.generator.hut(c));
+        for hut in huts.collect::<Vec<_>>() {
+            let home = hut.center.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+            let is_near = places.iter().any(|place| place.distance(home) < NEAR);
+            let is_witch = |m: &Monster| m.kind == MonsterKind::Witch;
+            let mut witches = self.monsters.iter().filter(|m| is_witch(m));
+            let has_one = witches.any(|m| m.body.position.distance(home) < NEAR);
+            let until = self.spawners.entry(hut.center).or_insert(0.0);
+            if has_one {
+                *until = PAUSE;
+                continue;
+            }
+            *until -= seconds;
+            // Players may have built something else there.
+            let is_free = self.world.block(hut.center).is_opaque()
+                && !self.world.is_solid(hut.center + IVec3::Y);
+            if *until <= 0.0 && is_near && is_free {
+                let id = self.new_id();
+                self.monsters
+                    .push(Monster::new(id, MonsterKind::Witch, home));
+            }
+        }
+    }
+
     /// Monsters stay away from the day and from torches.
     fn is_dark(&self, position: DVec3) -> bool {
         const NEAR: i32 = 8;
@@ -2937,6 +2979,7 @@ impl Game {
         self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
         self.tick_spawners(seconds);
+        self.tick_huts(seconds);
         self.call_guards(seconds);
         self.cross_portals(seconds);
         self.tick_dragon(seconds);
@@ -4161,6 +4204,48 @@ mod tests {
         }
         assert!(!game.players[0].gliding);
         assert_eq!(game.players[0].pockets.armor()[1], Block::Elytra);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_witch_and_her_cat_live_in_a_hut() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_hut_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 42).unwrap());
+        let mut columns = columns_around(50).into_iter();
+        let hut = columns.find_map(|c| game.generator.hut(c)).unwrap();
+        let home = hut.center.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+        let column = column_of(home);
+        game.world
+            .columns
+            .insert(column, game.generator.column(column));
+        game.settle(column);
+        let cats = game.animals.iter().filter(|a| a.kind == AnimalKind::Cat);
+        assert_eq!(cats.count(), 1);
+
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: true,
+        });
+        let version = protocol::VERSION;
+        let name = "Bob".into();
+        let message = ToServer::Join { version, name };
+        game.handle(Event::Message { client: 1, message });
+        game.players[0].body.position = home + DVec3::Y * 200.0;
+        game.tick_huts(1.0);
+        assert!(game.monsters.is_empty(), "nobody is near");
+        game.players[0].body.position = home + DVec3::X * 20.0;
+        game.tick_huts(1.0);
+        game.tick_huts(1.0);
+        assert_eq!(game.monsters.len(), 1);
+        assert!(game.monsters[0].kind == MonsterKind::Witch);
+        game.monsters.clear();
+        game.tick_huts(200.0);
+        assert!(game.monsters.is_empty(), "not so soon");
+        game.tick_huts(200.0);
+        assert_eq!(game.monsters.len(), 1);
+        drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }
 

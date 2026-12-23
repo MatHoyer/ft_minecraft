@@ -103,6 +103,7 @@ Part 6, a richer world:
 49. [x] Lava that lights fires
 50. [x] Witches
 51. [x] Cats
+52. [x] Huts of witches
 
 ## Rules
 

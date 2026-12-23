@@ -693,6 +693,60 @@ fn a_dungeon_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_hut_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let hut = world::columns_around(50)
+        .into_iter()
+        .find_map(|column| generator.hut(column))
+        .expect("a swamp near the start");
+    let mut terrain = Terrain::new();
+    let across = IVec3::new(hut.front.z, 0, hut.front.x);
+    let place = (hut.center + hut.front * 11 + across * 7).as_dvec3() + DVec3::new(0.5, 3.0, 0.5);
+    load(&mut terrain, generator, place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    let toward = hut.center.as_dvec3() - place;
+    camera.turn((toward.x as f32).atan2(-toward.z as f32), -0.1);
+    let mut creatures = Creatures::default();
+    let home = hut.center.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+    let ahead = hut.front.as_dvec3();
+    let entity = |id, kind, ahead| Entity {
+        id,
+        kind,
+        position: home + ahead,
+        yaw: (hut.front.x as f32).atan2(-hut.front.z as f32),
+        pitch: 0.0,
+        swings: 0,
+        hurts: 0,
+        burning: false,
+    };
+    let species = Species::Cat {
+        coat: 1,
+        tame: false,
+        sitting: false,
+        collar: 0,
+    };
+    let cat = EntityKind::Animal {
+        species,
+        shorn: false,
+        young: false,
+        loving: false,
+    };
+    creatures.receive(vec![
+        entity(1, EntityKind::Witch { held: Block::Air }, ahead * 3.0),
+        entity(2, cat, ahead * 3.6 + across.as_dvec3() * 1.2),
+    ]);
+    let mut boxes = Boxes::default();
+    for creature in creatures.0.values() {
+        boxes.creature(creature, camera.chunk_corner(), Light::DAY);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "hut");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_mine_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

@@ -3,6 +3,7 @@ mod city;
 mod dungeon;
 mod end;
 mod features;
+mod hut;
 mod mineshaft;
 mod nether;
 mod noise;
@@ -18,6 +19,7 @@ pub use dungeon::Dungeon;
 pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
+pub use hut::Hut;
 pub use mineshaft::Mineshaft;
 pub use nether::Fortress;
 use noise::{hash, noise3};
@@ -129,6 +131,9 @@ impl Generator {
             dungeon.draw(self.seed, &mut draft);
         }
         Stronghold::near(self.seed, position).draw(&mut draft);
+        if let Some(hut) = self.hut(position) {
+            hut.draw(&mut draft);
+        }
         if let Some(village) = Village::near(self, position) {
             village.draw(self, &mut draft);
         }
@@ -157,6 +162,12 @@ impl Generator {
         let place = Village::near(self, column)?.center + IVec3::new(4, 1, 4);
         let home = IVec2::new(place.x, place.z).div_euclid(IVec2::splat(CHUNK_SIZE));
         (home == column).then_some(place)
+    }
+
+    /// The hut of a witch in a column.
+    pub fn hut(&self, column: IVec2) -> Option<Hut> {
+        let is_here = Realm::at(column.x * CHUNK_SIZE) == Realm::Overworld;
+        is_here.then(|| Hut::find(self, column)).flatten()
     }
 
     /// The dungeon in a column. Too slow to be asked for all the time.
