@@ -78,6 +78,11 @@ impl Game {
         }
     }
 
+    /// Why we can't play anymore, if so.
+    pub fn take_lost(&mut self) -> Option<String> {
+        self.lost.take()
+    }
+
     pub fn measure(&mut self, frame: Duration) {
         self.frame_seconds += (frame.as_secs_f32() - self.frame_seconds) * 0.05;
     }
@@ -336,10 +341,8 @@ impl Game {
         if self.held_keys.contains(&KeyCode::Tab) {
             hud::players(&mut ui, &self.names);
         }
-        if let Some(reason) = &self.lost {
-            hud::message(&mut ui, reason);
-        } else if !playing {
-            hud::message(&mut ui, "Click to play, Escape to quit");
+        if !playing {
+            hud::message(&mut ui, "Click to play, Escape for the menu");
         }
         ui
     }

@@ -1,6 +1,6 @@
 use std::{
     io::{self, BufReader},
-    net::{Shutdown, TcpStream},
+    net::{Shutdown, TcpStream, ToSocketAddrs},
     sync::mpsc::{self, Receiver, Sender},
     thread,
     time::Duration,
@@ -21,7 +21,7 @@ pub struct Connection {
 
 impl Connection {
     pub fn join(address: &str, name: &str) -> io::Result<Self> {
-        let mut stream = TcpStream::connect(address)?;
+        let mut stream = connect(address)?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         let hello = ToServer::Join {
@@ -75,6 +75,18 @@ impl Connection {
             Err(mpsc::TryRecvError::Disconnected) => Err(()),
         }
     }
+}
+
+/// Tries every address behind a name. The system alone would wait for minutes.
+fn connect(address: &str) -> io::Result<TcpStream> {
+    let mut result = Err(io::Error::other("unknown address"));
+    for address in address.to_socket_addrs()? {
+        result = TcpStream::connect_timeout(&address, Duration::from_secs(5));
+        if result.is_ok() {
+            break;
+        }
+    }
+    result
 }
 
 impl Drop for Connection {

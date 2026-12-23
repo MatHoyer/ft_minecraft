@@ -67,9 +67,16 @@ pub fn lines<'a>(ui: &mut Ui, lines: impl IntoIterator<Item = &'a String>) {
 
 pub fn players(ui: &mut Ui, names: &[String]) {
     let title = format!("{} connected", names.len());
-    for (i, line) in std::iter::once(&title).chain(names).enumerate() {
-        let x = (ui.width - text_width(line)) / 2.0;
-        ui.label(x.floor(), 20.0 + i as f32 * 10.0, line);
+    centered(ui, 20.0, std::iter::once(&title).chain(names));
+}
+
+/// Empty lines only leave some room.
+pub fn centered<'a>(ui: &mut Ui, top: f32, lines: impl IntoIterator<Item = &'a String>) {
+    for (i, line) in lines.into_iter().enumerate() {
+        if !line.is_empty() {
+            let x = (ui.width - text_width(line)) / 2.0;
+            ui.label(x.floor(), top + i as f32 * 10.0, line);
+        }
     }
 }
 

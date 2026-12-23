@@ -49,6 +49,10 @@ Part 2, the game:
 8. [x] Directional light, shadows, SSAO, water, fog, clouds
 9. [x] Monsters, animations, sound and biome music
 
+Part 3, sharing it:
+
+10. [ ] Releases: start screen, game and server to download for Linux, macOS and Windows, Docker image of the server
+
 ## Rules
 
 - No crash, ever: errors are handled, not unwrapped.

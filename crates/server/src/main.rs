@@ -1,4 +1,4 @@
-use std::{path::Path, process::ExitCode, time::Duration};
+use std::{path::Path, process::ExitCode, sync::mpsc};
 
 use protocol::DEFAULT_PORT;
 use server::Server;
@@ -19,11 +19,16 @@ fn main() -> ExitCode {
     match Server::start(&format!("0.0.0.0:{port}"), Path::new(&folder), seed) {
         Ok(server) => {
             log::info!("listening on port {}", server.address.port());
-            // Changed blocks are written right away and players every minute, so
-            // stopping with Ctrl+C is fine.
-            loop {
-                std::thread::sleep(Duration::from_secs(3600));
+            // Ctrl+C, or Docker stopping us.
+            let (stop, stopped) = mpsc::channel();
+            if let Err(error) = ctrlc::set_handler(move || _ = stop.send(())) {
+                log::error!("cannot stop properly: {error}");
+                std::thread::park();
             }
+            let _ = stopped.recv();
+            log::info!("saving");
+            drop(server);
+            ExitCode::SUCCESS
         }
         Err(error) => {
             log::error!("cannot start: {error}");

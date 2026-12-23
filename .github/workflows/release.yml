@@ -1,0 +1,143 @@
+# A tag like v1.0.0 publishes a release: the game, the server, and its Docker
+# image. Changes to the packaging itself are tried on every push, without
+# publishing.
+name: release
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+    paths: [".github/workflows/release.yml", "Dockerfile", ".dockerignore", "Cargo.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/mathoyer/ft_minecraft-server
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # An old one on purpose: the game then runs on all newer systems.
+          - { os: linux, runner: ubuntu-22.04 }
+          - { os: windows, runner: windows-latest }
+          - { os: macos, runner: macos-latest }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows: nothing else to install to run the game.
+      RUSTFLAGS: ${{ matrix.os == 'windows' && '-C target-feature=+crt-static' || '' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - if: matrix.os == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: cargo test --release --locked --workspace
+      # These two have a graphics card, or imitate one.
+      - if: matrix.os != 'linux'
+        timeout-minutes: 15
+        run: cargo test --release --locked -p client -- --ignored --nocapture block_is_visible creatures_and
+      - run: mkdir dist
+      - if: matrix.os == 'linux'
+        run: |
+          cargo build --release --locked
+          cp target/release/client ft_minecraft
+          cp target/release/server ft_minecraft-server
+          tar czf dist/ft_minecraft-linux.tar.gz ft_minecraft
+          tar czf dist/ft_minecraft-server-linux.tar.gz ft_minecraft-server
+      - if: matrix.os == 'windows'
+        run: |
+          cargo build --release --locked
+          cp target/release/client.exe dist/ft_minecraft-windows.exe
+          cp target/release/server.exe dist/ft_minecraft-server-windows.exe
+      - if: matrix.os == 'macos'
+        run: |
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin --target aarch64-apple-darwin
+          app=ft_minecraft.app/Contents
+          mkdir -p $app/MacOS
+          lipo -create target/*-apple-darwin/release/client -output $app/MacOS/ft_minecraft
+          lipo -create target/*-apple-darwin/release/server -output ft_minecraft-server
+          cat > $app/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>ft_minecraft</string>
+            <key>CFBundleIdentifier</key><string>fr.mathoyer.ft-minecraft</string>
+            <key>CFBundleName</key><string>ft_minecraft</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          plutil -lint $app/Info.plist
+          codesign --force --sign - ft_minecraft.app
+          ditto -c -k --keepParent ft_minecraft.app dist/ft_minecraft-macos.zip
+          tar czf dist/ft_minecraft-server-macos.tar.gz ft_minecraft-server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: dist/*
+          if-no-files-found: error
+
+  docker:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t "$IMAGE" .
+      - name: Start it, then stop it
+        run: |
+          docker run -d --name server -p 4242:4242 "$IMAGE"
+          sleep 3
+          nc -z 127.0.0.1 4242
+          docker stop server
+          docker logs server
+          test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag "$IMAGE" "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:$GITHUB_REF_NAME"
+          docker push "$IMAGE:latest"
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [build, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<NOTES
+          | | Game | Server |
+          |---|---|---|
+          | Windows | \`ft_minecraft-windows.exe\` | \`ft_minecraft-server-windows.exe\` |
+          | Linux | \`ft_minecraft-linux.tar.gz\` | \`ft_minecraft-server-linux.tar.gz\` |
+          | macOS | \`ft_minecraft-macos.zip\` | \`ft_minecraft-server-macos.tar.gz\` |
+
+          The game is not signed. Windows: "More info", then "Run anyway". macOS: try to
+          open it once, then allow it in System Settings, Privacy & Security.
+
+          Server with Docker:
+          \`docker run -d -p 4242:4242 -v ft_minecraft:/save $IMAGE:$GITHUB_REF_NAME\`
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes-file notes.md

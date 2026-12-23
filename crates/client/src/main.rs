@@ -9,6 +9,7 @@ mod frustum;
 mod game;
 mod gpu;
 mod hud;
+mod menu;
 mod mesh;
 mod models;
 mod player;
@@ -24,6 +25,7 @@ mod ui;
 use std::process::ExitCode;
 
 /// Usage: client [address[:port]] [name]
+/// Without an address, starts with the menu.
 fn main() -> ExitCode {
     env_logger::Builder::from_env(
         env_logger::Env::default().default_filter_or("warn,client=info,server=info"),
@@ -34,11 +36,17 @@ fn main() -> ExitCode {
     let name = arguments
         .next()
         .or_else(|| std::env::var("USER").ok())
+        .or_else(|| std::env::var("USERNAME").ok())
         .unwrap_or("Player".into());
-    match app::run(address, &name) {
+    match app::run(address, name) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             log::error!("{error}");
+            // Started with a double click, the window would close before we can read.
+            if cfg!(windows) {
+                eprintln!("Press Enter to close");
+                let _ = std::io::stdin().read_line(&mut String::new());
+            }
             ExitCode::FAILURE
         }
     }

@@ -1,6 +1,5 @@
 use std::{
     error::Error,
-    path::Path,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -15,51 +14,62 @@ use winit::{
     window::{CursorGrabMode, Fullscreen, Window, WindowId},
 };
 
+use glam::DVec3;
 use server::Server;
 
 use crate::{
-    connection::Connection,
+    camera::Camera,
     game::Game,
     gpu::Gpu,
+    menu::{Menu, Session},
+    models::Boxes,
     renderer::{Renderer, Scene},
 };
 
-const SAVE_FOLDER: &str = "save";
-const SEED: u32 = 42;
 /// Radians per unit of mouse movement.
 const MOUSE_SENSITIVITY: f32 = 0.002;
 /// After a freeze, don't jump forward by the whole missed time.
 const MAX_FRAME_TIME: Duration = Duration::from_millis(100);
 
-/// Without an address, plays alone on a server inside the game.
-pub fn run(address: Option<String>, name: &str) -> Result<(), Box<dyn Error>> {
-    let (server, address) = match address {
-        Some(address) if address.contains(':') => (None, address),
-        Some(host) => (None, format!("{host}:{}", protocol::DEFAULT_PORT)),
-        None => {
-            let server = Server::start("127.0.0.1:0", Path::new(SAVE_FOLDER), SEED)?;
-            let address = server.address.to_string();
-            (Some(server), address)
-        }
+/// Without an address, starts with the menu.
+pub fn run(address: Option<String>, name: String) -> Result<(), Box<dyn Error>> {
+    let page = match address {
+        Some(address) => Page::play(Session::start(&address, &name)?),
+        None => Page::Menu(Menu::new(name.clone())),
     };
-    let connection = Connection::join(&address, name)
-        .map_err(|error| format!("cannot join {address}: {error}"))?;
     let mut app = App {
-        game: Some(Game::new(connection)),
+        page: Some(page),
+        name,
         screen: None,
         error: None,
     };
     EventLoop::new()?.run_app(&mut app)?;
-    // Leave before the server stops, so that it saves us.
-    app.game = None;
-    drop(server);
     app.error.map_or(Ok(()), Err)
+}
+
+enum Page {
+    Menu(Menu),
+    Game {
+        game: Box<Game>,
+        /// After the game: we must leave before the server stops.
+        _server: Option<Server>,
+    },
+}
+
+impl Page {
+    fn play(session: Session) -> Self {
+        Self::Game {
+            game: Box::new(Game::new(session.connection)),
+            _server: session.server,
+        }
+    }
 }
 
 /// winit only lets us create the window once the event loop runs, hence the Options.
 struct App {
     /// Moves into the screen when it opens.
-    game: Option<Game>,
+    page: Option<Page>,
+    name: String,
     screen: Option<Screen>,
     error: Option<Box<dyn Error>>,
 }
@@ -68,13 +78,18 @@ struct Screen {
     window: Arc<Window>,
     gpu: Gpu,
     renderer: Renderer,
-    game: Game,
+    page: Page,
+    name: String,
     mouse_captured: bool,
     last_frame: Instant,
 }
 
 impl Screen {
-    fn open(event_loop: &ActiveEventLoop, game: Game) -> Result<Self, Box<dyn Error>> {
+    fn open(
+        event_loop: &ActiveEventLoop,
+        page: Page,
+        name: String,
+    ) -> Result<Self, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title("ft_minecraft")
             .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080))
@@ -87,7 +102,8 @@ impl Screen {
             window,
             gpu,
             renderer,
-            game,
+            page,
+            name,
             mouse_captured: false,
             last_frame: Instant::now(),
         })
@@ -96,33 +112,63 @@ impl Screen {
     fn frame(&mut self) {
         let elapsed = self.last_frame.elapsed();
         self.last_frame = Instant::now();
-        self.game.measure(elapsed);
-        self.game.update(
-            &self.gpu.device,
-            &mut self.renderer.chunks,
-            elapsed.min(MAX_FRAME_TIME).as_secs_f64(),
-        );
-
         let size = (self.gpu.config.width, self.gpu.config.height);
-        let boxes = self.game.boxes();
-        let ui = self
-            .game
-            .ui(size, self.renderer.chunks.stats(), self.mouse_captured);
-        let Gpu { device, queue, .. } = &self.gpu;
-        let scene = Scene {
-            camera: &self.game.player.camera,
-            boxes: &boxes,
-            under_water: self.game.is_under_water(),
-            ui: &ui,
+        let drawn = match &mut self.page {
+            Page::Menu(menu) => {
+                let ui = menu.ui(size);
+                let session = menu.joined();
+                // Only the sky and its clouds.
+                let mut camera = Camera::new(DVec3::Y * 150.0);
+                camera.turn(0.0, 0.3);
+                let scene = Scene {
+                    camera: &camera,
+                    boxes: &Boxes::default(),
+                    under_water: false,
+                    ui: &ui,
+                };
+                let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
+                if let Some(session) = session {
+                    self.page = Page::play(session);
+                }
+                drawn
+            }
+            Page::Game { game, .. } => {
+                game.measure(elapsed);
+                game.update(
+                    &self.gpu.device,
+                    &mut self.renderer.chunks,
+                    elapsed.min(MAX_FRAME_TIME).as_secs_f64(),
+                );
+                let lost = game.take_lost();
+                let boxes = game.boxes();
+                let ui = game.ui(size, self.renderer.chunks.stats(), self.mouse_captured);
+                let scene = Scene {
+                    camera: &game.player.camera,
+                    boxes: &boxes,
+                    under_water: game.is_under_water(),
+                    ui: &ui,
+                };
+                let drawn = draw(&self.gpu, &self.window, &mut self.renderer, &scene);
+                if let Some(reason) = lost {
+                    self.open_menu(reason);
+                }
+                drawn
+            }
         };
-        let drawn = self.gpu.draw(&self.window, |encoder, target| {
-            self.renderer.draw(device, queue, encoder, target, &scene);
-        });
         if !drawn {
             // Hidden window: vsync no longer slows us down, so don't burn the CPU.
             std::thread::sleep(Duration::from_millis(10));
         }
         self.window.request_redraw();
+    }
+
+    /// Leaves the game, and saves the world if we were alone.
+    fn open_menu(&mut self, message: String) {
+        self.capture_mouse(false);
+        let mut menu = Menu::new(self.name.clone());
+        menu.say(message);
+        self.page = Page::Menu(menu);
+        self.renderer.chunks.clear();
     }
 
     fn toggle_fullscreen(&self) {
@@ -147,18 +193,25 @@ impl Screen {
         }
         self.window.set_cursor_visible(!capture);
         self.mouse_captured = capture;
-        if !capture {
-            self.game.release_everything();
+        if !capture && let Page::Game { game, .. } = &mut self.page {
+            game.release_everything();
         }
     }
 }
 
+/// Returns false if the window can't be drawn to right now.
+fn draw(gpu: &Gpu, window: &Window, renderer: &mut Renderer, scene: &Scene) -> bool {
+    gpu.draw(window, |encoder, target| {
+        renderer.draw(&gpu.device, &gpu.queue, encoder, target, scene);
+    })
+}
+
 impl ApplicationHandler for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(game) = self.game.take() else {
+        let Some(page) = self.page.take() else {
             return;
         };
-        match Screen::open(event_loop, game) {
+        match Screen::open(event_loop, page, self.name.clone()) {
             Ok(screen) => self.screen = Some(screen),
             Err(error) => {
                 self.error = Some(error);
@@ -182,38 +235,55 @@ impl ApplicationHandler for App {
             WindowEvent::RedrawRequested => screen.frame(),
             // We won't be told about keys released while in another window.
             WindowEvent::Focused(false) => screen.capture_mouse(false),
-            WindowEvent::MouseInput { state, button, .. } => {
-                let pressed = state == ElementState::Pressed;
-                if screen.mouse_captured {
-                    screen.game.mouse_button(button, pressed);
-                } else if pressed && button == MouseButton::Left {
-                    screen.capture_mouse(true);
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } => screen.game.scroll(match delta {
-                MouseScrollDelta::LineDelta(_, y) => y,
-                MouseScrollDelta::PixelDelta(position) => position.y as f32 / 40.0,
-            }),
             WindowEvent::KeyboardInput {
                 event:
                     KeyEvent {
                         physical_key: PhysicalKey::Code(key),
                         state,
-                        repeat: false,
+                        repeat,
+                        text,
                         ..
                     },
                 ..
-            } => match key {
-                KeyCode::Escape if state.is_pressed() => {
+            } => {
+                let pressed = state.is_pressed();
+                match (&mut screen.page, key) {
+                    (_, KeyCode::F11) if pressed && !repeat => screen.toggle_fullscreen(),
+                    (Page::Menu(menu), KeyCode::Escape) => {
+                        if pressed && !repeat && !menu.cancel() {
+                            event_loop.exit();
+                        }
+                    }
+                    (Page::Menu(menu), _) if pressed => menu.key(key, text.as_deref()),
+                    (Page::Game { .. }, KeyCode::Escape) if pressed && !repeat => {
+                        if screen.mouse_captured {
+                            screen.capture_mouse(false);
+                        } else {
+                            screen.open_menu(String::new());
+                        }
+                    }
+                    (Page::Game { game, .. }, _) if !repeat => game.key(key, pressed),
+                    _ => {}
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                if let Page::Game { game, .. } = &mut screen.page {
                     if screen.mouse_captured {
-                        screen.capture_mouse(false);
-                    } else {
-                        event_loop.exit();
+                        game.mouse_button(button, pressed);
+                    } else if pressed && button == MouseButton::Left {
+                        screen.capture_mouse(true);
                     }
                 }
-                KeyCode::F11 if state.is_pressed() => screen.toggle_fullscreen(),
-                _ => screen.game.key(key, state.is_pressed()),
-            },
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if let Page::Game { game, .. } = &mut screen.page {
+                    game.scroll(match delta {
+                        MouseScrollDelta::LineDelta(_, y) => y,
+                        MouseScrollDelta::PixelDelta(position) => position.y as f32 / 40.0,
+                    });
+                }
+            }
             _ => {}
         }
     }
@@ -222,10 +292,9 @@ impl ApplicationHandler for App {
         if let (Some(screen), DeviceEvent::MouseMotion { delta: (x, y) }) =
             (&mut self.screen, event)
             && screen.mouse_captured
+            && let Page::Game { game, .. } = &mut screen.page
         {
-            screen
-                .game
-                .player
+            game.player
                 .camera
                 .turn(x as f32 * MOUSE_SENSITIVITY, -y as f32 * MOUSE_SENSITIVITY);
         }

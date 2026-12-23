@@ -163,6 +163,10 @@ impl Chunks {
         self.meshes.remove(&chunk_position);
     }
 
+    pub fn clear(&mut self) {
+        self.meshes.clear();
+    }
+
     pub fn look_from(&mut self, camera_chunk: IVec3, to_screen: Mat4) {
         self.camera_chunk = camera_chunk;
         self.frustum = Frustum::new(to_screen);

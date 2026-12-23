@@ -3,17 +3,32 @@
 A Minecraft-like voxel game in Rust and WebGPU (`wgpu`), for the 42 curriculum.
 Targets Linux, macOS and Windows. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
-## Run
+## Play
+
+Download the game from the [releases](https://github.com/MatHoyer/ft_minecraft/releases) and open it.
+Leave the server empty to play alone, or type the address of a friend's server.
+
+To host, open the server, or use Docker:
+
+```sh
+docker run -d -p 4242:4242 -v ft_minecraft:/save ghcr.io/mathoyer/ft_minecraft-server
+```
+
+Friends outside of your network need port 4242 (TCP) to be open on your router.
+
+## Run from the sources
 
 Install [Rust](https://rustup.rs) (and `libasound2-dev` on Debian or Ubuntu, for the sound), then:
 
 ```sh
-cargo run --release -p client                      # play alone
+cargo run --release -p client                      # menu
 cargo run --release -p server                      # host, on port 4242
 cargo run --release -p client -- 192.168.1.10 Bob  # join, as Bob
 ```
 
-The world is saved in `save/`, in the current folder. Delete it to start a new one.
+Playing alone saves the world in `save/` in the current folder if there is one, or else in
+`~/.local/share/ft_minecraft` (Linux), `~/Library/Application Support/ft_minecraft` (macOS) or
+`%APPDATA%\ft_minecraft` (Windows). The server uses `save/` in the current folder.
 The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 
 ## Controls
@@ -21,7 +36,7 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | Input | Action |
 |---|---|
 | Click | Start playing |
-| Escape | Release the mouse, then quit |
+| Escape | Release the mouse, then menu, then quit |
 | Left button | Break a block, hit |
 | Right button | Place the selected block |
 | Wheel, 1 to 9 | Select a block |
@@ -41,3 +56,11 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 cargo test                        # no graphics card needed
 cargo test -- --include-ignored   # also draws the world and checks the pixels
 ```
+
+## Release
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
+```
+
+GitHub then builds everything and publishes it (`.github/workflows/release.yml`).
