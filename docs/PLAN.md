@@ -51,7 +51,7 @@ Part 2, the game:
 
 Part 3, sharing it:
 
-10. [ ] Releases: start screen, game and server to download for Linux, macOS and Windows, Docker image of the server
+10. [x] Releases: start screen, game and server to download for Linux, macOS and Windows, Docker image of the server
 
 ## Rules
 
