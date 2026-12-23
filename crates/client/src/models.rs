@@ -969,6 +969,41 @@ impl Boxes {
                 self.block(place, *block, 0.25, light);
             }
             EntityKind::Animal {
+                species: Species::SnowGolem {},
+                ..
+            } => {
+                let snow = plain([236, 241, 248]);
+                let stick = plain([74, 52, 32]);
+                for (size, bottom) in [(0.38, 0.0), (0.31, 0.7)] {
+                    let half = Vec3::new(size, 0.0, size);
+                    let top = half.with_y(bottom + size * 1.9);
+                    self.part(feet, (-half).with_y(bottom), top, snow);
+                }
+                for side in [-1.0, 1.0] {
+                    let shoulder = Vec3::new(side * 0.3, 1.1, 0.0);
+                    let arm = feet
+                        * Mat4::from_translation(shoulder)
+                        * Mat4::from_rotation_x(hit * 1.4)
+                        * Mat4::from_rotation_z(side * 0.35);
+                    let (from, to) = (side.min(0.0) * 0.5, side.max(0.0) * 0.5);
+                    self.part(
+                        arm,
+                        Vec3::new(from, -0.04, -0.04),
+                        Vec3::new(to, 0.04, 0.04),
+                        stick,
+                    );
+                }
+                let carved = Block::CarvedPumpkin;
+                let pumpkin = Look {
+                    front: block_layer(carved, carved.facing()),
+                    rest: block_layer(carved, -carved.facing()),
+                    ..look(Skin::White, Skin::White)
+                };
+                let neck = feet * Mat4::from_translation(Vec3::Y * 1.29) * head;
+                let half = Vec3::new(0.29, 0.0, 0.29);
+                self.part(neck, -half, half.with_y(0.58), pumpkin);
+            }
+            EntityKind::Animal {
                 species: Species::Golem {},
                 ..
             } => {

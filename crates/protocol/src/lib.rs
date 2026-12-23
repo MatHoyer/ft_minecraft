@@ -227,6 +227,7 @@ wire! {
         Horse { coat: u8, saddled: bool },
         /// `coat` is a number up to 5, `collar` is like the one of wolves.
         Cat { coat: u8, tame: bool, sitting: bool, collar: u8 },
+        SnowGolem { },
     }
 
     pub enum EntityKind {

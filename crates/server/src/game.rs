@@ -1881,6 +1881,7 @@ impl Game {
             .map(|player| (player.body.position, player.in_hand()))
             .collect();
         self.guard(seconds);
+        self.throw_snow(seconds);
         self.hunt(seconds);
         self.bring_pets();
         self.scare_cats(&lures);

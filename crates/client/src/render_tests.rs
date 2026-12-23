@@ -476,6 +476,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         cat(3, true),
         cat(5, false),
         cat(4, false),
+        animal(Species::SnowGolem {}, false),
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
@@ -488,6 +489,8 @@ fn creatures_and_broken_blocks_are_drawn() {
                     (i / 8) as f64 * 0.01 + (i / 11) as f64,
                     -4.0 - (i / 8) as f64 * 2.5 + moved,
                 )
+            } else if i > 25 {
+                DVec3::new(2.7, 0.0, -2.6 + moved)
             } else if i > 20 {
                 // The cats, closer than everyone.
                 DVec3::new((i - 21) as f64 * 0.55 - 1.1, 0.35, -1.2 + moved)
