@@ -326,6 +326,54 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             Side::Around if x % 4 == 3 && y % 4 == 2 => [196, 200, 164],
             _ => rough([92, 134, 76], x, y, 0.15),
         }),
+        Farmland | WetFarmland => {
+            let dirt = if block == Farmland {
+                DIRT
+            } else {
+                shade(DIRT, 0.62)
+            };
+            let furrow = if side == Side::Top && y % 4 == 0 {
+                0.74
+            } else {
+                1.0
+            };
+            let color = if side == Side::Top || y < 1 {
+                dirt
+            } else {
+                DIRT
+            };
+            opaque(rough(shade(color, furrow), x, y, 0.25))
+        }
+        _ if block.is_crop() => {
+            let ripe = block.ripeness().unwrap_or(0.0);
+            let is_carrot = block.stages() == 4;
+            let height = (2.0 + ripe * if is_carrot { 7.0 } else { 12.0 }) as i32;
+            let stem = height - (random(x, 0, 21) * 3.0) as i32;
+            let up = 15 - y;
+            // Stalks, some of them touching.
+            let is_stalk = (x + (up + x / 3 * 5) / 6) % 3 != 1;
+            let is_there = up < stem && (is_stalk || random(x, y, 22) < 0.3 * ripe);
+            let green = [96, 142, 66];
+            let color = match is_carrot {
+                // The top of the carrot shows when it is ripe.
+                true if ripe == 1.0 && up < 2 && x % 5 < 2 => [232, 142, 58],
+                true => green,
+                false => {
+                    let mix = |i: usize| {
+                        let gold = [214, 182, 92][i] as f32;
+                        (green[i] as f32 + (gold - green[i] as f32) * ripe * ripe) as u8
+                    };
+                    let ear = if ripe > 0.8 && up > height - 5 {
+                        1.12
+                    } else {
+                        0.95
+                    };
+                    shade([mix(0), mix(1), mix(2)], ear)
+                }
+            };
+            let [r, g, b] = rough(color, x, y, 0.2);
+            [r, g, b, if is_there { 255 } else { 0 }]
+        }
         TallGrass => blades(shade(GREEN, 1.05), x, y, 13),
         DryGrass => blades(SAVANNA_GREEN, x, y, 14),
         Fern => blades([82, 128, 74], x, y, 11),
@@ -471,6 +519,9 @@ pub fn item_pixels(block: Block) -> impl Iterator<Item = (i32, i32)> {
 
 /// Sticks and tools go from the bottom left to the top right.
 fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
+    // From 0 to 30 along the handle, and how far from it, up being negative.
+    let (along, aside) = (x + 15 - y, x - (15 - y));
+    let is_handle = aside.abs() < 2 && (3..25).contains(&along);
     match block {
         Block::Coal => return lump([58, 58, 64], x, y),
         Block::Charcoal => return lump([76, 66, 58], x, y),
@@ -486,14 +537,35 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::Seeds => {
+            let spots = [(4, 6), (8, 4), (11, 8), (6, 10), (9, 12), (12, 12), (3, 12)];
+            let is_seed = spots.iter().any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
+            let green = shade([120, 152, 74], 0.85 + 0.3 * random(x, y, 20));
+            return if is_seed { opaque(green) } else { [0; 4] };
+        }
+        Block::Bread => return bread(x, y),
+        Block::Carrot => {
+            let is_leaf = aside.abs() < 5 && along > 20 && (x + y * 2) % 3 != 0;
+            let is_root = aside.abs() < (along + 1) / 4 && (3..21).contains(&along);
+            return match (is_root, is_leaf) {
+                (true, _) => opaque(rough([232, 142, 58], along / 3, 0, 0.2)),
+                (_, true) => [98, 150, 72, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::Wheat => {
+            let is_ear = along > 15 && aside.abs() < 4 && (along + aside.abs()) % 3 != 0;
+            return match (is_ear, is_handle) {
+                (true, _) => opaque(rough([222, 190, 96], x, y, 0.2)),
+                (_, true) => [190, 164, 86, 255],
+                _ => [0; 4],
+            };
+        }
         Block::Leather => return hide([164, 104, 66], x, y),
         Block::Feather => return feather(x, y),
         Block::Diamond => return gem([126, 208, 208], x, y),
         _ => {}
     }
-    // From 0 to 30 along the handle, and how far from it, up being negative.
-    let (along, aside) = (x + 15 - y, x - (15 - y));
-    let is_handle = aside.abs() < 2 && (3..25).contains(&along);
     let (is_head, is_handle) = match block.tool() {
         None => (false, is_handle),
         Some((Tool::Pickaxe, _)) => {
@@ -510,6 +582,11 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Some((Tool::Shovel, _)) => {
             let distance = (x - 12).pow(2) + (y - 3).pow(2);
             (distance < 11, is_handle && along < 20)
+        }
+        Some((Tool::Hoe, _)) => {
+            // A short blade, on one side of the end.
+            let blade = (20..24).contains(&along) && (-9..2).contains(&aside);
+            (blade, is_handle)
         }
         Some((Tool::Sword, _)) => {
             let blade = aside.abs() < 3 && (10..29).contains(&along);
@@ -606,6 +683,17 @@ fn feather(x: i32, y: i32) -> [u8; 4] {
     match (is_quill, is_vane) {
         (true, _) => [206, 202, 196, 255],
         (_, true) => [240, 240, 240, 255],
+        _ => [0; 4],
+    }
+}
+
+fn bread(x: i32, y: i32) -> [u8; 4] {
+    let (along, aside) = (x - y, x - (15 - y));
+    let distance = along * along + aside * aside * 5;
+    let is_cut = aside < 1 && along.rem_euclid(7) < 2 && aside > -4;
+    let crust = rough([196, 142, 78], x, y, 0.14);
+    match distance {
+        0..150 => opaque(shade(crust, if is_cut { 1.2 } else { 1.0 })),
         _ => [0; 4],
     }
 }

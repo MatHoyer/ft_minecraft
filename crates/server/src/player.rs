@@ -184,6 +184,12 @@ impl Player {
         self.pockets.block(self.selected).unwrap_or(Block::Air)
     }
 
+    /// Uses one of what is in hand.
+    pub fn take_from_hand(&mut self) {
+        self.pockets.take_one(self.selected);
+        self.send_inventory();
+    }
+
     pub fn send_inventory(&mut self) {
         self.send(ToClient::Inventory {
             slots: self.pockets.shown(),

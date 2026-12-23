@@ -19,6 +19,8 @@ impl Block {
             CookedChicken => (6, 7.2),
             CookedBeef | CookedPork => (8, 12.8),
             RottenFlesh => (4, 0.8),
+            Bread => (5, 6.0),
+            Carrot => (3, 3.6),
             _ => return None,
         };
         Some(Food { points, reserve })

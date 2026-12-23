@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use glam::{DVec3, Vec3};
-use protocol::{Entity, EntityKind};
+use protocol::{Entity, EntityKind, Species};
 
 /// How fast what we show catches up with what the server says.
 const CATCH_UP: f64 = 14.0;
@@ -87,10 +87,15 @@ impl Creature {
         match self.kind {
             EntityKind::Player { .. } | EntityKind::Zombie {} => (0.4, 1.8),
             EntityKind::Creeper { .. } => (0.4, 1.6),
-            EntityKind::Sheep { .. } => (0.5, 1.3),
-            EntityKind::Cow {} => (0.5, 1.4),
-            EntityKind::Pig {} => (0.5, 0.9),
-            EntityKind::Chicken {} => (0.3, 0.8),
+            EntityKind::Animal {
+                species: Species::Chicken {},
+                ..
+            } => (0.3, 0.8),
+            EntityKind::Animal {
+                species: Species::Pig {},
+                ..
+            } => (0.5, 0.9),
+            EntityKind::Animal { .. } => (0.5, 1.35),
             EntityKind::Item { .. } => (0.0, 0.0),
         }
     }

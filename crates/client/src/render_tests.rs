@@ -7,7 +7,7 @@ use std::{
 };
 
 use glam::{DVec3, IVec3, Vec3Swizzles};
-use protocol::{Entity, EntityKind};
+use protocol::{Entity, EntityKind, Species};
 use world::{Block, CHUNK_SIZE, Chunk, World, columns_around};
 use worldgen::Generator;
 
@@ -351,6 +351,28 @@ fn creatures_and_broken_blocks_are_drawn() {
     }
     build(&mut terrain, &device, &mut renderer, spawn);
 
+    // A small field.
+    for x in 0..6 {
+        let soil = [Block::WetFarmland, Block::Farmland][x as usize / 4];
+        terrain.set_block(ground + IVec3::new(x - 4, 0, -3), soil);
+        let crops = [
+            Block::WheatStage1,
+            Block::WheatStage4,
+            Block::WheatStage7,
+            Block::CarrotStage1,
+            Block::CarrotStage3,
+            Block::Air,
+        ];
+        terrain.set_block(ground + IVec3::new(x - 4, 1, -3), crops[x as usize]);
+    }
+    build(&mut terrain, &device, &mut renderer, spawn);
+
+    let animal = |species, young| EntityKind::Animal {
+        species,
+        shorn: false,
+        young,
+        loving: young,
+    };
     let kinds = [
         EntityKind::Player {
             held: Block::IronPickaxe,
@@ -360,10 +382,10 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Item {
             block: Block::Shears,
         },
-        EntityKind::Sheep { shorn: false },
-        EntityKind::Cow {},
-        EntityKind::Pig {},
-        EntityKind::Chicken {},
+        animal(Species::Sheep {}, false),
+        animal(Species::Cow {}, true),
+        animal(Species::Pig {}, false),
+        animal(Species::Chicken {}, false),
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,

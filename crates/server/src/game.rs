@@ -8,11 +8,12 @@ use world::{
 use worldgen::Generator;
 
 use crate::{
-    animals::{Animal, AnimalKind},
+    animals::{Act, Animal, AnimalKind, SIGHT},
     furnaces::Furnace,
     hunger::{Hunger, MOST, RESERVE},
     items::Item,
     monsters::{Deed, Monster, MonsterKind},
+    nature,
     network::{Event, Outbox},
     player::Player,
     pockets::{EMPTY, Window},
@@ -58,6 +59,8 @@ pub struct Game {
     furnaces: HashMap<IVec3, Furnace>,
     chests: HashMap<IVec3, Vec<Stack>>,
     next_id: u32,
+    /// For what changes alone.
+    random: u32,
     /// Seconds since the sun rose.
     time: f64,
     until_time: f64,
@@ -84,6 +87,7 @@ impl Game {
             next_id: FIRST_ENTITY_ID + animals.len() as u32,
             animals,
             herds,
+            random: save.seed,
             time: save.load_time(),
             until_time: 0.0,
             since_save: 0.0,
@@ -237,15 +241,35 @@ impl Game {
             ToServer::Place { block, slot } => self.place(index, block, slot),
             ToServer::Use { target } => {
                 let eyes = player.eyes();
-                if player.in_hand() == Block::Shears
-                    && let Some(animal) = self.animals.iter_mut().find(|a| a.id == target)
-                    && eyes.distance(animal.body.position) < REACH + 1.5
-                    && animal.shear()
-                {
-                    let position = animal.body.position;
+                let Some(animal) = self.animals.iter_mut().find(|a| a.id == target) else {
+                    return;
+                };
+                let position = animal.body.position;
+                if eyes.distance(position) > REACH + 1.5 {
+                    return;
+                }
+                if animal.feed(player.in_hand()) {
+                    player.take_from_hand();
+                    self.make_noise(Noise::Eat {}, position);
+                } else if player.in_hand() == Block::Shears && animal.shear() {
                     let count = 1 + self.luck() % 3;
                     self.drop(Block::Wool, count, position);
                     self.make_noise(Noise::Break {}, position);
+                }
+            }
+            ToServer::Till { block } => {
+                let is_free = !self.world.block(block + IVec3::Y).is_opaque();
+                if player.in_hand().is_hoe()
+                    && player.can_reach(block)
+                    && self.world.block(block).can_be_tilled()
+                    && is_free
+                {
+                    // The grass on it goes away.
+                    if self.world.block(block + IVec3::Y).is_plant() {
+                        self.break_block(block + IVec3::Y, Block::Air);
+                    }
+                    self.set_block(block, Block::Farmland);
+                    self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
                 }
             }
             ToServer::Eat { slot } => {
@@ -305,9 +329,13 @@ impl Game {
             .any(|side| self.world.block(position + side) == Block::Water);
         self.set_block(position, if floods { Block::Water } else { Block::Air });
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
-        if block.drops_with(held) && block.drop() != Block::Air {
-            let block = block.drop();
-            self.drop_item(Stack { block, count: 1 }, position);
+        let luck = self.luck();
+        if let Some(harvest) = block.harvest(held, luck) {
+            for (block, count) in harvest {
+                self.drop(block, count, position.as_dvec3());
+            }
+        } else if block.drops_with(held) && block.drop() != Block::Air {
+            self.drop(block.drop(), 1, position.as_dvec3());
         }
         // Plants and doors can't float.
         let above = self.world.block(position + IVec3::Y);
@@ -330,10 +358,14 @@ impl Game {
 
     fn place(&mut self, index: usize, position: IVec3, slot: u8) {
         let player = &self.players[index];
-        let Some(block) = player.pockets.block(slot).filter(|block| !block.is_item()) else {
+        let Some(held) = player.pockets.block(slot) else {
             return;
         };
+        let block = held.planted().unwrap_or(held);
         let below = self.world.block(position - IVec3::Y);
+        if block.is_item() || block.is_crop() && !below.is_farmland() {
+            return;
+        }
         let side = player.side();
         let parts = match block {
             Block::Door => vec![
@@ -638,16 +670,108 @@ impl Game {
     }
 
     fn move_animals(&mut self, seconds: f64) {
-        let mut calls = Vec::new();
-        for animal in &mut self.animals {
+        let lures: Vec<(DVec3, Block)> = self
+            .players
+            .iter()
+            .map(|player| (player.body.position, player.in_hand()))
+            .collect();
+        let mut acts = Vec::new();
+        for index in 0..self.animals.len() {
+            let animal = &self.animals[index];
             // Far from everyone, time stops.
             let place = column_of(animal.body.position);
-            if self.world.columns.contains_key(&place) && animal.tick(&self.world, seconds) {
-                calls.push((animal.call(), animal.body.position));
+            if !self.world.columns.contains_key(&place) {
+                continue;
+            }
+            let goal = self.goal(animal, &lures);
+            let animal = &mut self.animals[index];
+            let act = animal.tick(&self.world, goal, seconds);
+            acts.push((act, animal.call(), animal.body.position));
+        }
+        for (act, noise, position) in acts {
+            match act {
+                Act::Nothing => {}
+                Act::Call => self.make_noise(noise, position),
+                Act::Eat(grass) => {
+                    self.set_block(grass, Block::Dirt);
+                }
             }
         }
-        for (noise, position) in calls {
-            self.make_noise(noise, position);
+        self.breed();
+    }
+
+    /// Where an animal wants to go.
+    fn goal(&self, animal: &Animal, lures: &[(DVec3, Block)]) -> Option<DVec3> {
+        let position = animal.body.position;
+        let food = lures.iter().filter(|(_, held)| *held == animal.kind.food());
+        // Only those in love have to look at all the others.
+        let others = if animal.is_loving() {
+            &self.animals[..]
+        } else {
+            &[]
+        };
+        others
+            .iter()
+            .filter(|other| animal.is_looking_for(other))
+            .map(|other| other.body.position)
+            .chain(food.map(|(place, _)| *place))
+            .find(|place| place.distance(position) < SIGHT)
+    }
+
+    fn breed(&mut self) {
+        let loving: Vec<usize> = (0..self.animals.len())
+            .filter(|index| self.animals[*index].is_loving())
+            .collect();
+        for (i, first) in loving.iter().enumerate() {
+            for second in &loving[i + 1..] {
+                let id = self.new_id();
+                // `second` is always further in the list.
+                let (before, after) = self.animals.split_at_mut(*second);
+                if let Some(child) = before[*first].child_with(&mut after[0], id) {
+                    self.animals.push(child);
+                }
+            }
+        }
+    }
+
+    /// A few blocks around each player get a chance to change.
+    fn grow(&mut self) {
+        const NEAR: i32 = 4;
+        /// The same share as in Minecraft: 3 per 16 x 16 x 16 blocks.
+        const TRIES: usize = 24;
+        let centers: Vec<IVec2> = self
+            .players
+            .iter()
+            .map(|player| column_of(player.body.position))
+            .collect();
+        let mut changes = Vec::new();
+        for (column, chunks) in &self.world.columns {
+            let is_far = |center: &IVec2| (center - column).abs().max_element() > NEAR;
+            if centers.iter().all(is_far) {
+                continue;
+            }
+            for (y, chunk) in chunks.iter().enumerate() {
+                if chunk.is_only(Block::Air) || chunk.is_only(Block::Stone) {
+                    continue;
+                }
+                for _ in 0..TRIES {
+                    self.random = self
+                        .random
+                        .wrapping_mul(1_664_525)
+                        .wrapping_add(1_013_904_223);
+                    let (place, luck) = (self.random >> 17, self.random >> 3);
+                    let local = IVec3::new(place as i32, place as i32 >> 5, place as i32 >> 10)
+                        & IVec3::splat(world::CHUNK_SIZE - 1);
+                    if !chunk.get(local).changes_alone() {
+                        continue;
+                    }
+                    let corner = IVec3::new(column.x, y as i32, column.y) * world::CHUNK_SIZE;
+                    changes.extend(nature::change(&self.world, corner + local, luck));
+                }
+            }
+        }
+        for (position, block) in changes {
+            self.set_block(position, block);
         }
     }
 
@@ -708,8 +832,10 @@ impl Game {
             match deed {
                 Deed::Nothing | Deed::Leave => {}
                 Deed::Die => {
-                    let count = self.luck() % 3;
-                    self.drop(Block::RottenFlesh, count, position);
+                    let luck = self.luck();
+                    self.drop(Block::RottenFlesh, luck % 3, position);
+                    // Rare, and the only way to get the first one.
+                    self.drop(Block::Carrot, luck.is_multiple_of(40) as u32, position);
                 }
                 Deed::Groan => self.make_noise(Noise::Groan {}, position),
                 Deed::Hiss => self.make_noise(Noise::Hiss {}, position),
@@ -849,6 +975,7 @@ impl Game {
         self.tick_furnaces(seconds);
         self.move_monsters(seconds);
         self.move_animals(seconds);
+        self.grow();
         self.spawn_monsters(seconds);
         self.tell_biomes();
         self.send_entities();
@@ -1071,6 +1198,46 @@ mod tests {
     }
 
     #[test]
+    fn a_field_is_tilled_planted_and_harvested() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_field_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Dirt));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let one = |block| Stack { block, count: 1 };
+        let saved = SavedPlayer {
+            position: DVec3::new(4.5, 32.0, 4.5),
+            health: MAX_HEALTH,
+            inventory: vec![one(Block::WoodHoe), one(Block::Seeds)],
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let (soil, crop) = (IVec3::new(6, 31, 4), IVec3::new(6, 32, 4));
+        let seeds = 1;
+        game.place(0, crop, seeds);
+        assert_eq!(game.world.block(crop), Block::Air, "not on dirt");
+        game.act(0, ToServer::Till { block: soil });
+        assert_eq!(game.world.block(soil), Block::Farmland);
+        game.place(0, crop, seeds);
+        assert_eq!(game.world.block(crop), Block::WheatStage0);
+        assert_eq!(game.players[0].pockets.block(seeds), None);
+        game.set_block(crop, Block::WheatStage7);
+        game.items.clear();
+        // Without the ground, the crop falls too.
+        game.break_block(soil, Block::Air);
+        assert_eq!(game.world.block(crop), Block::Air);
+        let mut fallen: Vec<Block> = game.items.iter().map(|item| item.stack.block).collect();
+        fallen.sort_by_key(|block| *block as u8);
+        assert_eq!(fallen, [Block::Dirt, Block::Seeds, Block::Wheat]);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn friends_share_a_chest_and_it_spills_when_broken() {
         let folder =
             std::env::temp_dir().join(format!("ft_minecraft_chest_{}", std::process::id()));
@@ -1237,7 +1404,7 @@ mod tests {
         let (outbox, _messages) = Outbox::for_tests();
         let sheep = |game: &Game| {
             let mut all = game.animals.iter();
-            all.position(|a| matches!(a.entity().kind, protocol::EntityKind::Sheep { .. }))
+            all.position(|a| a.kind == AnimalKind::Sheep)
         };
         let first = sheep(&game).expect("no sheep");
         let target = game.animals[first].id;
