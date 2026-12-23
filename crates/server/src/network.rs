@@ -21,8 +21,8 @@ pub enum Event {
     Connected {
         client: u32,
         outbox: Outbox,
-        /// Plays on the computer that runs the world.
-        is_local: bool,
+        /// The world is inside their own game.
+        is_owner: bool,
     },
     Message {
         client: u32,
@@ -66,6 +66,11 @@ impl Outbox {
 /// Accepts clients until `stop` becomes true.
 pub fn listen(listener: TcpListener, events: Sender<Event>, stop: Arc<AtomicBool>) {
     let connections = Arc::new(AtomicUsize::new(0));
+    // Only this computer can reach such an address. The one of a client says
+    // nothing: with a tunnel, everyone seems to be here.
+    let is_owner = listener
+        .local_addr()
+        .is_ok_and(|address| address.ip().is_loopback());
     // 0 means "nobody" in the protocol, and creatures use other numbers.
     let mut next_client = 1;
     while !stop.load(Ordering::Relaxed) {
@@ -82,7 +87,7 @@ pub fn listen(listener: TcpListener, events: Sender<Event>, stop: Arc<AtomicBool
         if connections.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
             continue;
         }
-        if let Err(error) = welcome(stream, next_client, &events, &connections) {
+        if let Err(error) = welcome(stream, next_client, is_owner, &events, &connections) {
             log::warn!("cannot talk to a client: {error}");
         }
         next_client += 1;
@@ -92,13 +97,13 @@ pub fn listen(listener: TcpListener, events: Sender<Event>, stop: Arc<AtomicBool
 fn welcome(
     stream: TcpStream,
     client: u32,
+    is_owner: bool,
     events: &Sender<Event>,
     connections: &Arc<AtomicUsize>,
 ) -> io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_nodelay(true)?;
     stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
-    let is_local = stream.peer_addr()?.ip().is_loopback();
     let output = stream.try_clone()?;
     let (messages, queue) = mpsc::sync_channel(MAX_WAITING_MESSAGES);
     let waiting = Arc::new(AtomicUsize::new(0));
@@ -110,7 +115,7 @@ fn welcome(
     let _ = events.send(Event::Connected {
         client,
         outbox,
-        is_local,
+        is_owner,
     });
     thread::spawn(move || {
         if let Err(error) = write_messages(&output, &queue, &waiting) {

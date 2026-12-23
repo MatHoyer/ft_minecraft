@@ -117,7 +117,7 @@ mod tests {
         game.handle(Event::Connected {
             client: 1,
             outbox,
-            is_local: false,
+            is_owner: false,
         });
         let message = ToServer::Join {
             version: protocol::VERSION,

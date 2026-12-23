@@ -29,6 +29,9 @@ fn main() -> ExitCode {
                     folder.display()
                 );
             }
+            if !folder.join("operators").exists() {
+                log::info!("no `operators` file there: nobody can use commands");
+            }
             // Ctrl+C, or Docker stopping us.
             let (stop, stopped) = mpsc::channel();
             if let Err(error) = ctrlc::set_handler(move || _ = stop.send(())) {
