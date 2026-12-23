@@ -1577,6 +1577,30 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 _ => [0; 4],
             };
         }
+        Block::ItemFrame => {
+            let edge = x.min(15 - x).min(y.min(15 - y));
+            return match edge {
+                0 => [0; 4],
+                1 | 2 => opaque(rough([176, 136, 84], x, y, 0.14)),
+                _ => opaque(rough([128, 80, 52], x, y, 0.14)),
+            };
+        }
+        Block::ArmorStand => {
+            let away = (x * 2 - 15).abs();
+            let is_foot = y > 12 && away < 12;
+            let is_wood = match y {
+                0..4 => away < 4,
+                4 | 5 => away < 12,
+                6..10 => (3..6).contains(&away) || away > 8 && away < 12,
+                10 => away < 6,
+                _ => (3..6).contains(&away),
+            };
+            return match (is_foot, is_wood) {
+                (true, _) => opaque(rough([134, 134, 138], x, y, 0.12)),
+                (_, true) => opaque(rough([176, 136, 84], x, y, 0.14)),
+                _ => [0; 4],
+            };
+        }
         Block::Boat => {
             let away = (x * 2 - 15).abs();
             let is_hull = (7..13).contains(&y) && away <= 15 - (y - 8).max(0) * 2;

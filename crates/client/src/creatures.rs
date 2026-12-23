@@ -125,6 +125,8 @@ impl Creature {
             EntityKind::Dragon {} => (2.6, 3.2),
             EntityKind::Crystal {} => (1.0, 2.0),
             EntityKind::Boat {} => (0.75, 0.6),
+            EntityKind::Frame { .. } => (0.375, 0.75),
+            EntityKind::ArmorStand { .. } => (0.3, 1.9),
             EntityKind::Minecart {} => (0.5, 0.7),
             EntityKind::ChestMinecart {} => (0.5, 1.1),
             EntityKind::Creeper { .. } => (0.4, 1.6),
@@ -257,6 +259,8 @@ impl Creatures {
                         | EntityKind::Dragon {}
                         | EntityKind::Crystal {}
                         | EntityKind::Boat {}
+                        | EntityKind::Frame { .. }
+                        | EntityKind::ArmorStand { .. }
                         | EntityKind::Minecart {}
                         | EntityKind::ChestMinecart {}
                         | EntityKind::Bobber { .. }

@@ -13,6 +13,7 @@ use crate::{
     animals::Animal,
     boats::Boat,
     furnaces::Furnace,
+    game::Display,
     game::{Boxes, Weather},
     hunger::{MOST, RESERVE},
     monsters::Monster,
@@ -305,6 +306,22 @@ impl Save {
         let bytes = fs::read(self.folder.join("signs")).unwrap_or_default();
         let mut input = bytes.as_slice();
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
+    }
+
+    pub fn save_displays(&self, displays: &[Display]) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for display in displays {
+            display.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("displays"), &bytes)
+    }
+
+    pub fn load_displays(&self, first_id: u32) -> Vec<Display> {
+        let bytes = fs::read(self.folder.join("displays")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        (first_id..)
+            .map_while(|id| Display::read(id, &mut input))
+            .collect()
     }
 
     pub fn save_boats(&self, boats: &[Boat]) -> io::Result<()> {

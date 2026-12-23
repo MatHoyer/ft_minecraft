@@ -4,6 +4,7 @@ mod boxes;
 mod carts;
 mod chat;
 mod circuits;
+mod displays;
 mod endermen;
 mod fires;
 mod fishing;
@@ -20,6 +21,8 @@ mod trees;
 mod weather;
 mod withers;
 mod wolves;
+
+pub use displays::Display;
 
 use std::collections::{HashMap, HashSet};
 
@@ -162,6 +165,7 @@ pub struct Game {
     until_guards: f64,
     crystals: Vec<Crystal>,
     boats: Vec<Boat>,
+    displays: Vec<Display>,
     bobbers: Vec<Bobber>,
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
@@ -214,6 +218,8 @@ impl Game {
             .zip(boats.chain(carts))
             .map(|(id, ((position, yaw), is_cart))| Boat::new(id, position, yaw, is_cart))
             .collect();
+        let id_of_display = id_of_boat + boats.len() as u32;
+        let displays = save.load_displays(id_of_display);
         let mut game = Self {
             atlas: None,
             world: World::default(),
@@ -251,8 +257,9 @@ impl Game {
             spawners: HashMap::new(),
             dungeons: HashMap::new(),
             mines: HashMap::new(),
-            next_id: id_of_boat + boats.len() as u32,
+            next_id: id_of_display + displays.len() as u32,
             boats,
+            displays,
             bobbers: Vec::new(),
             animals,
             herds,
@@ -596,7 +603,10 @@ impl Game {
                 is_high,
             } => self.place(index, block, slot, against, is_high),
             ToServer::Use { target } => {
-                if self.name_creature(index, target) || self.board(index, target) {
+                if self.name_creature(index, target)
+                    || self.board(index, target)
+                    || self.use_display(index, target)
+                {
                     return;
                 }
                 let player = &mut self.players[index];
@@ -1093,6 +1103,12 @@ impl Game {
         let Some(held) = player.pockets.block(slot) else {
             return;
         };
+        if matches!(held, Block::ItemFrame | Block::ArmorStand) {
+            if slot == player.selected() {
+                self.put_display(index, position, against);
+            }
+            return;
+        }
         let Some(block) = held.placed() else {
             return;
         };
@@ -1825,7 +1841,8 @@ impl Game {
             .chain(monsters)
             .chain(animals)
             .chain(crystals)
-            .chain(boats);
+            .chain(boats)
+            .chain(self.displays.iter().map(|d| (d.id, d.position())));
         let is_dragon = self.dragon.as_ref().is_some_and(|dragon| {
             dragon.id == target && from.distance(dragon.position) < REACH + 5.0
         });
@@ -1839,7 +1856,7 @@ impl Game {
             if self.animals.iter().any(is_guarded) {
                 self.anger_golems(self.players[attacker].id, from);
             }
-            if self.break_boat(target) {
+            if self.break_boat(target) || self.hit_display(target) {
                 return;
             }
             self.use_tool(attacker, uses);
@@ -3265,6 +3282,7 @@ impl Game {
         self.endure(seconds);
         self.move_animals(seconds);
         self.move_boats(seconds);
+        self.move_displays(seconds);
         self.move_bobbers(seconds);
         self.grow();
         self.tick_fires(seconds);
@@ -3339,6 +3357,7 @@ impl Game {
             .chain(self.dragon.iter().map(Dragon::entity))
             .chain(self.crystals.iter().map(Crystal::entity))
             .chain(self.boats.iter().map(Boat::entity))
+            .chain(self.displays.iter().map(Display::entity))
             .chain(self.bobbers.iter().map(Bobber::entity))
             .chain(self.clouds.iter().map(Cloud::entity))
             .collect();
@@ -3475,6 +3494,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_chest_carts(&self.boats, &self.chests) {
             log::error!("cannot save what is in the minecarts: {error}");
+        }
+        if let Err(error) = self.save.save_displays(&self.displays) {
+            log::error!("cannot save the frames and the stands: {error}");
         }
         if let Err(error) = self.save.save_boats(&self.boats) {
             log::error!("cannot save the boats: {error}");

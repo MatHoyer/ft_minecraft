@@ -129,6 +129,7 @@ Part 6, a richer world:
 75. [x] Trapdoors
 76. [x] Stone walls, fences of nether brick, lanterns, chains
 77. [x] Clay, bricks, and terracotta, concrete and glass of 16 colors
+78. [x] Item frames and armor stands
 
 ## Rules
 
