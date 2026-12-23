@@ -467,11 +467,20 @@ impl Game {
                     true => u32::MAX,
                     false => player.experience.0,
                 };
+                let mut used_anvil = None;
+                if let Window::Anvil(anvil) = player.pockets.window
+                    && !self.world.block(anvil).is_anvil()
+                {
+                    return self.close_pockets(index);
+                }
                 let thrown = player.pockets.click(slot, &click);
                 let paid = std::mem::take(&mut player.pockets.paid);
                 if paid > 0 && !player.creative {
                     player.experience.0 = player.experience.0.saturating_sub(paid);
                     player.send_experience();
+                    if let Window::Anvil(anvil) = player.pockets.window {
+                        used_anvil = Some(anvil);
+                    }
                 }
                 let smelted = before.saturating_sub(output(player));
                 if smelted > 0 {
@@ -503,13 +512,16 @@ impl Game {
                     }
                     Window::Inventory
                     | Window::Table
-                    | Window::Anvil
+                    | Window::Anvil(_)
                     | Window::Trade(_)
                     | Window::Enchant(_)
                     | Window::Beacon(_) => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
+                if let Some(anvil) = used_anvil {
+                    self.use_anvil(anvil);
+                }
             }
             ToServer::Open { block } if player.can_reach(block) => {
                 let kind = self.world.block(block);
@@ -537,8 +549,8 @@ impl Game {
                     self.show_enchantings(index, block);
                 } else if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
-                } else if kind.base() == Block::Anvil {
-                    player.pockets.window = Window::Anvil;
+                } else if kind.is_anvil() {
+                    player.pockets.window = Window::Anvil(block);
                 } else if kind.base() == Block::Chest {
                     let (first, second) = world::chest_pair(&self.world, block);
                     player.pockets.window = Window::Chest(first, second);
@@ -629,6 +641,12 @@ impl Game {
                     self.drop(wool, count, position);
                     self.use_tool(index, 1);
                     self.make_noise(Noise::Break {}, position);
+                }
+            }
+            ToServer::Rename { text } => {
+                if matches!(player.pockets.window, Window::Anvil(_)) {
+                    player.pockets.rename(&text);
+                    player.send_inventory();
                 }
             }
             ToServer::UseOn { block } if player.can_reach(block) => self.use_on(index, block),
@@ -1652,11 +1670,15 @@ impl Game {
             let end = falling.tick(&self.world, seconds);
             let is_falling = matches!(end, falling::End::Falling);
             if !is_falling {
-                ends.push((end, falling.block, falling.body.position));
+                let fallen = falling.start - falling.body.position.y;
+                ends.push((end, falling.block, falling.body.position, fallen));
             }
             is_falling
         });
-        for (end, block, position) in ends {
+        for (end, mut block, position, fallen) in ends {
+            if block.is_anvil() {
+                block = self.land_anvil(block, position, fallen);
+            }
             match end {
                 falling::End::Falling => {}
                 falling::End::Explodes => self.explode(position + DVec3::Y * 0.5, TNT_RADIUS),
@@ -1673,6 +1695,45 @@ impl Game {
                 }
             }
         }
+    }
+
+    /// Hurts who is under it. Returns what is left of it.
+    fn land_anvil(&mut self, anvil: Block, position: DVec3, fallen: f64) -> Block {
+        let fallen = fallen.round().max(0.0) as u32;
+        self.make_noise(Noise::Thud {}, position);
+        let damage = (fallen.saturating_sub(1) * 2).min(40) as u8;
+        if damage > 0 {
+            let players = self.players.iter().map(|p| (p.id, p.body));
+            let monsters = self.monsters.iter().map(|m| (m.id, m.body));
+            let animals = self.animals.iter().map(|a| (a.id, a.body));
+            let is_under = |body: &Body| {
+                let line = (body.position - position).abs();
+                line.x.max(line.z) < 0.5 + body.half_width && line.y < body.height
+            };
+            let all = players.chain(monsters).chain(animals);
+            let hurt: Vec<u32> = all
+                .filter(|(_, body)| is_under(body))
+                .map(|(id, _)| id)
+                .collect();
+            for id in hurt {
+                self.strike(id, damage, position);
+            }
+        }
+        match self.luck() % 20 < fallen {
+            // shortcut: the last fall never destroys it, until falling blocks can.
+            true => anvil.chipped().unwrap_or(anvil),
+            false => anvil,
+        }
+    }
+
+    /// Now and then, it wears out.
+    fn use_anvil(&mut self, place: IVec3) {
+        let anvil = self.world.block(place);
+        if !anvil.is_anvil() || self.luck() % 100 >= 12 {
+            return;
+        }
+        self.make_noise(Noise::Break {}, place.as_dvec3() + 0.5);
+        self.set_block(place, anvil.chipped().unwrap_or(Block::Air));
     }
 
     fn endure(&mut self, seconds: f64) {
@@ -3970,6 +4031,40 @@ mod tests {
         let (_, animals) = game.save.load_animals(1);
         assert_eq!(animals[0].kind, farmer);
         assert_eq!(animals[0].home, place + DVec3::X);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn anvils_fall_on_heads_and_wear_out() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_anvil_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let floor = IVec3::new(5, 32, 5);
+        let place = floor.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        for (id, x) in [(900, 0.0), (901, 3.0)] {
+            let place = place + DVec3::X * x;
+            game.monsters
+                .push(Monster::new(id, MonsterKind::Zombie, place));
+        }
+        game.set_block(floor + IVec3::Y * 6, Block::AnvilEast);
+        for _ in 0..60 {
+            game.flow(0.05);
+            game.move_falling(0.05);
+        }
+        let landed = game.world.block(floor);
+        assert!(landed.is_anvil() && landed.facing() == IVec3::X);
+        assert_eq!(game.monsters[0].health(), 20 - 2 * 5);
+        assert_eq!(game.monsters[1].health(), 20);
+
+        let uses = (1..500).find(|_| {
+            game.use_anvil(floor);
+            game.world.block(floor) == Block::Air
+        });
+        assert!((3..100).contains(&uses.unwrap()), "{uses:?}");
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

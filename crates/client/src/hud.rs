@@ -50,10 +50,8 @@ pub enum Window {
     },
     /// With a villager, see `offers`.
     Trade,
-    /// And the levels we have to pay it.
-    Anvil {
-        levels: u32,
-    },
+    /// See `anvil`.
+    Anvil,
     /// Every block there is, from this row on.
     Creative {
         row: usize,
@@ -91,7 +89,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let top = ((ui.height - window.height()) / 2.0).floor();
     let size = match window {
         Window::Inventory => 2,
-        Window::Table | Window::Anvil { .. } => 3,
+        Window::Table | Window::Anvil => 3,
         Window::Furnace { .. }
         | Window::Chest { .. }
         | Window::Box
@@ -139,7 +137,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
             CARRIED_SLOT => return None,
             RESULT_SLOT if size == 0 => return None,
             RESULT_SLOT => (6.5, 1.0),
-            GRID_START.. if matches!(window, Window::Anvil { .. }) => {
+            GRID_START.. if window == Window::Anvil => {
                 if !FORGED_SLOTS.contains(&slot) {
                     return None;
                 }
@@ -235,7 +233,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
     let title = match window {
         Window::Inventory => "Crafting",
         Window::Table => "Crafting table",
-        Window::Anvil { .. } => "Anvil",
+        Window::Anvil => "Anvil",
         Window::Furnace { .. } => "Furnace",
         Window::Stand { .. } => "Brewing stand",
         Window::Chest { is_double: false } => "Chest",
@@ -271,19 +269,6 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         let height = (done as f32 / 255.0 * 14.0).floor();
         ui.rectangle(x + 4.5 * SLOT - 3.0, y + SLOT + 2.0, 5.0, 14.0, DARK);
         ui.rectangle(x + 4.5 * SLOT - 3.0, y + SLOT + 2.0, 5.0, height, WHITE);
-    } else if let Window::Anvil { levels } = window {
-        let y = top + 23.0 + SLOT;
-        ui.text(left + 8.0 + 2.3 * SLOT, y, "+", WHITE);
-        ui.text(left + 8.0 + 5.2 * SLOT, y, "->", WHITE);
-        let forged = match FORGED_SLOTS.map(|slot| slots.get(slot)) {
-            [Some(first), Some(second)] => forge(first, second),
-            _ => None,
-        };
-        if let Some(Forged { price, .. }) = forged {
-            let color = if levels >= price { GREEN } else { RED };
-            let text = format!("Costs {price} levels");
-            ui.text(left + 8.0 + SLOT, y + 0.9 * SLOT, &text, color);
-        }
     } else if matches!(window, Window::Inventory | Window::Table) {
         ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
     }
@@ -340,6 +325,37 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         && let Some(block) = offered_at(ui, row, mouse)
     {
         tooltip(ui, mouse, &block.name());
+    }
+}
+
+/// Over the screen of `pockets`: the levels it costs and those we have, and what
+/// we call the thing.
+pub fn anvil(ui: &mut Ui, slots: &[Stack], levels: u32, name: &str) {
+    let (left, top, _) = places(ui, Window::Anvil);
+    let (left, y) = (left + 8.0, top + 23.0 + SLOT);
+    ui.text(left + 2.3 * SLOT, y, "+", WHITE);
+    ui.text(left + 5.2 * SLOT, y, "->", WHITE);
+    let [Some(first), Some(second)] = FORGED_SLOTS.map(|slot| slots.get(slot)) else {
+        return;
+    };
+    if first.count > 0 {
+        let width = PANEL_WIDTH - 16.0;
+        ui.rectangle(left, top + 17.0, width, 13.0, DARK);
+        // Only its end when it is too long.
+        let mut shown = format!("{name}_");
+        while text_width(&shown) > width - 6.0 {
+            shown.remove(0);
+        }
+        ui.text(left + 3.0, top + 20.0, &shown, WHITE);
+        if name.is_empty() {
+            let color = [150, 152, 158, 255];
+            ui.text(left + 12.0, top + 20.0, &first.block.name(), color);
+        }
+    }
+    if let Some(Forged { price, .. }) = forge(first, second, name) {
+        let color = if levels >= price { GREEN } else { RED };
+        let text = format!("Costs {price} levels");
+        ui.text(left + SLOT, y + 0.9 * SLOT, &text, color);
     }
 }
 

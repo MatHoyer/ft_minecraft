@@ -115,9 +115,11 @@ impl Block {
             | Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock | EnchantingTable
-            | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
-            | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail | DetectorRail
-            | Hopper | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
+            | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil | DamagedAnvil
+            | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail
+            | PoweredRail | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock | Observer => {
+                Some(Tool::Pickaxe)
+            }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
@@ -183,6 +185,7 @@ impl Block {
         use Block::*;
         match self.material() {
             Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
+            ChippedAnvil | DamagedAnvil => Some(WoodPickaxe),
             Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer => Some(WoodPickaxe),
             CoalBlock | RedstoneBlock => Some(WoodPickaxe),

@@ -272,6 +272,14 @@ impl ApplicationHandler for App {
                         }
                     }
                     (Page::Game { game, .. }, _)
+                        if game.is_naming()
+                            && !matches!(key, KeyCode::Escape | KeyCode::ShiftLeft) =>
+                    {
+                        if pressed {
+                            game.type_name(key, text.as_deref());
+                        }
+                    }
+                    (Page::Game { game, .. }, _)
                         if pressed
                             && !repeat
                             && screen.mouse_captured

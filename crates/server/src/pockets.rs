@@ -36,7 +36,7 @@ pub enum Window {
     /// The table there.
     Enchant(IVec3),
     Beacon(IVec3),
-    Anvil,
+    Anvil(IVec3),
     Stand(IVec3),
 }
 
@@ -60,6 +60,8 @@ pub struct Pockets {
     /// What they can pay on an anvil, and what they just paid.
     pub levels: u32,
     pub paid: u32,
+    /// For what is on the anvil. None to keep the one it has.
+    new_name: Option<String>,
 }
 
 impl Pockets {
@@ -74,6 +76,7 @@ impl Pockets {
             window: Window::Inventory,
             levels: 0,
             paid: 0,
+            new_name: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl Pockets {
             window: self.window,
             levels: 0,
             paid: 0,
+            new_name: None,
         };
         closed.close();
         closed.slots.drain(INVENTORY_SLOTS..ARMOR_START);
@@ -209,7 +213,8 @@ impl Pockets {
     pub fn stack(&self, slot: u8) -> &Stack {
         let is_there = (slot as usize) < INVENTORY_SLOTS || slot as usize == OFF_HAND;
         let slot = self.slots.get(slot as usize).filter(|_| is_there);
-        slot.unwrap_or(&EMPTY)
+        static NOTHING: Stack = EMPTY;
+        slot.unwrap_or(&NOTHING)
     }
 
     /// Replaces what is in a slot of the inventory.
@@ -289,6 +294,7 @@ impl Pockets {
     pub fn click(&mut self, slot: u8, click: &Click) -> Stack {
         let slot = slot as usize;
         let mut thrown = EMPTY;
+        let on_anvil = self.slots[FORGED_SLOTS[0]].clone();
         match slot {
             RESULT_SLOT => self.take_result(click),
             _ if slot == FURNACE_START + OUTPUT && self.can_use(slot) => self.take_output(click),
@@ -304,8 +310,16 @@ impl Pockets {
             }
             _ => {}
         }
+        if self.slots[FORGED_SLOTS[0]] != on_anvil {
+            self.new_name = None;
+        }
         self.update_result();
         thrown
+    }
+
+    pub fn rename(&mut self, text: &str) {
+        self.new_name = Some(protocol::stack_name(text));
+        self.update_result();
     }
 
     /// A box in a box could hold everything.
@@ -320,7 +334,7 @@ impl Pockets {
                 let cell = slot - GRID_START;
                 match self.window {
                     Window::Table => true,
-                    Window::Anvil => FORGED_SLOTS.contains(&slot),
+                    Window::Anvil(_) => FORGED_SLOTS.contains(&slot),
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
                     Window::Furnace(_)
                     | Window::Chest(..)
@@ -457,6 +471,7 @@ impl Pockets {
         if !matches!(click, Click::Shift {}) {
             let carried = &self.slots[CARRIED_SLOT];
             let is_same = carried.block == result.block
+                && carried.name == result.name
                 && carried.count + result.count <= result.block.most_in_slot();
             if carried.count == 0 || is_same {
                 let count = carried.count + result.count;
@@ -478,8 +493,9 @@ impl Pockets {
 
     fn forged(&self) -> Option<Forged> {
         let [first, second] = FORGED_SLOTS.map(|slot| &self.slots[slot]);
-        (self.window == Window::Anvil)
-            .then(|| forge(first, second))
+        let name = self.new_name.as_ref().unwrap_or(&first.name);
+        matches!(self.window, Window::Anvil(_))
+            .then(|| forge(first, second, name))
             .flatten()
     }
 
@@ -487,6 +503,7 @@ impl Pockets {
         if let Some(forged) = self.forged() {
             let [first, second] = FORGED_SLOTS;
             self.slots[first] = EMPTY;
+            self.new_name = None;
             take(&mut self.slots[second], forged.used);
             self.levels = self.levels.saturating_sub(forged.price);
             self.paid += forged.price;
@@ -503,7 +520,7 @@ impl Pockets {
     }
 
     fn update_result(&mut self) {
-        if self.window == Window::Anvil {
+        if matches!(self.window, Window::Anvil(_)) {
             let forged = self.forged();
             self.slots[RESULT_SLOT] = forged.map_or(EMPTY, |forged| forged.made);
             return;
@@ -541,7 +558,8 @@ fn armor_slot(block: Block) -> Option<usize> {
 /// Moves up to `most` things. Returns false if they can't be together, or if
 /// the slot is full.
 pub fn pour(from: &mut Stack, to: &mut Stack, most: u32) -> bool {
-    if from.count == 0 || to.count > 0 && to.block != from.block {
+    let is_other = to.block != from.block || to.name != from.name;
+    if from.count == 0 || to.count > 0 && is_other {
         return false;
     }
     let room = from.block.most_in_slot().saturating_sub(to.count);
@@ -601,7 +619,7 @@ mod tests {
             ..Stack::new(Block::IronPickaxe, 1)
         };
         let mut pockets = Pockets::new(vec![worn.clone(), Stack::new(Block::IronIngot, 5)]);
-        pockets.window = Window::Anvil;
+        pockets.window = Window::Anvil(IVec3::ZERO);
         for (from, to) in [(0, FORGED_SLOTS[0]), (1, FORGED_SLOTS[1])] {
             pockets.click(from, &Click::Left {});
             pockets.click(to as u8, &Click::Left {});
@@ -617,6 +635,23 @@ mod tests {
         assert_eq!(pockets.stack(0), &Stack::new(Block::IronPickaxe, 1));
         assert!(pockets.close().is_empty());
         assert_eq!(pockets.stack(1).count, 3);
+
+        // Named ones stay together, away from the others.
+        let mut pockets = Pockets::new(vec![Stack::new(Block::Dirt, 9)]);
+        pockets.window = Window::Anvil(IVec3::ZERO);
+        pockets.levels = 7;
+        let first = FORGED_SLOTS[0] as u8;
+        pockets.click(0, &Click::Right {});
+        pockets.click(first, &Click::Left {});
+        pockets.rename("Floor");
+        pockets.click(result, &Click::Shift {});
+        assert_eq!((pockets.stack(0).count, pockets.stack(1).count), (4, 5));
+        assert_eq!((pockets.stack(1).name.as_str(), pockets.paid), ("Floor", 1));
+        // The name was for that one only.
+        pockets.click(0, &Click::Left {});
+        pockets.click(first, &Click::Left {});
+        pockets.click(result, &Click::Shift {});
+        assert_eq!(pockets.paid, 1);
     }
 
     #[test]
@@ -756,9 +791,11 @@ mod tests {
             random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let slot = (random >> 8) as u8;
             if random >> 26 == 1 {
+                pockets.rename(["", "Bob"][slot as usize / 3 % 2]);
+                pockets.levels = 100;
                 pockets.window = [
                     Window::Table,
-                    Window::Anvil,
+                    Window::Anvil(IVec3::ZERO),
                     Window::Furnace(IVec3::ZERO),
                     Window::Chest(IVec3::ZERO, None),
                     Window::Chest(IVec3::ZERO, Some(IVec3::X)),

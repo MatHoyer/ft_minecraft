@@ -427,8 +427,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     if block == Hopper && side != Side::Around {
         return opaque(rough([84, 86, 92], x, y, 0.14));
     }
-    if block == Anvil && side != Side::Around {
-        return opaque(rough([74, 74, 80], x, y, 0.12));
+    if block.is_anvil() && side != Side::Around {
+        let cracks = match block.base() {
+            Anvil => 0.0,
+            ChippedAnvil => 0.12,
+            _ => 0.26,
+        };
+        let is_crack = random(x / 2, y / 2, 63) < cracks;
+        let color = if is_crack { [48, 48, 54] } else { [74, 74, 80] };
+        return opaque(rough(color, x, y, 0.12));
     }
     if block == BrewingStand && side != Side::Around {
         let is_rod = (7..9).contains(&x);
@@ -466,7 +473,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                     || matches!(y, 4..6 | 11..13) && (1..15).contains(&x)
                     || matches!(x, 6..10) && matches!(y, 6..11)
             }
-            Anvil => match y {
+            Anvil | ChippedAnvil | DamagedAnvil => match y {
                 3..7 => true,
                 7..11 => (5..11).contains(&x),
                 11..14 => (3..13).contains(&x),
@@ -488,11 +495,12 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ if block.is_carpet() || block == SnowLayer => (10..13).contains(&y),
             _ => (5..12).contains(&y),
         };
-        let shown = if matches!(block, Anvil | BrewingStand | Hopper) || block.is_chorus() {
-            Side::Top
-        } else {
-            Side::Around
-        };
+        let shown =
+            if block.is_anvil() || matches!(block, BrewingStand | Hopper) || block.is_chorus() {
+                Side::Top
+            } else {
+                Side::Around
+            };
         let [r, g, b, _] = paint_block(block.material(), shown, x, y);
         return [r, g, b, if is_there { 255 } else { 0 }];
     }

@@ -747,11 +747,19 @@ pub enum Block {
     QuartzStairsTopNorth,
     QuartzStairsTopWest,
     InfestedStoneBrick,
+    ChippedAnvil,
+    ChippedAnvilEast,
+    ChippedAnvilNorth,
+    ChippedAnvilWest,
+    DamagedAnvil,
+    DamagedAnvilEast,
+    DamagedAnvilNorth,
+    DamagedAnvilWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 743] = {
+    pub const ALL: [Self; 751] = {
         use Block::*;
         [
             Air,
@@ -1497,6 +1505,14 @@ impl Block {
             QuartzStairsTopNorth,
             QuartzStairsTopWest,
             InfestedStoneBrick,
+            ChippedAnvil,
+            ChippedAnvilEast,
+            ChippedAnvilNorth,
+            ChippedAnvilWest,
+            DamagedAnvil,
+            DamagedAnvilEast,
+            DamagedAnvilNorth,
+            DamagedAnvilWest,
         ]
     };
 
@@ -1583,6 +1599,21 @@ impl Block {
             && (!self.is_shaped() || self == Self::SnowLayer)
     }
 
+    pub fn is_anvil(self) -> bool {
+        use Block::*;
+        matches!(self.base(), Anvil | ChippedAnvil | DamagedAnvil)
+    }
+
+    /// An anvil used once too often. None when nothing is left of it.
+    pub fn chipped(self) -> Option<Self> {
+        let next = match self.base() {
+            Self::Anvil => Self::ChippedAnvil,
+            Self::ChippedAnvil => Self::DamagedAnvil,
+            _ => return None,
+        };
+        Some(next.facing_to(self.facing()))
+    }
+
     /// How many layers of snow it is, 0 for the rest.
     pub fn layers(self) -> i32 {
         match (Self::SnowLayer as u16..=Self::SnowLayer7 as u16).contains(&(self as u16)) {
@@ -1622,7 +1653,8 @@ impl Block {
             BrewingStand => 0.5,
             EmeraldBlock | RedstoneBlock | CoalBlock => 5.0,
             LapisBlock => 3.0,
-            Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
+            Spawner | IronBlock | DiamondBlock => 5.0,
+            Anvil | ChippedAnvil | DamagedAnvil => 5.0,
             Beacon | GoldBlock | Hopper | NetherQuartzOre | Observer => 3.0,
             QuartzBlock => 0.8,
             InfestedStoneBrick => 0.75,
@@ -1679,7 +1711,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::InfestedStoneBrick),
+            Some(&Block::DamagedAnvilWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

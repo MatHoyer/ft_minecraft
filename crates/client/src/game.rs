@@ -55,6 +55,8 @@ struct Pockets {
     mouse: (f32, f32),
     window: hud::Window,
     is_shift_held: bool,
+    /// What we call the thing on the anvil.
+    name: String,
 }
 
 /// Our letters are the English ones.
@@ -377,6 +379,12 @@ impl Game {
             ToClient::Inventory { slots } => {
                 let back = slots.get(protocol::ARMOR_START + 1);
                 self.player.has_wings = back.is_some_and(Stack::can_glide);
+                let on_anvil = protocol::FORGED_SLOTS[0];
+                if let (Some(pockets), Some(new)) = (&mut self.pockets, slots.get(on_anvil))
+                    && self.inventory.get(on_anvil) != Some(new)
+                {
+                    pockets.name = new.name.clone();
+                }
                 self.inventory = slots;
             }
             ToClient::Furnace { fire, done } => {
@@ -628,7 +636,7 @@ impl Game {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
             Block::BrewingStand => Some(hud::Window::Stand { fuel: 0, done: 0 }),
-            kind if kind.base() == Block::Anvil => Some(hud::Window::Anvil { levels: 0 }),
+            kind if kind.is_anvil() => Some(hud::Window::Anvil),
             kind if kind.base() == Block::Chest => {
                 let (_, other) = world::chest_pair(&self.terrain.world, block);
                 let is_double = other.is_some();
@@ -914,6 +922,7 @@ impl Game {
             mouse: (0.0, 0.0),
             window,
             is_shift_held: false,
+            name: String::new(),
         });
     }
 
@@ -1030,6 +1039,28 @@ impl Game {
 
     pub fn is_typing(&self) -> bool {
         self.typed.is_some() || self.writing.is_some()
+    }
+
+    /// Something is on the anvil: what we type is its name.
+    pub fn is_naming(&self) -> bool {
+        let on_anvil = self.inventory.get(protocol::FORGED_SLOTS[0]);
+        let is_open = |pockets: &Pockets| pockets.window == hud::Window::Anvil;
+        self.pockets.as_ref().is_some_and(is_open) && on_anvil.is_some_and(|stack| stack.count > 0)
+    }
+
+    pub fn type_name(&mut self, key: KeyCode, text: Option<&str>) {
+        let Some(pockets) = &mut self.pockets else {
+            return;
+        };
+        if key == KeyCode::Backspace {
+            pockets.name.pop();
+        } else {
+            let letters = text.unwrap_or("").chars().map(without_accent);
+            pockets.name.extend(letters);
+            pockets.name = protocol::stack_name(&pockets.name);
+        }
+        let text = pockets.name.clone();
+        self.connection.send(ToServer::Rename { text });
     }
 
     pub fn start_typing(&mut self, text: &str) {
@@ -1244,16 +1275,14 @@ impl Game {
             hud::sign(&mut ui, text);
         } else if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
-            let window = match pockets.window {
-                hud::Window::Anvil { .. } if self.player.creative => {
-                    hud::Window::Anvil { levels: u32::MAX }
-                }
-                hud::Window::Anvil { .. } => hud::Window::Anvil {
-                    levels: self.experience.0,
-                },
-                window => window,
-            };
-            hud::pockets(&mut ui, &self.inventory, window, mouse);
+            hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
+            if pockets.window == hud::Window::Anvil {
+                let levels = match self.player.creative {
+                    true => u32::MAX,
+                    false => self.experience.0,
+                };
+                hud::anvil(&mut ui, &self.inventory, levels, &pockets.name);
+            }
             if pockets.window == hud::Window::Trade {
                 hud::offers(
                     &mut ui,
