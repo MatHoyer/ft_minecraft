@@ -1,0 +1,49 @@
+# Plan
+
+Goal: complete the ft_minecraft subject (which includes all of ft_vox), on a base
+clean enough to go further than the subject.
+
+## Decisions
+
+| Topic | Choice | Why |
+|---|---|---|
+| Graphics | `wgpu` (WebGPU) | Named in both subjects; Metal, Vulkan and DX12 from one codebase. **To confirm with campus staff.** |
+| World generation | On the server, chunks sent to clients | Like Minecraft: the seed stays secret, one source of truth |
+| Authority | Client asks, server decides | The server checks block, distance, speed and inventory |
+| Solo | Local server inside the game | Same rules and same code as multiplayer |
+| Positions | `f64`, drawn relative to the camera | `f32` is only precise to half a cube at 5 million |
+| World size | 5 million cubes per axis | Strictest reading of "5,000,000 cubes on the XZ plane" |
+| Terrain noise | Written by us | Libraries are forbidden for generation |
+
+## Crates
+
+Each one is created when a step first needs it.
+
+- `world`: blocks, chunks, physics rules. Shared.
+- `worldgen`: terrain, biomes, caves. Server only.
+- `protocol`: messages between client and server.
+- `server`: decides everything. No window, no GPU.
+- `client`: window, rendering, input, sound.
+
+## Roadmap
+
+Part 1, the ft_vox base:
+
+1. [x] Window, textured cube, camera
+2. [ ] Chunks: store cubes, draw only visible faces
+3. [ ] Generated terrain, background loading, frustum culling, 260-cube view
+4. [ ] Caves, sky, start in fullscreen, on-screen stats
+
+Part 2, the game:
+
+5. [ ] Physics, walking, swimming, breaking and placing blocks, saving
+6. [ ] Server and multiplayer (4+ players)
+7. [ ] Biomes, rivers, trees, plants, ore clusters
+8. [ ] Directional light, shadows, SSAO, water, fog, clouds
+9. [ ] Monsters, animations, sound and biome music
+
+## Rules
+
+- No crash, ever: errors are handled, not unwrapped.
+- 25 FPS minimum at 1080p on a Radeon Pro 570. Test on weak hardware, not only a fast PC.
+- Memory stays stable for hours, on both CPU and GPU.
