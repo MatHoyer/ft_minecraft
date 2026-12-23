@@ -1,7 +1,7 @@
 # ft_minecraft
 
 A Minecraft-like voxel game in Rust and WebGPU (`wgpu`), for the 42 curriculum.
-Targets Linux, macOS and Windows. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
+Targets Linux, macOS and Windows. Downloads are for Linux and Windows for now: on macOS, build it. See [docs/PLAN.md](docs/PLAN.md) for the design and roadmap.
 
 ## Play
 
