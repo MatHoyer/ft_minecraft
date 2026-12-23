@@ -281,7 +281,7 @@ fn read_edit(input: &mut &[u8]) -> Option<(IVec3, Block)> {
 }
 
 /// Never leaves a half written file, even if the power goes out.
-fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let temporary = path.with_extension("tmp");
     let mut file = File::create(&temporary)?;
     file.write_all(bytes)?;

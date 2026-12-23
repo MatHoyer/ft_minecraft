@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>ft_minecraft map</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #181c22; color: #e8e6df; font: 15px/1.4 ui-monospace, monospace; }
+  canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+  canvas:active { cursor: grabbing; }
+  aside { position: fixed; top: 12px; left: 12px; padding: 8px 12px; background: #181c22d9; }
+  ul { margin: 4px 0 0; padding: 0; list-style: none; }
+  button { padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+  button:hover, button:focus-visible { color: #ffd76a; }
+  #place { position: fixed; right: 12px; bottom: 12px; padding: 4px 10px; background: #181c22d9; }
+</style>
+<canvas id="map" aria-label="Map of the world, seen from above"></canvas>
+<aside><span id="count">Loading the map</span><ul id="players"></ul></aside>
+<div id="place"></div>
+<script>
+const SIZE = 256;
+const canvas = document.getElementById("map");
+const brush = canvas.getContext("2d");
+const images = new Map();
+let players = [];
+let center = null;
+let zoom = 2;
+
+const toScreen = (x, z) => [
+  (x - center.x) * zoom + innerWidth / 2,
+  (z - center.z) * zoom + innerHeight / 2,
+];
+const toWorld = (x, y) => [
+  (x - innerWidth / 2) / zoom + center.x,
+  (y - innerHeight / 2) / zoom + center.z,
+];
+
+let isWaiting = false;
+function draw() {
+  if (isWaiting || !center) return;
+  isWaiting = true;
+  requestAnimationFrame(() => {
+    isWaiting = false;
+    canvas.width = innerWidth * devicePixelRatio;
+    canvas.height = innerHeight * devicePixelRatio;
+    brush.scale(devicePixelRatio, devicePixelRatio);
+    brush.imageSmoothingEnabled = zoom < 1;
+    for (const region of images.values()) {
+      const [x, y] = toScreen(region.x * SIZE, region.z * SIZE);
+      const size = SIZE * zoom;
+      if (x > innerWidth || y > innerHeight || x + size < 0 || y + size < 0) continue;
+      // Only what is on the screen is asked for. The old one stays meanwhile.
+      if (region.wanted !== region.version) {
+        region.wanted = region.version;
+        const image = new Image();
+        image.onload = () => { region.image = image; draw(); };
+        image.src = `region/${region.x}_${region.z}.bmp?${region.version}`;
+      }
+      // Rounded up, or lines show between images.
+      if (region.image) brush.drawImage(region.image, Math.floor(x), Math.floor(y), Math.ceil(size) + 1, Math.ceil(size) + 1);
+    }
+    brush.font = "bold 14px ui-monospace, monospace";
+    brush.textAlign = "center";
+    brush.lineWidth = 3;
+    brush.strokeStyle = "#181c22";
+    for (const [name, x, z] of players) {
+      const [left, top] = toScreen(x + 0.5, z + 0.5);
+      brush.beginPath();
+      brush.arc(left, top, 5, 0, 7);
+      brush.stroke();
+      brush.fillStyle = "#ffd76a";
+      brush.fill();
+      brush.strokeText(name, left, top - 11);
+      brush.fillText(name, left, top - 11);
+    }
+  });
+}
+
+const ask = async (path) => (await fetch(path)).json();
+
+async function refresh() {
+  try {
+    const [list, regions] = await Promise.all([ask("players"), ask("regions")]);
+    players = list;
+    for (const [x, z, version] of regions) {
+      const key = `${x}_${z}`;
+      if (!images.has(key)) images.set(key, { x, z });
+      images.get(key).version = version;
+    }
+    if (!center && (players.length || regions.length)) {
+      const [x, z] = players.length ? players[0].slice(1) : [0, 0];
+      center = { x, z };
+    }
+    document.getElementById("count").textContent = players.length
+      ? `${players.length} in the overworld`
+      : regions.length ? "Nobody in the overworld" : "Nothing explored yet";
+    document.getElementById("players").replaceChildren(...players.map(([name, x, z]) => {
+      const line = document.createElement("li");
+      const button = document.createElement("button");
+      button.textContent = `${name} ${x}, ${z}`;
+      button.onclick = () => { center = { x, z }; draw(); };
+      line.append(button);
+      return line;
+    }));
+    draw();
+  } catch {
+    document.getElementById("count").textContent = "The server doesn't answer";
+  }
+  setTimeout(refresh, 2000);
+}
+refresh();
+
+canvas.onpointerdown = (event) => canvas.setPointerCapture(event.pointerId);
+canvas.onpointermove = (event) => {
+  if (!center) return;
+  if (event.buttons) {
+    center.x -= event.movementX / zoom;
+    center.z -= event.movementY / zoom;
+    draw();
+  }
+  const [x, z] = toWorld(event.clientX, event.clientY);
+  document.getElementById("place").textContent = `${Math.floor(x)}, ${Math.floor(z)}`;
+};
+canvas.onwheel = (event) => {
+  event.preventDefault();
+  if (!center) return;
+  // What is under the mouse stays there.
+  const [x, z] = toWorld(event.clientX, event.clientY);
+  const before = zoom;
+  zoom = Math.min(16, Math.max(0.125, zoom * 2 ** (-Math.sign(event.deltaY) / 2)));
+  center.x = x - (x - center.x) * before / zoom;
+  center.z = z - (z - center.z) * before / zoom;
+  draw();
+};
+onresize = draw;
+</script>
+</html>

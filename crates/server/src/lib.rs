@@ -1,6 +1,7 @@
 //! Decides everything that happens in the world.
 
 mod animals;
+mod atlas;
 mod dragon;
 mod falling;
 mod furnaces;
@@ -30,6 +31,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use atlas::Atlas;
 use game::Game;
 use network::Event;
 use save::Save;
@@ -46,7 +48,24 @@ pub struct Server {
 impl Server {
     /// `seed` is only used if there is no world in `folder` yet.
     pub fn start(address: &str, folder: &Path, seed: u32) -> io::Result<Self> {
+        Self::start_with_map(address, None, folder, seed)
+    }
+
+    /// Browsers see the explored land and the players at the address `map`.
+    pub fn start_with_map(
+        address: &str,
+        map: Option<&str>,
+        folder: &Path,
+        seed: u32,
+    ) -> io::Result<Self> {
         let save = Save::open(folder, seed)?;
+        let mut game = Game::new(save);
+        game.atlas = map
+            .map(|address| Atlas::start(address, folder.join("map")))
+            .transpose()?;
+        if let Some(atlas) = &game.atlas {
+            log::info!("the map is on http://localhost:{}", atlas.address.port());
+        }
         let listener = TcpListener::bind(address)?;
         listener.set_nonblocking(true)?;
         let address = listener.local_addr()?;
@@ -55,7 +74,7 @@ impl Server {
         let stop_listening = stop.clone();
         thread::spawn(move || network::listen(listener, sender, stop_listening));
         let stop_game = stop.clone();
-        let thread = thread::spawn(move || run(Game::new(save), &events, &stop_game));
+        let thread = thread::spawn(move || run(game, &events, &stop_game));
         Ok(Self {
             address,
             stop,
