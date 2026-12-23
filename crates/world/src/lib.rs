@@ -35,7 +35,7 @@ pub use chunk::Chunk;
 pub use day::{DAY_SECONDS, MORNING, is_night, sun_height};
 pub use discs::DISCS;
 pub use dyes::{COLORS, Dyed, crafted};
-pub use enchant::{Levels, POWERS, Power};
+pub use enchant::{Levels, POWERS, Power, book_of, merged_books, random_book};
 pub use farming::{can_hold_cane, can_hold_sapling};
 pub use food::{Food, SLICE_OF_CAKE};
 pub use items::Tool;

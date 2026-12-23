@@ -817,6 +817,10 @@ impl Game {
         const MOST_SHELVES: usize = 15;
         let player = &self.players[index];
         let held = player.held();
+        let made = match held.block {
+            Block::Book => Stack::new(Block::EnchantedBook, 1),
+            _ => held.clone(),
+        };
         if !held.block.can_be_enchanted() || held.is_enchanted() {
             return Vec::new();
         }
@@ -838,7 +842,7 @@ impl Game {
                     wants: Stack::new(Block::Lapis, price),
                     gives: Stack {
                         levels: held.block.enchanted(levels, luck),
-                        ..held.clone()
+                        ..made.clone()
                     },
                     levels,
                     left: 1,
@@ -868,7 +872,15 @@ impl Game {
         player.experience = (player.experience.0 - chosen.wants.count, 0);
         player.enchantings = player.enchantings.wrapping_mul(31).wrapping_add(7) % 1_000_000;
         player.send_experience();
-        player.replace_held(chosen.gives);
+        if chosen.gives.block == Block::EnchantedBook {
+            // One of those in hand.
+            player.pockets.take_one(player.selected());
+            let left = player.pockets.give(chosen.gives);
+            player.send_inventory();
+            self.throw(index, left);
+        } else {
+            player.replace_held(chosen.gives);
+        }
         self.show_enchantings(index, table);
         self.make_noise(Noise::Chime {}, table.as_dvec3() + 0.5);
     }
@@ -3680,6 +3692,8 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (IronChestplate, 1),
         (IronPickaxe, 1),
         (EnderPearl, 3),
+        (EnchantedBook, 1),
+        (EnchantedBook, 1),
     ];
     let house = [
         (Bread, 3),
@@ -3727,6 +3741,7 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (GoldenApple, 1),
         // Any of them.
         (DiscMeadow, 1),
+        (EnchantedBook, 1),
     ];
     let all = match Realm::at(chest.x) {
         Realm::Nether => &fortress[..],
@@ -3742,7 +3757,11 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         Some(_) => world::DISCS[(luck >> 6) as usize % world::DISCS.len()][0],
         None => block,
     };
-    Stack::new(block, count)
+    let mut stack = Stack::new(block, count);
+    if block == EnchantedBook {
+        stack.levels = world::random_book(luck >> 6);
+    }
+    stack
 }
 
 fn column_of(position: DVec3) -> IVec2 {
@@ -4552,11 +4571,21 @@ mod tests {
         assert_eq!(game.players[0].experience, (27, 0));
         assert_eq!(game.players[0].pockets.stack(1).count, 2);
         assert_eq!(strengths(&game), [0; 0], "once is enough");
+        // One book at a time.
+        let pickaxe = game.players[0].held().clone();
+        game.players[0].replace_held(Stack::new(Block::Book, 3));
+        game.act(0, ToServer::Trade { offer: 0 });
+        assert_eq!(game.players[0].held(), &Stack::new(Block::Book, 2));
+        let book = game.players[0].pockets.stack(2).clone();
+        assert!(book.block == Block::EnchantedBook && book.is_enchanted());
+        assert_eq!(game.players[0].experience, (26, 0));
+        game.players[0].replace_held(pickaxe);
         // All of it is saved.
         game.save();
         let saved = game.save.load_player("Steve").unwrap();
         assert_eq!(saved.inventory[0], held);
-        assert_eq!(saved.experience, (27, 0));
+        assert_eq!(saved.inventory[2], book);
+        assert_eq!(saved.experience, (26, 0));
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

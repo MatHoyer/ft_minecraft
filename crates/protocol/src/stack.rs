@@ -89,10 +89,8 @@ impl Stack {
                 }
             };
         }
-        let powers = self.block.powers().into_iter().flatten();
+        let powers = self.block.powers_at(self.levels).into_iter();
         let powers: Vec<String> = powers
-            .map(|power| (power, self.level(power)))
-            .filter(|(_, level)| *level > 0)
             .map(|(power, level)| format!("{} {level}", power.name()))
             .collect();
         match powers.is_empty() {
@@ -141,8 +139,28 @@ pub fn forge(first: &Stack, second: &Stack, name: &str) -> Option<Forged> {
     (forged.price > 0).then_some(forged)
 }
 
-/// With what it is made of, or puts two of the same together.
+/// With what it is made of, with a book, or puts two of the same together.
 fn repair(first: &Stack, second: &Stack) -> Option<Forged> {
+    if second.block == Block::EnchantedBook {
+        let levels = match first.block {
+            Block::EnchantedBook => world::merged_books(first.levels, second.levels),
+            block => block.merged(first.levels, block.from_book(second.levels)),
+        };
+        let made = Stack {
+            levels,
+            ..first.clone()
+        };
+        let before = first.block.powers_at(first.levels);
+        let after = made.block.powers_at(levels);
+        // Cheaper than two tools.
+        let new = after.iter().filter(|power| !before.contains(power));
+        let price = new.map(|(_, level)| *level as u32).sum();
+        return (price > 0).then_some(Forged {
+            made,
+            price,
+            used: 1,
+        });
+    }
     let most = first.block.durability()?;
     if first.block.repaired_with() == Some(second.block) {
         let per_unit = most.div_ceil(4);
@@ -272,6 +290,24 @@ mod tests {
         assert_eq!((forged.used, forged.price), (1, 2 * (4 + 2) + 2));
         let best = tool(0, [5, 3, 0, 1]);
         assert_eq!(forge(&best, &best), None, "nothing gets better");
+
+        // Books, on what they work on.
+        let book = |powers: &[(Power, u8)]| Stack {
+            levels: world::book_of(powers),
+            ..Stack::new(Block::EnchantedBook, 1)
+        };
+        let fast = book(&[(Power::Efficiency, 3), (Power::Mending, 1)]);
+        assert_eq!(fast.title(), "Enchanted book: Efficiency 3, Mending 1");
+        let forged = forge(&tool(50, [3, 0, 0, 0]), &fast).unwrap();
+        assert_eq!((forged.price, forged.used, forged.made.wear), (5, 1, 50));
+        assert_eq!(forged.made.level(Power::Efficiency), 4);
+        assert_eq!(forged.made.level(Power::Mending), 1);
+        assert_eq!(forge(&best, &book(&[(Power::Lure, 3)])), None);
+        assert_eq!(forge(&Stack::new(Block::Dirt, 1), &fast), None);
+        assert_eq!(forge(&fast, &tool(0, [1; 4])), None);
+        let better = forge(&fast, &book(&[(Power::Efficiency, 3)])).unwrap();
+        let expected = book(&[(Power::Efficiency, 4), (Power::Mending, 1)]);
+        assert_eq!((better.made, better.price), (expected, 4));
 
         // Anything can be named, and repaired at the same time.
         let nothing = Stack::new(Block::Air, 0);

@@ -14,7 +14,7 @@ const SQUARE: i32 = 24;
 const ROAD: i32 = 38;
 /// From the middle of a house to its walls.
 const HALF: i32 = 3;
-pub const JOBS: u8 = 5;
+pub const JOBS: u8 = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Lot {

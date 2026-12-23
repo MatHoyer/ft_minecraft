@@ -43,6 +43,13 @@ fn trades(kind: AnimalKind) -> &'static [Trade] {
             ((Emerald, 4), (Glowstone, 1)),
             ((Emerald, 5), (EnderPearl, 1)),
         ],
+        // The price of the last one depends on what is in it.
+        AnimalKind::Librarian => &[
+            ((Book, 4), (Emerald, 1)),
+            ((Emerald, 6), (Bookshelf, 1)),
+            ((Emerald, 1), (Lantern, 1)),
+            ((Emerald, 0), (EnchantedBook, 1)),
+        ],
         AnimalKind::Sheep
         | AnimalKind::Cow
         | AnimalKind::Pig
@@ -57,15 +64,45 @@ fn trades(kind: AnimalKind) -> &'static [Trade] {
     }
 }
 
-/// `done` counts how many times each one was used.
-pub fn offers(kind: AnimalKind, done: &[u8; 4]) -> Vec<Offer> {
+/// `done` counts how many times each one was used. `luck` is any number, always
+/// the same for a villager.
+pub fn offers(kind: AnimalKind, done: &[u8; 4], luck: u32) -> Vec<Offer> {
     let stack = |(block, count)| Stack::new(block, count);
     let all = trades(kind).iter().zip(done);
-    all.map(|((wants, gives), done)| Offer {
-        wants: stack(*wants),
-        gives: stack(*gives),
-        levels: 0,
-        left: MOST_TRADES.saturating_sub(*done),
-    })
-    .collect()
+    let mut offers: Vec<Offer> = all
+        .map(|((wants, gives), done)| Offer {
+            wants: stack(*wants),
+            gives: stack(*gives),
+            levels: 0,
+            left: MOST_TRADES.saturating_sub(*done),
+        })
+        .collect();
+    for offer in &mut offers {
+        if offer.gives.block == EnchantedBook {
+            offer.gives.levels = world::random_book(luck);
+            let powers = EnchantedBook.powers_at(offer.gives.levels);
+            let level: u32 = powers.iter().map(|(_, level)| *level as u32).sum();
+            // The best ones at their first level are not cheap.
+            offer.wants.count = 8 + 6 * level + luck / 7 % 12;
+        }
+    }
+    offers
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn librarians_sell_one_book_for_what_fits_in_a_slot() {
+        for luck in 0..5000 {
+            let offers = offers(AnimalKind::Librarian, &[0; 4], luck);
+            let book = &offers[3];
+            assert!(book.gives.is_enchanted());
+            assert!((14..=64).contains(&book.wants.count));
+        }
+        assert_eq!(AnimalKind::with_job(5), AnimalKind::Librarian);
+        assert_eq!(AnimalKind::Librarian.job(), Some(5));
+        assert_eq!(AnimalKind::Golem.job(), None);
+    }
 }

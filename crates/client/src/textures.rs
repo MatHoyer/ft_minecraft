@@ -1951,13 +1951,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 [0; 4]
             };
         }
-        Block::Book => {
+        Block::Book | Block::EnchantedBook => {
+            let is_enchanted = block == Block::EnchantedBook;
             if !(3..13).contains(&x) || !(2..15).contains(&y) {
                 return [0; 4];
             }
             let color = match (x, y) {
                 (_, 12 | 13) if x > 3 => [236, 230, 212],
+                (3 | 4, _) if is_enchanted => [84, 48, 104],
                 (3 | 4, _) => [98, 58, 36],
+                // A golden sign on it.
+                (7..=10, 5..=8) if is_enchanted && (x + y) % 2 == 1 => [226, 196, 104],
+                _ if is_enchanted => [134, 78, 150],
                 _ => [138, 84, 52],
             };
             return opaque(rough(color, x, y, 0.12));

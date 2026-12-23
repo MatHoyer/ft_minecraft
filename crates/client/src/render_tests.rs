@@ -473,7 +473,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         animal(Species::Pig {}, false),
         animal(Species::Chicken {}, false),
         animal(Species::Villager { job: 0 }, false),
-        animal(Species::Villager { job: 4 }, false),
+        animal(Species::Villager { job: 5 }, false),
         animal(Species::Golem {}, false),
         EntityKind::Skeleton {
             gear: Gear::default(),
@@ -992,7 +992,7 @@ fn a_wither_is_drawn() {
         Block::Trident,
         Block::Beacon,
         Block::DiscMeadow,
-        Block::DiscWaltz,
+        Block::EnchantedBook,
         Block::IronDoor,
         Block::Jukebox,
     ];

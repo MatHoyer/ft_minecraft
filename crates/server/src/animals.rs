@@ -7,6 +7,8 @@ use world::{Block, Body, COLORS, Motion, World};
 
 use worldgen::JOBS;
 
+const LIBRARIAN: u8 = JOBS - 1;
+
 use crate::trades;
 
 const WALK_SPEED: f64 = 1.0;
@@ -77,10 +79,12 @@ pub enum AnimalKind {
     /// These two never leave water, see `game::sea`.
     Fish,
     Squid,
+    /// A villager too.
+    Librarian,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -97,19 +101,27 @@ impl AnimalKind {
         Self::SnowGolem,
         Self::Fish,
         Self::Squid,
+        Self::Librarian,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
 
     pub fn with_job(job: u8) -> Self {
-        Self::ALL[Self::HERDS + job as usize % JOBS as usize]
+        // The last job came after other animals.
+        match job % JOBS {
+            LIBRARIAN => Self::Librarian,
+            job => Self::ALL[Self::HERDS + job as usize],
+        }
     }
 
     /// Only villagers have one.
     pub fn job(self) -> Option<u8> {
+        if self == Self::Librarian {
+            return Some(LIBRARIAN);
+        }
         (self as u8)
             .checked_sub(Self::HERDS as u8)
-            .filter(|job| *job < JOBS)
+            .filter(|job| *job < LIBRARIAN)
     }
 
     /// Stays around its home.
@@ -132,7 +144,12 @@ impl AnimalKind {
             Self::Cow | Self::Pig | Self::Cat | Self::Squid => 10,
             Self::Fish => 3,
             Self::Chicken | Self::SnowGolem => 4,
-            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
+            Self::Farmer
+            | Self::Smith
+            | Self::Butcher
+            | Self::Fletcher
+            | Self::Cleric
+            | Self::Librarian => 20,
             Self::Golem => 100,
             Self::Horse => 24,
         }
@@ -144,9 +161,12 @@ impl AnimalKind {
             Self::Sheep | Self::Cow => Block::Wheat,
             Self::Pig => Block::Carrot,
             Self::Chicken => Block::Seeds,
-            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
-                Block::Emerald
-            }
+            Self::Farmer
+            | Self::Smith
+            | Self::Butcher
+            | Self::Fletcher
+            | Self::Cleric
+            | Self::Librarian => Block::Emerald,
             Self::Golem => Block::IronIngot,
             // Only makes friends. See `feed`.
             Self::Wolf => Block::Bone,
@@ -167,9 +187,12 @@ impl AnimalKind {
             Self::Pig => (0.45, 0.9),
             Self::Wolf => (0.3, 0.85),
             Self::Chicken => (0.2, 0.7),
-            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
-                (0.3, 1.9)
-            }
+            Self::Farmer
+            | Self::Smith
+            | Self::Butcher
+            | Self::Fletcher
+            | Self::Cleric
+            | Self::Librarian => (0.3, 1.9),
             Self::Golem => (0.6, 2.7),
             Self::Horse => (0.65, 1.6),
             Self::Cat => (0.25, 0.65),
@@ -452,7 +475,10 @@ impl Animal {
     }
 
     pub fn offers(&self) -> Vec<Offer> {
-        trades::offers(self.kind, &self.trades)
+        // Where they live decides which book they sell: always the same.
+        let home = self.home.floor().as_ivec3();
+        let luck = home.x.wrapping_mul(73_856_093) ^ home.z.wrapping_mul(19_349_663);
+        trades::offers(self.kind, &self.trades, luck as u32 >> 4)
     }
 
     pub fn count_trade(&mut self, offer: usize) {
