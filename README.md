@@ -62,6 +62,7 @@ when you give the world to someone.
 | `/time day`, `/time night` | Change the time |
 | `/weather clear`, `/weather rain`, `/weather thunder` | Change the weather |
 | `/give oak log 20` | Get something |
+| `/fill tnt 5 3 5` | A box of blocks in front of you: width, height, depth. `/fill air 5 3 5` empties it |
 | `/tp Bob` | Go where Bob is |
 
 When you die, what you had stays there for 5 minutes.
