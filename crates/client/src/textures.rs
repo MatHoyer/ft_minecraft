@@ -318,6 +318,9 @@ fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
 
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     use Block::*;
+    if block == Anvil && side != Side::Around {
+        return opaque(rough([74, 74, 80], x, y, 0.12));
+    }
     if block.is_shaped() {
         // What it looks like from the side: in the world, it has its material.
         let is_there = match block {
@@ -327,11 +330,22 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                     || matches!(y, 4..6 | 11..13) && (1..15).contains(&x)
                     || matches!(x, 6..10) && matches!(y, 6..11)
             }
+            Anvil => match y {
+                3..7 => true,
+                7..11 => (5..11).contains(&x),
+                11..14 => (3..13).contains(&x),
+                _ => false,
+            },
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
             _ => (5..12).contains(&y),
         };
-        let [r, g, b, _] = paint_block(block.material(), Side::Around, x, y);
+        let shown = if block == Anvil {
+            Side::Top
+        } else {
+            Side::Around
+        };
+        let [r, g, b, _] = paint_block(block.material(), shown, x, y);
         return [r, g, b, if is_there { 255 } else { 0 }];
     }
     let grass = |green: Color| {
@@ -546,6 +560,20 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         DiamondOre => opaque(ore([126, 208, 208])),
         LapisOre => opaque(ore([58, 88, 190])),
         RedstoneOre => opaque(ore([196, 48, 44])),
+        IronBlock | GoldBlock | DiamondBlock => {
+            let color = match block {
+                IronBlock => [214, 212, 210],
+                GoldBlock => [236, 206, 104],
+                _ => [128, 212, 210],
+            };
+            // Its edges are lit from the top left.
+            let light = match (x.min(y), x.max(y)) {
+                (0, _) => 1.1,
+                (_, 15) => 0.82,
+                _ => 1.0,
+            };
+            opaque(rough(shade(color, light), x, y, 0.05))
+        }
         // The line on the ground, then what is in hand.
         Redstone if side != Side::Around => {
             opaque(shade([226, 52, 44], 0.8 + 0.3 * random(x, y, 41)))

@@ -79,9 +79,8 @@ impl Block {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
-            | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable => {
-                Some(Tool::Pickaxe)
-            }
+            | StonePressurePlate | StoneButton | Piston | StickyPiston | EnchantingTable
+            | IronBlock | GoldBlock | DiamondBlock | Anvil => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
@@ -145,7 +144,9 @@ impl Block {
         use Block::*;
         match self.material() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
-            Furnace | LitFurnace => Some(WoodPickaxe),
+            Furnace | LitFurnace | Anvil => Some(WoodPickaxe),
+            IronBlock => Some(StonePickaxe),
+            GoldBlock | DiamondBlock => Some(IronPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
                 Some(WoodPickaxe)
             }

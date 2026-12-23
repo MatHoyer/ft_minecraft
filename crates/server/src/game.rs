@@ -302,7 +302,16 @@ impl Game {
                     _ => 0,
                 };
                 let before = output(player);
+                player.pockets.levels = match player.creative {
+                    true => u32::MAX,
+                    false => player.experience.0,
+                };
                 let thrown = player.pockets.click(slot, &click);
+                let paid = std::mem::take(&mut player.pockets.paid);
+                if paid > 0 && !player.creative {
+                    player.experience.0 = player.experience.0.saturating_sub(paid);
+                    player.send_experience();
+                }
                 let smelted = before.saturating_sub(output(player));
                 if smelted > 0 {
                     player.earn(smelted.div_ceil(3));
@@ -325,7 +334,11 @@ impl Game {
                         self.show_chest(first);
                         second.into_iter().for_each(|chest| self.show_chest(chest));
                     }
-                    Window::Inventory | Window::Table | Window::Trade(_) | Window::Enchant(_) => {}
+                    Window::Inventory
+                    | Window::Table
+                    | Window::Anvil
+                    | Window::Trade(_)
+                    | Window::Enchant(_) => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
@@ -343,6 +356,8 @@ impl Game {
                     self.show_enchantings(index, block);
                 } else if kind == Block::CraftingTable {
                     player.pockets.window = Window::Table;
+                } else if kind.base() == Block::Anvil {
+                    player.pockets.window = Window::Anvil;
                 } else if kind.base() == Block::Chest {
                     let (first, second) = world::chest_pair(&self.world, block);
                     player.pockets.window = Window::Chest(first, second);

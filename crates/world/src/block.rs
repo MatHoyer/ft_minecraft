@@ -336,11 +336,18 @@ pub enum Block {
     OffWallRedstoneTorchEast,
     OffWallRedstoneTorchNorth,
     OffWallRedstoneTorchWest,
+    IronBlock,
+    GoldBlock,
+    DiamondBlock,
+    Anvil,
+    AnvilEast,
+    AnvilNorth,
+    AnvilWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 332] = {
+    pub const ALL: [Self; 339] = {
         use Block::*;
         [
             Air,
@@ -675,6 +682,13 @@ impl Block {
             OffWallRedstoneTorchEast,
             OffWallRedstoneTorchNorth,
             OffWallRedstoneTorchWest,
+            IronBlock,
+            GoldBlock,
+            DiamondBlock,
+            Anvil,
+            AnvilEast,
+            AnvilNorth,
+            AnvilWest,
         ]
     };
 
@@ -770,7 +784,8 @@ impl Block {
             Bedrock | EndFrame | FullEndFrame => f64::INFINITY,
             EndStone | DragonEgg => 3.0,
             Obsidian => 50.0,
-            Spawner => 5.0,
+            Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
+            GoldBlock => 3.0,
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
@@ -819,11 +834,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::OffWallRedstoneTorchWest),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::AnvilWest), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

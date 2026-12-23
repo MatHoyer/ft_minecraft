@@ -77,6 +77,7 @@ When you die, what you had stays there for 5 minutes.
 | Right button on grass or dirt, with a hoe | Make farmland, for seeds and carrots |
 | Hold the right button with a bow, then release | Shoot an arrow |
 | Right button with a bucket | Take water or lava, or pour it |
+| Right button on an anvil | Repair a tool with what it is made of, or put two of the same together |
 | Right button on an enchanting table | Make the tool in hand better |
 | Right button on a lever or a button | Send power through redstone |
 | Right button on a villager | Trade |

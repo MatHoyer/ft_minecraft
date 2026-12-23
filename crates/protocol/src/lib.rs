@@ -3,7 +3,7 @@
 mod stack;
 mod wire;
 
-pub use stack::Stack;
+pub use stack::{Forged, Stack, forge};
 
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, Column};
@@ -26,6 +26,8 @@ pub const HAND_SLOTS: usize = 9;
 /// what the mouse carries, then the input, fuel and output of a furnace,
 /// what is in a chest, and the armor, from head to feet.
 pub const GRID_START: usize = INVENTORY_SLOTS;
+/// The two things on an anvil, in the crafting grid.
+pub const FORGED_SLOTS: [usize; 2] = [GRID_START + 3, GRID_START + 5];
 pub const RESULT_SLOT: usize = GRID_START + 9;
 pub const CARRIED_SLOT: usize = RESULT_SLOT + 1;
 pub const FURNACE_START: usize = CARRIED_SLOT + 1;

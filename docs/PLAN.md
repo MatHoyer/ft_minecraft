@@ -80,6 +80,7 @@ Part 6, a richer world:
 26. [x] Chat, commands, creative mode, and things lost when dying
 27. [x] Every block in creative mode, double chests
 28. [x] Corners of stairs, levers, buttons and redstone torches on walls, fire that spreads
+29. [x] Anvils
 
 ## Rules
 
