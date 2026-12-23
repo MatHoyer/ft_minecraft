@@ -1924,6 +1924,12 @@ fn shapes_are_drawn() {
         (5, 22, -4, Block::NetherBrickFence),
         (4, 22, -4, Block::NetherBrickFence),
         (4, 21, -4, Block::HangingLantern),
+        (-2, 20, -3, Block::Campfire),
+        (0, 20, -2, Block::OffCampfire),
+        (1, 20, -4, Block::Barrel),
+        (1, 21, -4, Block::BarrelUp),
+        (2, 20, -5, Block::LitSmoker),
+        (3, 20, -5, Block::LitBlastFurnace),
     ] {
         terrain.set_block(IVec3::new(x, y, z), block);
     }
@@ -1988,7 +1994,7 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::CobblestoneWall,
         Block::Lantern,
-        Block::ClayBall,
+        Block::Campfire,
         Block::Brick,
         Block::RedStainedGlass,
     ];

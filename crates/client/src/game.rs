@@ -683,6 +683,7 @@ impl Game {
             }
             Block::ShulkerBox => Some(hud::Window::Box),
             kind if kind.base() == Block::Hopper => Some(hud::Window::Hopper),
+            kind if kind.base() == Block::Barrel => Some(hud::Window::Barrel),
             kind if kind.base() == Block::Dispenser => Some(hud::Window::Dispenser),
             kind if kind.base() == Block::Dropper => Some(hud::Window::Dropper),
             kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),

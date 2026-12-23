@@ -142,6 +142,11 @@ pub fn chunk_mesh(
                     mesh.cubes += 1;
                     continue;
                 }
+                if block == Block::Campfire {
+                    let lamp = lamps.at(origin + local);
+                    let fire = Block::Fire;
+                    add_plant(&mut mesh.solid, local, fire, light_at(local), lamp);
+                }
                 if block.is_shaped() {
                     let beside = |side| block_at(local + side);
                     let vertices = &mut mesh.solid;
@@ -258,6 +263,7 @@ fn add_shaped(
                 | Block::ChorusFlower
                 | Block::BrewingStand
                 | Block::Hopper
+                | Block::Campfire
                 | Block::EndRod => IVec3::Y,
                 Block::CocoaBeans if face.out.y == 0 => block.facing(),
                 Block::Trapdoor | Block::IronTrapdoor => {

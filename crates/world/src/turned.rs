@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 106] = {
+const TURNED: [[Block; 4]; 111] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -478,6 +478,21 @@ const TURNED: [[Block; 4]; 106] = {
         ],
         [Dispenser, DispenserEast, DispenserNorth, DispenserWest],
         [Dropper, DropperEast, DropperNorth, DropperWest],
+        [Barrel, BarrelEast, BarrelNorth, BarrelWest],
+        [Smoker, SmokerEast, SmokerNorth, SmokerWest],
+        [LitSmoker, LitSmokerEast, LitSmokerNorth, LitSmokerWest],
+        [
+            BlastFurnace,
+            BlastFurnaceEast,
+            BlastFurnaceNorth,
+            BlastFurnaceWest,
+        ],
+        [
+            LitBlastFurnace,
+            LitBlastFurnaceEast,
+            LitBlastFurnaceNorth,
+            LitBlastFurnaceWest,
+        ],
     ]
 };
 
@@ -493,7 +508,7 @@ const PLACES: [u16; Block::ALL.len()] = {
 };
 
 /// Those that can also face up and down.
-const UPRIGHT: [[Block; 3]; 7] = {
+const UPRIGHT: [[Block; 3]; 8] = {
     use Block::*;
     [
         [Piston, PistonUp, PistonDown],
@@ -503,6 +518,7 @@ const UPRIGHT: [[Block; 3]; 7] = {
         [OnObserver, OnObserverUp, OnObserverDown],
         [Dispenser, DispenserUp, DispenserDown],
         [Dropper, DropperUp, DropperDown],
+        [Barrel, BarrelUp, BarrelDown],
     ]
 };
 
@@ -526,8 +542,8 @@ impl Block {
         match self {
             Self::PistonUp | Self::StickyPistonUp | Self::PistonHeadUp => IVec3::Y,
             Self::ObserverUp | Self::OnObserverUp => IVec3::Y,
-            Self::DispenserUp | Self::DropperUp => IVec3::Y,
-            Self::DispenserDown | Self::DropperDown => IVec3::NEG_Y,
+            Self::DispenserUp | Self::DropperUp | Self::BarrelUp => IVec3::Y,
+            Self::DispenserDown | Self::DropperDown | Self::BarrelDown => IVec3::NEG_Y,
             Self::ObserverDown | Self::OnObserverDown => IVec3::NEG_Y,
             Self::PistonDown | Self::StickyPistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
             _ => FACINGS[self.turn().unwrap_or(0)],
@@ -568,6 +584,8 @@ impl Block {
             StickyPistonUp | StickyPistonDown => StickyPiston,
             DispenserUp | DispenserDown => Dispenser,
             DropperUp | DropperDown => Dropper,
+            BarrelUp | BarrelDown => Barrel,
+            OffCampfire => Campfire,
             block if block.note().is_some() => NoteBlock,
             StoneSlabTop => StoneSlab,
             CobblestoneSlabTop => CobblestoneSlab,

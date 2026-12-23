@@ -118,7 +118,7 @@ impl Game {
                 let places = [Some(first), second].into_iter().flatten().collect();
                 (places, protocol::CHEST_SLOTS)
             }
-            Block::ShulkerBox => (vec![place], protocol::CHEST_SLOTS),
+            Block::ShulkerBox | Block::Barrel => (vec![place], protocol::CHEST_SLOTS),
             Block::Hopper => (vec![place], HOPPER_SLOTS),
             Block::Dispenser | Block::Dropper => (vec![place], DISPENSER_SLOTS),
             _ => {
@@ -162,7 +162,7 @@ impl Game {
         if block.is_furnace() {
             self.furnaces.entry(place).or_default();
             let slot = match is_from_above {
-                true => thing.smelts_to().map(|_| INPUT),
+                true => block.makes(thing).map(|_| INPUT),
                 false => thing.seconds_of_fire().map(|_| FUEL),
             };
             return slot.into_iter().map(|slot| (place, slot)).collect();

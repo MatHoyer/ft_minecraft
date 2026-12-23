@@ -120,6 +120,7 @@ enum Shape {
     Carpet,
     Hopper,
     Skull,
+    Campfire,
     Pane,
     Trapdoor {
         is_open: bool,
@@ -164,6 +165,7 @@ impl Block {
             Self::EndRod => Some(Shape::Rod),
             Self::Hopper | Self::SideHopper => Some(Shape::Hopper),
             Self::PlacedSkull => Some(Shape::Skull),
+            Self::Campfire | Self::OffCampfire => Some(Shape::Campfire),
             Self::CocoaGreen => Some(Shape::Cocoa(0)),
             Self::CocoaYellow => Some(Shape::Cocoa(1)),
             Self::CocoaRipe => Some(Shape::Cocoa(2)),
@@ -437,6 +439,14 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             let middle = part([4, 4, 4], [12, 12, 12]);
             [middle].into_iter().chain(joined.map(arm)).collect()
         }
+        // Two logs on two others, and ashes.
+        Some(Shape::Campfire) => vec![
+            part([1, 0, 0], [5, 4, 16]),
+            part([11, 0, 0], [15, 4, 16]),
+            part([0, 3, 1], [16, 7, 5]),
+            part([0, 3, 11], [16, 7, 15]),
+            part([5, 0, 0], [11, 1, 16]),
+        ],
         Some(Shape::Skull) => vec![part([4, 0, 4], [12, 8, 12])],
         Some(Shape::Hopper) => {
             // A bowl, narrower under it, and where things come out.

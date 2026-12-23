@@ -90,7 +90,7 @@ pub fn map_color(block: Block) -> [u8; 3] {
         Ice | PackedIce => [168, 200, 232],
         Cactus => [86, 126, 70],
         OakLog | JungleLog | SequoiaLog | AcaciaLog => [112, 86, 58],
-        Planks | NoteBlock | CraftingTable | Chest | Door | Bookshelf => [176, 142, 98],
+        Planks | NoteBlock | CraftingTable | Chest | Barrel | Door | Bookshelf => [176, 142, 98],
         _ if let Some(color) = block.color() => crate::COLORS[color].light,
         _ if let Some((_, color)) = block.dyed() => crate::COLORS[color].light,
         Clay => [160, 166, 178],
@@ -98,7 +98,7 @@ pub fn map_color(block: Block) -> [u8; 3] {
         Terracotta => [154, 96, 70],
         Tnt => [172, 70, 66],
         Obsidian | EnchantingTable => [44, 36, 60],
-        Glowstone | LitFurnace => [240, 200, 116],
+        Glowstone | LitFurnace | LitSmoker | LitBlastFurnace => [240, 200, 116],
         Glass => [190, 214, 220],
         _ => [130, 130, 132],
     }

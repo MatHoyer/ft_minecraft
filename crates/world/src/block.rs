@@ -951,11 +951,35 @@ pub enum Block {
     DropperEast,
     DropperNorth,
     DropperWest,
+    Campfire,
+    OffCampfire,
+    BarrelUp,
+    BarrelDown,
+    Barrel,
+    BarrelEast,
+    BarrelNorth,
+    BarrelWest,
+    Smoker,
+    SmokerEast,
+    SmokerNorth,
+    SmokerWest,
+    LitSmoker,
+    LitSmokerEast,
+    LitSmokerNorth,
+    LitSmokerWest,
+    BlastFurnace,
+    BlastFurnaceEast,
+    BlastFurnaceNorth,
+    BlastFurnaceWest,
+    LitBlastFurnace,
+    LitBlastFurnaceEast,
+    LitBlastFurnaceNorth,
+    LitBlastFurnaceWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 945] = {
+    pub const ALL: [Self; 969] = {
         use Block::*;
         [
             Air,
@@ -1903,6 +1927,30 @@ impl Block {
             DropperEast,
             DropperNorth,
             DropperWest,
+            Campfire,
+            OffCampfire,
+            BarrelUp,
+            BarrelDown,
+            Barrel,
+            BarrelEast,
+            BarrelNorth,
+            BarrelWest,
+            Smoker,
+            SmokerEast,
+            SmokerNorth,
+            SmokerWest,
+            LitSmoker,
+            LitSmokerEast,
+            LitSmokerNorth,
+            LitSmokerWest,
+            BlastFurnace,
+            BlastFurnaceEast,
+            BlastFurnaceNorth,
+            BlastFurnaceWest,
+            LitBlastFurnace,
+            LitBlastFurnaceEast,
+            LitBlastFurnaceNorth,
+            LitBlastFurnaceWest,
         ]
     };
 
@@ -1993,7 +2041,7 @@ impl Block {
     /// Keeps things in the slots of a chest, or in the first ones.
     pub fn has_slots(self) -> bool {
         use Block::*;
-        matches!(self.base(), Chest | Hopper | Dispenser | Dropper)
+        matches!(self.base(), Chest | Barrel | Hopper | Dispenser | Dropper)
     }
 
     pub fn is_anvil(self) -> bool {
@@ -2080,8 +2128,10 @@ impl Block {
             Bookshelf | Piston | StickyPiston => 1.5,
             RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace | Dispenser | Dropper => 3.5,
+            Smoker | LitSmoker | BlastFurnace | LitBlastFurnace => 3.5,
+            Campfire => 2.0,
             NoteBlock => 0.8,
-            CraftingTable | Chest => 2.5,
+            CraftingTable | Chest | Barrel => 2.5,
             Door => 3.0,
             Tnt => 0.0,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone
@@ -2125,7 +2175,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::DropperWest),
+            Some(&Block::LitBlastFurnaceWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

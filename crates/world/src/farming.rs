@@ -165,6 +165,7 @@ impl Block {
             RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
             ChorusPlant => [(ChorusFruit, luck % 2), (Air, 0)],
             Bookshelf => [(Book, 3), (Air, 0)],
+            Campfire | OffCampfire => [(Charcoal, 2), (Air, 0)],
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],

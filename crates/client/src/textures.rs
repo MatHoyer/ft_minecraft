@@ -63,6 +63,7 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             // Their front is on another image.
             Block::DispenserUp | Block::DispenserDown => block,
             Block::DropperUp | Block::DropperDown => block,
+            Block::BarrelUp | Block::BarrelDown => block,
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -640,6 +641,19 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             _ => [98, 66, 104],
         };
         return opaque(rough(color, x, y, 0.2));
+    }
+    if block == Campfire {
+        // In the world, only the bark is used.
+        let bark = opaque(rough([112, 88, 62], x / 3, y, 0.2));
+        let is_log = y > 11 || y > 8 && !(3..13).contains(&x);
+        let is_end = matches!(x, 1..4 | 12..15) && y > 11;
+        return match side {
+            Side::Around if is_end => opaque(rough([184, 154, 108], x, y, 0.1)),
+            Side::Around if is_log => bark,
+            Side::Around if (3..13).contains(&x) => paint_block(Fire, side, x, y + 4),
+            Side::Around => [0; 4],
+            _ => bark,
+        };
     }
     if block == EndRod {
         return match (side, x, y) {
@@ -1405,6 +1419,53 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 ..=5 => [44, 42, 46],
                 6..=8 => rough(shade(STONE, 0.68), x, y, 0.1),
                 _ => stone,
+            })
+        }
+        Barrel | BarrelUp | BarrelDown => {
+            let front = match block {
+                BarrelUp => Side::Top,
+                BarrelDown => Side::Bottom,
+                _ => Side::Around,
+            };
+            let is_edge = x == 0 || x == 15 || y == 0 || y == 15;
+            let far = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let wood = rough([150, 112, 70], x / 4, y, 0.16);
+            opaque(match side == front {
+                true if far < 14 => [58, 42, 30],
+                true if is_edge => shade(wood, 0.66),
+                true => wood,
+                // Staves, held by two rings of iron.
+                false if matches!(y, 3 | 12) => rough([112, 112, 116], x, y, 0.12),
+                false if x % 4 == 3 => shade(wood, 0.72),
+                false => wood,
+            })
+        }
+        Smoker | LitSmoker | BlastFurnace | LitBlastFurnace => {
+            let is_lit = matches!(block, LitSmoker | LitBlastFurnace);
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_smoker = matches!(block, Smoker | LitSmoker);
+            let is_mouth = (3..13).contains(&x)
+                && match is_smoker {
+                    true => (9..13).contains(&y),
+                    false => (6..12).contains(&y),
+                };
+            let is_grate = is_mouth && !is_smoker && x % 3 == 0;
+            let body = match (is_smoker, side) {
+                // Logs around the stone.
+                (true, _) if !(2..14).contains(&x) => rough([112, 88, 62], x, y / 4, 0.18),
+                (true, _) => rough(shade(STONE, 0.86), x, y, 0.14),
+                (false, Side::Around) if !(4..=13).contains(&y) => {
+                    rough([124, 126, 132], x, y, 0.1)
+                }
+                (false, _) => rough([96, 98, 104], x, y, 0.1),
+            };
+            let is_fire = is_lit && random(x, y, 63) > 0.3;
+            opaque(match side {
+                Side::Around if is_grate => [120, 122, 128],
+                Side::Around if is_mouth && is_fire => [244, 170, 76],
+                Side::Around if is_mouth => [48, 46, 50],
+                _ if is_border => shade(body, 0.82),
+                _ => body,
             })
         }
         Furnace | LitFurnace => {

@@ -45,19 +45,20 @@ impl Furnace {
     }
 
     /// What comes next, if there is room for it.
-    fn result(&self) -> Option<Block> {
+    fn result(&self, furnace: Block) -> Option<Block> {
         let [input, _, output] = &self.slots;
-        let result = input.block.smelts_to()?;
+        let result = furnace.makes(input.block)?;
         let fits =
             output.count == 0 || output.block == result && output.count < result.most_in_slot();
         fits.then_some(result)
     }
 
-    /// Returns true if a slot changed.
-    pub fn tick(&mut self, seconds: f32) -> bool {
+    /// `furnace` is the block it is in. Returns true if a slot changed.
+    pub fn tick(&mut self, furnace: Block, seconds: f32) -> bool {
+        let seconds = seconds * furnace.haste();
         let mut changed = false;
         self.fire = (self.fire - seconds).max(0.0);
-        let result = self.result();
+        let result = self.result(furnace);
         if !self.is_lit()
             && result.is_some()
             && let Some(fire) = self.slots[FUEL].block.seconds_of_fire()
@@ -110,18 +111,18 @@ mod tests {
         let mut furnace = Furnace::default();
         let stack = |block, count| Stack::new(block, count);
         furnace.slots[INPUT] = stack(Block::IronOre, 10);
-        furnace.tick(1.0);
+        furnace.tick(Block::Furnace, 1.0);
         assert!(!furnace.is_lit(), "burns nothing");
         furnace.slots[FUEL] = stack(Block::Coal, 1);
         for _ in 0..20 * 45 {
-            furnace.tick(0.05);
+            furnace.tick(Block::Furnace, 0.05);
         }
         assert_eq!(furnace.slots[OUTPUT].count, 4);
         let mut bytes = Vec::new();
         furnace.write(&mut bytes);
         let mut furnace = Furnace::read(&mut bytes.as_slice()).unwrap();
         for _ in 0..20 * 100 {
-            furnace.tick(0.05);
+            furnace.tick(Block::Furnace, 0.05);
         }
         let counts = furnace.slots.clone().map(|slot| slot.count);
         assert!(matches!(counts, [2 | 3, 0, 7 | 8]), "{counts:?}");
@@ -134,7 +135,7 @@ mod tests {
             stack(Block::Stick, 1),
             stack(Block::Stone, 1),
         ];
-        furnace.tick(1.0);
+        furnace.tick(Block::Furnace, 1.0);
         assert_eq!(furnace.slots[FUEL].count, 1);
     }
 }

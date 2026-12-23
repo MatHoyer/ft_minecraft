@@ -236,7 +236,8 @@ impl Player {
         self.until_wound -= seconds;
         let (_, _, withered) = self.effects.pulse(seconds as f32);
         let burns = self.effects.level(Effect::FireResistance) == 0;
-        let (in_lava, on_fire) = (self.body.in_lava && burns, self.fire > 0.0 && burns);
+        let is_hot = self.fire > 0.0 || feet == Block::Campfire;
+        let (in_lava, on_fire) = (self.body.in_lava && burns, is_hot && burns);
         let (damage, pause) = match (in_lava, bubbles == 0, on_fire) {
             (true, ..) => (4, 0.5),
             (_, true, _) => (2, 1.0),

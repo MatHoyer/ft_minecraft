@@ -72,6 +72,7 @@ pub enum Window {
     },
     /// Of a shulker.
     Box,
+    Barrel,
     Hopper,
     Dispenser,
     Dropper,
@@ -125,6 +126,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
         Window::Furnace { .. }
         | Window::Chest { .. }
         | Window::Box
+        | Window::Barrel
         | Window::Hopper
         | Window::Dispenser
         | Window::Dropper
@@ -142,7 +144,9 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 ((piece % 2) as f32, (piece / 2) as f32 - 0.1)
             }
             ARMOR_START.. => return None,
-            CHEST_START.. if matches!(window, Window::Chest { .. } | Window::Box) => {
+            CHEST_START..
+                if matches!(window, Window::Chest { .. } | Window::Box | Window::Barrel) =>
+            {
                 let cell = slot - CHEST_START;
                 if cell >= CHEST_SLOTS && window != (Window::Chest { is_double: true }) {
                     return None;
@@ -281,6 +285,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Chest { is_double: false } => "Chest",
         Window::Chest { is_double: true } => "Large chest",
         Window::Box => "Shulker box",
+        Window::Barrel => "Barrel",
         Window::Hopper => "Hopper",
         Window::Dispenser => "Dispenser",
         Window::Dropper => "Dropper",
@@ -860,6 +865,7 @@ mod tests {
                 (Window::Chest { is_double: false }, 27),
                 (Window::Chest { is_double: true }, 54),
                 (Window::Box, 27),
+                (Window::Barrel, 27),
                 (Window::Hopper, 5),
                 (Window::Dispenser, 9),
             ] {
