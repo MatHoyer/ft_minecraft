@@ -723,11 +723,19 @@ pub enum Block {
     PlacedSkullWest,
     Beacon,
     ChestMinecart,
+    SnowLayer,
+    SnowLayer2,
+    SnowLayer3,
+    SnowLayer4,
+    SnowLayer5,
+    SnowLayer6,
+    SnowLayer7,
+    Snowball,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 719] = {
+    pub const ALL: [Self; 727] = {
         use Block::*;
         [
             Air,
@@ -1449,6 +1457,14 @@ impl Block {
             PlacedSkullWest,
             Beacon,
             ChestMinecart,
+            SnowLayer,
+            SnowLayer2,
+            SnowLayer3,
+            SnowLayer4,
+            SnowLayer5,
+            SnowLayer6,
+            SnowLayer7,
+            Snowball,
         ]
     };
 
@@ -1506,7 +1522,7 @@ impl Block {
                 | Self::OpenDoorNorth
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
-        ) && !self.needs_floor()
+        ) && (!self.needs_floor() || self.layers() > 1)
             && self.flat() != Self::OpenGate
             && self.wall().is_none()
             && !self.is_liquid()
@@ -1532,7 +1548,15 @@ impl Block {
             && !self.is_crop()
             && !self.is_rail()
             && !self.is_model()
-            && !self.is_shaped()
+            && (!self.is_shaped() || self == Self::SnowLayer)
+    }
+
+    /// How many layers of snow it is, 0 for the rest.
+    pub fn layers(self) -> i32 {
+        match (Self::SnowLayer as u16..=Self::SnowLayer7 as u16).contains(&(self as u16)) {
+            true => (self as u16 - Self::SnowLayer as u16) as i32 + 1,
+            false => 0,
+        }
     }
 
     /// Found in new worlds, not only made by players.
@@ -1618,11 +1642,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::ChestMinecart),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Snowball), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

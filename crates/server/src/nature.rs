@@ -7,6 +7,8 @@ use world::{Block, World};
 const WATER_REACH: i32 = 4;
 /// How far torches make crops grow.
 const LAMP_REACH: i32 = 5;
+/// How far torches melt snow.
+const WARMTH_REACH: i32 = 2;
 
 /// What a block picked at random becomes. `luck` is any number.
 pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block)> {
@@ -18,6 +20,9 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         // Netherrack burns forever.
         let burns_out = world.block(position - IVec3::Y) != Block::Netherrack;
         return burns_out.then_some((position, Block::Air));
+    }
+    if block.layers() > 0 {
+        return is_warm(world, position).then_some((position, Block::Air));
     }
     if block.is_lava() {
         return lava(world, position, luck).map(|place| (place, Block::Fire));
@@ -122,13 +127,18 @@ fn has_water(world: &World, position: IVec3) -> bool {
 
 /// Enough for what grows.
 pub fn is_lit(world: &World, position: IVec3) -> bool {
-    world.sees_sky(position) || has_lamp(world, position)
+    world.sees_sky(position) || has_lamp(world, position, LAMP_REACH)
 }
 
-fn has_lamp(world: &World, position: IVec3) -> bool {
-    let side = 2 * LAMP_REACH + 1;
+/// Snow melts there.
+pub fn is_warm(world: &World, position: IVec3) -> bool {
+    has_lamp(world, position, WARMTH_REACH)
+}
+
+fn has_lamp(world: &World, position: IVec3, reach: i32) -> bool {
+    let side = 2 * reach + 1;
     (0..side.pow(3))
-        .map(|i| IVec3::new(i % side, i / side % side, i / side / side) - LAMP_REACH)
+        .map(|i| IVec3::new(i % side, i / side % side, i / side / side) - reach)
         .any(|offset| world.block(position + offset).light() > 0)
 }
 

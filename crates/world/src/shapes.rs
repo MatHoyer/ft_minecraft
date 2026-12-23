@@ -75,20 +75,30 @@ pub(crate) const STAIRS: [(Block, Block, Block); 4] = {
 
 #[derive(Clone, Copy, PartialEq)]
 enum Shape {
-    Slab { is_top: bool },
-    Stairs { is_top: bool },
+    Slab {
+        is_top: bool,
+    },
+    Stairs {
+        is_top: bool,
+    },
     Fence,
-    Gate { is_open: bool },
+    Gate {
+        is_open: bool,
+    },
     Ladder,
     Anvil,
     Stem,
     Flower,
     Stand,
     Rod,
-    Cake { eaten: i32 },
+    Cake {
+        eaten: i32,
+    },
     Carpet,
     Hopper,
     Skull,
+    /// Of snow, from 1 to 7.
+    Layers(i32),
 }
 
 impl Block {
@@ -117,6 +127,7 @@ impl Block {
             Self::Hopper | Self::SideHopper => Some(Shape::Hopper),
             Self::PlacedSkull => Some(Shape::Skull),
             _ if flat.is_carpet() => Some(Shape::Carpet),
+            _ if flat.layers() > 0 => Some(Shape::Layers(flat.layers())),
             _ if flat.bitten().is_some() => Some(Shape::Cake {
                 eaten: flat as i32 - Self::Cake as i32,
             }),
@@ -142,6 +153,9 @@ impl Block {
         }
         if base.is_carpet() {
             return crate::COLORS[base.color().unwrap_or(0)].wool;
+        }
+        if base == Self::SnowLayer {
+            return Self::Snow;
         }
         let made_of = SLABS.iter().chain(&STAIRS).find(|(_, low, _)| *low == base);
         match made_of {
@@ -178,8 +192,15 @@ impl Block {
         SLABS.iter().chain(&STAIRS).find_map(turned).unwrap_or(self)
     }
 
-    /// The whole block that two slabs make. `held` is the second one.
+    /// The whole block that two slabs make, or snow with one more layer. `held`
+    /// is the second one.
     pub fn joined(self, held: Self) -> Option<Self> {
+        if held == Self::SnowLayer && self.layers() > 0 {
+            return match self {
+                Self::SnowLayer7 => Some(Self::Snow),
+                _ => Self::from_number(self as u16 + 1),
+            };
+        }
         let slab = SLABS.iter().find(|(_, low, _)| *low == held)?;
         (self.base() == held).then_some(slab.0)
     }
@@ -280,6 +301,7 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             }
             vec![half(is_top), ahead]
         }
+        Some(Shape::Layers(count)) => vec![part([0, 0, 0], [16, 2 * count, 16])],
         Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
         Some(Shape::Anvil) => {
             let parts = [
@@ -382,6 +404,8 @@ impl World {
             Some(Shape::Gate { .. }) => {
                 each(part([0, 0, 6], [16, HIGH, 10]).facing(block.facing()));
             }
+            // We sink a bit into snow.
+            Some(Shape::Layers(count)) => each(part([0, 0, 0], [16, 2 * count - 2, 16])),
             Some(_) => shown_parts(block, beside).into_iter().for_each(each),
         }
     }
@@ -489,6 +513,16 @@ mod tests {
             (alone, shown_parts(Block::Fence, |_| Block::Fence).len()),
             (1, 9)
         );
+        let layers: Vec<Block> = Block::ALL.into_iter().filter(|b| b.layers() > 0).collect();
+        for (index, layer) in layers.iter().enumerate() {
+            let next = layers.get(index + 1).unwrap_or(&Block::Snow);
+            assert_eq!(layer.joined(Block::SnowLayer), Some(*next));
+            assert_eq!((layer.base(), layer.material()), (layers[0], Block::Snow));
+            assert_eq!(layer.is_solid(), index > 0);
+            assert_eq!(layer.harvest(Block::Air, 0), Some([(Block::Air, 0); 2]));
+            let dug = layer.harvest(Block::WoodShovel, 0).unwrap()[0];
+            assert_eq!(dug, (Block::Snowball, index as u32 + 1));
+        }
         for block in Block::ALL {
             assert!(!(block.is_shaped() && (block.is_opaque() || block.is_model())));
         }

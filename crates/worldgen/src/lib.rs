@@ -241,6 +241,17 @@ impl Generator {
         {
             *place = plant;
         }
+        // Thin, where the ground isn't made of snow yet.
+        let above = IVec3::new(x, ground + 1, z);
+        if has_top
+            && surface.biome.fall(above.y - jitter) == Fall::Snow
+            && draft
+                .at(above - IVec3::Y)
+                .is_some_and(|block| *block != Block::Snow)
+            && let Some(place) = draft.at(above)
+        {
+            *place = Block::SnowLayer;
+        }
     }
 }
 

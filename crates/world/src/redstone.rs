@@ -109,6 +109,7 @@ impl Block {
             || self.is_on_floor()
             || self.is_rail()
             || self.is_carpet()
+            || self.layers() > 0
             || self.flat() == Self::Sign
     }
 

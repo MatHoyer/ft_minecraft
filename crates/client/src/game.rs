@@ -662,7 +662,7 @@ impl Game {
         if button == MouseButton::Right
             && (matches!(
                 self.in_hand(),
-                Block::EnderPearl | Block::EyeOfEnder | Block::Egg
+                Block::EnderPearl | Block::EyeOfEnder | Block::Egg | Block::Snowball
             ) || (self.in_hand().is_splash() || self.in_hand() == Block::FishingRod)
                 && !self.is_at_window())
         {

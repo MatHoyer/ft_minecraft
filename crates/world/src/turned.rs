@@ -453,6 +453,7 @@ impl Block {
             OnLever | WallLever | OnWallLever => Lever,
             OnStoneButton | WallStoneButton | OnWallStoneButton => StoneButton,
             OnStonePressurePlate => StonePressurePlate,
+            _ if self.layers() > 0 => SnowLayer,
             LitRedstoneLamp => RedstoneLamp,
             OnRepeater | Repeater2 | OnRepeater2 | Repeater3 | OnRepeater3 | Repeater4
             | OnRepeater4 => RedstoneRepeater,

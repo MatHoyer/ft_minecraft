@@ -111,6 +111,7 @@ impl Block {
             || self.is_crop()
             || self.is_sapling()
             || self.is_lava()
+            || self.layers() > 0
             || matches!(self, Self::Fire | Self::SugarCane | Self::ChorusFlower)
     }
 
@@ -137,6 +138,11 @@ impl Block {
                     _ => [(Air, 0); 2],
                 }
             }
+            _ if self.material() == Snow => match (held.tool(), self.layers()) {
+                (Some((Tool::Shovel, _)), 0) => [(Snowball, 4), (Air, 0)],
+                (Some((Tool::Shovel, _)), layers) => [(Snowball, layers as u32), (Air, 0)],
+                _ => [(Air, 0); 2],
+            },
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
             LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
             RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
