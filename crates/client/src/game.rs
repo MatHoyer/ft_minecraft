@@ -31,6 +31,9 @@ const SWING_SECONDS: f64 = 0.3;
 /// Pressing forward twice this fast sprints.
 const DOUBLE_PRESS: Duration = Duration::from_millis(300);
 const SECONDS_OF_NAME: f64 = 1.5;
+const SECONDS_OF_MESSAGE: f64 = 4.0;
+/// Doors and beds are not drawn further than this.
+const MODEL_DISTANCE: f64 = 96.0;
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
 
 /// The inventory screen.
@@ -58,6 +61,8 @@ pub struct Game {
     pockets: Option<Pockets>,
     /// Seconds left to show the name of what we hold.
     naming: f64,
+    /// From the server, and for how many more seconds.
+    message: (String, f64),
     health: u8,
     /// Seconds since the sun rose.
     pub time: f64,
@@ -97,6 +102,7 @@ impl Game {
             selected: 0,
             pockets: None,
             naming: 0.0,
+            message: (String::new(), 0.0),
             health: MAX_HEALTH,
             time: MORNING,
             hurt: 0.0,
@@ -138,6 +144,7 @@ impl Game {
         self.time = (self.time + seconds) % DAY_SECONDS;
         self.hurt -= seconds;
         self.naming -= seconds;
+        self.message.1 -= seconds;
         self.swing -= seconds;
         self.until_action -= seconds;
         self.dig(seconds);
@@ -227,6 +234,7 @@ impl Game {
             ToClient::Teleport { position } => self.player.teleport(position),
             ToClient::Push { velocity } => self.player.body.velocity += velocity,
             ToClient::Players { names } => self.names = names,
+            ToClient::Message { text } => self.message = (text, SECONDS_OF_MESSAGE),
             ToClient::Time { seconds } => self.time = seconds,
             ToClient::Biome { number } => self.audio.enter_biome(number),
             ToClient::Sound { noise, position } => {
@@ -273,7 +281,7 @@ impl Game {
     fn window_of(&self, block: IVec3) -> Option<hud::Window> {
         match self.terrain.world.block(block) {
             Block::CraftingTable => Some(hud::Window::Table),
-            Block::Chest => Some(hud::Window::Chest),
+            kind if kind.base() == Block::Chest => Some(hud::Window::Chest),
             kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),
             _ => None,
         }
@@ -287,6 +295,16 @@ impl Game {
         {
             self.connection.send(ToServer::Open { block: hit.block });
             return self.open_pockets(window);
+        }
+        if button == MouseButton::Right
+            && let Some(hit) = self.pointed_block()
+            && self.terrain.world.block(hit.block).is_model()
+        {
+            self.swing = SWING_SECONDS;
+            // Once per press.
+            self.held_button = None;
+            self.connection.send(ToServer::Open { block: hit.block });
+            return;
         }
         match (button, self.pointed_block()) {
             (MouseButton::Left, hit) => {
@@ -473,6 +491,7 @@ impl Game {
             if let Some((block, spent)) = self.digging
                 && block == hit.block
                 && spent > 0.0
+                && !self.terrain.world.block(block).is_model()
             {
                 let kind = self.terrain.world.block(block);
                 let broken = spent / kind.seconds_to_break(self.in_hand());
@@ -491,6 +510,16 @@ impl Game {
             boxes.particle(particle, corner);
         }
         boxes.start_shadows();
+        for (place, block) in self.terrain.models() {
+            let distance = place.as_dvec3().distance(camera.position);
+            if distance < MODEL_DISTANCE {
+                // The top of a door turns with its bottom.
+                let bottom = self.terrain.world.block(place - IVec3::Y);
+                let turn = block.turn().or(bottom.turn()).unwrap_or(0);
+                let light = self.light_at(place.as_dvec3());
+                boxes.furniture(block, turn, place, corner, light);
+            }
+        }
         for creature in self.creatures.0.values() {
             boxes.creature(creature, corner, self.light_at(creature.position));
         }
@@ -550,6 +579,8 @@ impl Game {
             hud::pockets(&mut ui, &self.inventory, pockets.window, mouse);
         } else if !playing {
             hud::message(&mut ui, "Click to play, Escape for the menu");
+        } else if self.message.1 > 0.0 {
+            hud::message(&mut ui, &self.message.0);
         }
         ui
     }

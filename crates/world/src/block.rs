@@ -70,11 +70,41 @@ pub enum Block {
     GoldIngot,
     Diamond,
     Chest,
+    Door,
+    Bed,
+    // The rest only exists in the world: other directions, and halves.
+    FurnaceEast,
+    FurnaceNorth,
+    FurnaceWest,
+    LitFurnaceEast,
+    LitFurnaceNorth,
+    LitFurnaceWest,
+    ChestEast,
+    ChestNorth,
+    ChestWest,
+    ClosedDoor,
+    ClosedDoorEast,
+    ClosedDoorNorth,
+    ClosedDoorWest,
+    OpenDoor,
+    OpenDoorEast,
+    OpenDoorNorth,
+    OpenDoorWest,
+    ClosedDoorTop,
+    OpenDoorTop,
+    BedFoot,
+    BedFootEast,
+    BedFootNorth,
+    BedFootWest,
+    BedHead,
+    BedHeadEast,
+    BedHeadNorth,
+    BedHeadWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 68] = {
+    pub const ALL: [Self; 97] = {
         use Block::*;
         [
             Air,
@@ -145,6 +175,35 @@ impl Block {
             GoldIngot,
             Diamond,
             Chest,
+            Door,
+            Bed,
+            FurnaceEast,
+            FurnaceNorth,
+            FurnaceWest,
+            LitFurnaceEast,
+            LitFurnaceNorth,
+            LitFurnaceWest,
+            ChestEast,
+            ChestNorth,
+            ChestWest,
+            ClosedDoor,
+            ClosedDoorEast,
+            ClosedDoorNorth,
+            ClosedDoorWest,
+            OpenDoor,
+            OpenDoorEast,
+            OpenDoorNorth,
+            OpenDoorWest,
+            ClosedDoorTop,
+            OpenDoorTop,
+            BedFoot,
+            BedFootEast,
+            BedFootNorth,
+            BedFootWest,
+            BedHead,
+            BedHeadEast,
+            BedHeadNorth,
+            BedHeadWest,
         ]
     };
 
@@ -161,7 +220,7 @@ impl Block {
 
     /// Looks like an image in hands, not like a cube.
     pub fn is_flat(self) -> bool {
-        self.is_item() || self.is_plant()
+        self.is_item() || self.is_plant() || matches!(self, Self::Door | Self::Bed)
     }
 
     pub fn is_leaves(self) -> bool {
@@ -170,17 +229,26 @@ impl Block {
 
     /// Stops things that move.
     pub fn is_solid(self) -> bool {
-        !matches!(self, Self::Air | Self::Water) && !self.is_plant()
+        !matches!(
+            self,
+            Self::Air
+                | Self::Water
+                | Self::OpenDoor
+                | Self::OpenDoorEast
+                | Self::OpenDoorNorth
+                | Self::OpenDoorWest
+                | Self::OpenDoorTop
+        ) && !self.is_plant()
     }
 
     /// Completely hides what is behind.
     pub fn is_opaque(self) -> bool {
-        self.is_solid() && !self.is_leaves() && self != Self::Glass
+        self.is_solid() && !self.is_leaves() && self != Self::Glass && !self.is_model()
     }
 
     /// Can be replaced when placing another block there.
     pub fn is_replaceable(self) -> bool {
-        !self.is_solid() && self != Self::Torch
+        !self.is_solid() && self != Self::Torch && !self.is_model()
     }
 
     /// Found in new worlds, not only made by players.
@@ -191,10 +259,12 @@ impl Block {
     /// See `seconds_to_break`.
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
-        match self {
+        match self.base() {
             CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
+            Door => 3.0,
+            Bed => 0.2,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
@@ -224,7 +294,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Chest), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::BedHeadWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

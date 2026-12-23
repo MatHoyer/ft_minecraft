@@ -48,6 +48,8 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | F | Fly |
 | E | Inventory, with a crafting grid of 2 x 2 |
 | Right button on a crafting table | Crafting grid of 3 x 3 |
+| Right button on a door | Open or close it |
+| Right button on a bed | Come back there after dying. At night, once everyone does it, the sun rises |
 | Right button on a chest | 27 more slots, shared with friends |
 | Right button on a furnace | Smelting: ore above, coal or wood below |
 | In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |

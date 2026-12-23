@@ -22,7 +22,7 @@ impl Block {
     /// How long it burns, if it does.
     pub fn seconds_of_fire(self) -> Option<f32> {
         use Block::*;
-        match self {
+        match self.base() {
             Coal | Charcoal => Some(80.0),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
                 Some(15.0)
@@ -34,12 +34,12 @@ impl Block {
     }
 
     pub fn is_furnace(self) -> bool {
-        matches!(self, Self::Furnace | Self::LitFurnace)
+        matches!(self.base(), Self::Furnace | Self::LitFurnace)
     }
 
     /// How far its light goes, in blocks. 0 for most.
     pub fn light(self) -> u8 {
-        match self {
+        match self.base() {
             Self::Torch => 14,
             Self::LitFurnace => 13,
             _ => 0,

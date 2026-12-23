@@ -50,6 +50,7 @@ wire! {
         /// In the inventory screen.
         Click { slot: u8, click: Click },
         /// Opens the screen of a crafting table, a furnace or a chest.
+        /// Also opens and closes doors, and sleeps in beds.
         Open { block: IVec3 },
         /// Closes the inventory screen.
         Close { },
@@ -80,6 +81,8 @@ wire! {
         Push { velocity: DVec3 },
         Players { names: Vec<String> },
         Sound { noise: Noise, position: DVec3 },
+        /// Something to show for a moment.
+        Message { text: String },
         /// Seconds since the sun rose, now and then: clients count alone in between.
         Time { seconds: f64 },
         /// The biome the player is in now, for the music.

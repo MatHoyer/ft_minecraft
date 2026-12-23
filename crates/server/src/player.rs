@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
 use protocol::{Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
-use world::{Block, Body};
+use world::{Block, Body, FACINGS};
 
 use worldgen::Biome;
 
@@ -24,6 +24,10 @@ pub struct Player {
     pub pitch: f32,
     pub health: u8,
     pub pockets: Pockets,
+    /// The bed where they come back after dying.
+    pub home: Option<IVec3>,
+    /// Where they lie, if they do.
+    pub asleep: Option<DVec3>,
     /// The slot in hand.
     selected: u8,
     pub swings: u8,
@@ -52,6 +56,8 @@ impl Player {
             pitch: 0.0,
             health: saved.health.clamp(1, MAX_HEALTH),
             pockets: Pockets::new(saved.inventory),
+            home: saved.home,
+            asleep: None,
             selected: 0,
             swings: 0,
             hurts: 0,
@@ -112,6 +118,19 @@ impl Player {
         )
     }
 
+    /// The side of the player, for a block they place.
+    pub fn side(&self) -> IVec3 {
+        let look = self.look();
+        FACINGS
+            .into_iter()
+            .min_by(|a, b| a.as_dvec3().dot(look).total_cmp(&b.as_dvec3().dot(look)))
+            .unwrap_or(IVec3::Z)
+    }
+
+    pub fn tell(&mut self, text: &str) {
+        self.send(ToClient::Message { text: text.into() });
+    }
+
     pub fn eyes(&self) -> DVec3 {
         self.body.position + DVec3::Y * protocol::EYE_HEIGHT
     }
@@ -145,6 +164,7 @@ impl Player {
             position: self.body.position,
             health: self.health,
             inventory: self.pockets.saved(),
+            home: self.home,
         }
     }
 

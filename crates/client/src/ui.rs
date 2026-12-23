@@ -81,7 +81,7 @@ impl Ui {
 
     /// The image of a block.
     pub fn icon(&mut self, x: f32, y: f32, size: f32, block: Block) {
-        let layer = block_layer(block, IVec3::X) as u32;
+        let layer = block_layer(block, IVec3::Z) as u32;
         self.quad([x, y, size, size], [0.0, 0.0, 1.0, 1.0], WHITE, layer);
     }
 
