@@ -206,6 +206,7 @@ fn holder(block: Block) -> IVec3 {
 fn sends(world: &World, from: IVec3, to: IVec3) -> bool {
     let block = world.block(from);
     match block.base() {
+        Block::RedstoneBlock => true,
         _ if !block.is_on() => false,
         Block::RedstoneTorch => to != from + holder(block),
         Block::Lever | Block::StoneButton | Block::StonePressurePlate | Block::DetectorRail => true,
@@ -228,6 +229,8 @@ fn strength(world: &World, place: IVec3) -> u32 {
 fn fills(world: &World, from: IVec3, to: IVec3) -> bool {
     let block = world.block(from);
     match block.base() {
+        // Only what touches it.
+        Block::RedstoneBlock => false,
         Block::RedstoneTorch => block.is_on() && to == from + IVec3::Y,
         Block::Lever | Block::StoneButton | Block::StonePressurePlate | Block::DetectorRail => {
             block.is_on() && to == from + holder(block)
@@ -253,6 +256,7 @@ fn filling(world: &World, place: IVec3) -> u32 {
 /// Dust also powers whole blocks, but not enough for other dust.
 fn is_charged(world: &World, place: IVec3) -> bool {
     is_filled(world, place)
+        || world.block(place) == Block::RedstoneBlock
         || world.block(place).is_opaque()
             && AROUND
                 .iter()
@@ -574,6 +578,34 @@ mod tests {
 
     fn wait(world: &mut World) {
         assert!((0..60).any(|_| step(world) == 0), "it never settles");
+    }
+
+    #[test]
+    fn a_block_of_redstone_powers_what_touches_it_only() {
+        let mut world = floor();
+        for (x, block) in [
+            (4, Block::RedstoneLamp),
+            (5, Block::RedstoneBlock),
+            (6, Block::Stone),
+            (7, Block::RedstoneLamp),
+        ] {
+            world.set_block(at(x, 5), block);
+        }
+        for z in 6..25 {
+            world.set_block(at(5, z), Block::Redstone);
+        }
+        let torch = at(5, 5) + IVec3::Y;
+        world.set_block(torch, Block::RedstoneTorch);
+        wait(&mut world);
+        assert_eq!(world.block(at(4, 5)), Block::LitRedstoneLamp);
+        assert_eq!(world.block(at(7, 5)), Block::RedstoneLamp);
+        assert_eq!(world.block(torch), Block::OffRedstoneTorch);
+        let is_lit = |world: &World, z| world.block(at(5, z)) == Block::LitRedstone;
+        assert!((6..25).all(|z| is_lit(&world, z) == (z <= 20)));
+        world.set_block(at(5, 5), Block::Air);
+        wait(&mut world);
+        assert!((6..25).all(|z| !is_lit(&world, z)));
+        assert_eq!(world.block(at(4, 5)), Block::RedstoneLamp);
     }
 
     #[test]

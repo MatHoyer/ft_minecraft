@@ -33,6 +33,7 @@ impl Block {
         use Block::*;
         match self.base() {
             LavaBucket => Some(1000.0),
+            CoalBlock => Some(800.0),
             Coal | Charcoal => Some(80.0),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest => {
                 Some(15.0)
@@ -56,6 +57,8 @@ impl Block {
             _ if self.is_log() => 25,
             Self::Planks if self.base() != Self::Ladder => 30,
             Self::Bookshelf => 40,
+            Self::CoalBlock => 5,
+            Self::HayBale => 60,
             _ if self.is_leaves() => 60,
             _ if self.is_wool() || self.is_carpet() => 70,
             Self::TallGrass | Self::DryGrass | Self::Fern | Self::DeadBush => 100,

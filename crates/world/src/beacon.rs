@@ -35,7 +35,7 @@ pub fn beacon_level(world: &World, beacon: IVec3) -> u8 {
                 let block = world.block(beacon + IVec3::new(x, -level, z));
                 matches!(
                     block,
-                    Block::IronBlock | Block::GoldBlock | Block::DiamondBlock
+                    Block::IronBlock | Block::GoldBlock | Block::DiamondBlock | Block::EmeraldBlock
                 )
             })
         })

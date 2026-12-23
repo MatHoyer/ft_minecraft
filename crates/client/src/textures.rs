@@ -777,10 +777,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => rough([134, 134, 136], x, y, 0.15),
             })
         }
-        IronBlock | GoldBlock | DiamondBlock => {
+        IronBlock | GoldBlock | DiamondBlock | EmeraldBlock | LapisBlock | RedstoneBlock
+        | CoalBlock => {
             let color = match block {
                 IronBlock => [214, 212, 210],
                 GoldBlock => [236, 206, 104],
+                EmeraldBlock => [88, 200, 126],
+                LapisBlock => [64, 92, 182],
+                RedstoneBlock => [180, 52, 44],
+                CoalBlock => [44, 44, 48],
                 _ => [128, 212, 210],
             };
             // Its edges are lit from the top left.
@@ -790,6 +795,19 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => 1.0,
             };
             opaque(rough(shade(color, light), x, y, 0.05))
+        }
+        // Straws, held by two strings.
+        HayBale => {
+            let is_end = side != Side::Around;
+            let is_string = !is_end && matches!(x, 3 | 4 | 11 | 12);
+            if is_string {
+                return opaque(rough([156, 62, 44], x, y, 0.15));
+            }
+            let light = match is_end {
+                true => 0.86 + 0.3 * random(x, y, 61),
+                false => 0.86 + 0.24 * random(x, y / 5, 62),
+            };
+            opaque(shade([206, 174, 78], light))
         }
         // The line on the ground, then what is in hand.
         Redstone if side != Side::Around => {

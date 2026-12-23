@@ -1719,6 +1719,18 @@ fn shapes_are_drawn() {
     ] {
         terrain.set_block(IVec3::new(x, y, z), block);
     }
+    let minerals = [
+        Block::EmeraldBlock,
+        Block::LapisBlock,
+        Block::RedstoneBlock,
+        Block::CoalBlock,
+        Block::HayBale,
+        Block::QuartzStairs.facing_to(IVec3::NEG_Z),
+        Block::QuartzSlab,
+    ];
+    for (i, block) in minerals.into_iter().enumerate() {
+        terrain.set_block(IVec3::new(i as i32 - 9, 20, -2), block);
+    }
     let layers = Block::ALL.into_iter().filter(|block| block.layers() > 0);
     for block in layers {
         terrain.set_block(IVec3::new(block.layers() - 9, 20, -1), block);
