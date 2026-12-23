@@ -58,6 +58,7 @@ impl Block {
                     | Self::DiscWaltz
                     | Self::DiscFair
                     | Self::DiscNight
+                    | Self::EnchantedBook
                     | Self::Crossbow
                     | Self::LoadedCrossbow
                     | Self::Trident
@@ -80,7 +81,7 @@ impl Block {
             | Self::ChestMinecart
             | Self::MilkBucket
             | Self::Cake => 1,
-            Self::Shield | Self::Saddle => 1,
+            Self::Shield | Self::Saddle | Self::EnchantedBook => 1,
             Self::Crossbow | Self::LoadedCrossbow | Self::Trident => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,

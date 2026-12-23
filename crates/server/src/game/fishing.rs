@@ -53,7 +53,10 @@ fn catch(luck: u32, level: u8) -> Stack {
             Stack::new(block, if block == Block::InkSac { 10 } else { 1 })
         }
         _ => match which % 4 {
-            0 => Stack::new(Block::Book, 1),
+            0 => Stack {
+                levels: world::random_book(which / 4),
+                ..Stack::new(Block::EnchantedBook, 1)
+            },
             1 => Stack::new(Block::EnderPearl, 1),
             2 => Stack::new(Block::NameTag, 1),
             _ => Stack {
@@ -229,7 +232,7 @@ mod tests {
         let all: Vec<_> = (0..70_000).map(|luck| catch(luck, 0)).collect();
         let count = |block| all.iter().filter(|stack| stack.block == block).count();
         assert_eq!(count(Block::RawFish), 59_500);
-        assert!(count(Block::Bone) > 500 && count(Block::Book) > 500);
+        assert!(count(Block::Bone) > 500 && count(Block::EnchantedBook) > 500);
         let is_better = |stack: &Stack| stack.is_enchanted();
         assert!(all.iter().any(is_better));
         let tags = |level| {

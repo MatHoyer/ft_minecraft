@@ -450,7 +450,7 @@ pub fn offers(
     if offers.is_empty() {
         let help = match is_beacon {
             true => "Needs a square of metal under it",
-            false => "Hold a tool, a weapon or armor",
+            false => "Hold a tool, a weapon, armor or a book",
         };
         ui.text(left + 8.0, top + 30.0, help, [170, 170, 176, 255]);
     }
@@ -493,6 +493,9 @@ pub fn offers(
             },
             _ if offer.levels > 0 => offer.gives.title(),
             0 => "Come back later".into(),
+            _ if offer.gives.is_enchanted() => {
+                format!("{}, for {}", offer.gives.title(), name(&offer.wants))
+            }
             _ => format!("{} for {}", name(&offer.gives), name(&offer.wants)),
         };
         tooltip(ui, mouse, &text);
