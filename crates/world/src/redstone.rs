@@ -21,7 +21,7 @@ pub const AROUND: [IVec3; 6] = [
 ];
 
 /// Off, then on.
-const STATES: [[Block; 2]; 42] = {
+const STATES: [[Block; 2]; 54] = {
     use Block::*;
     [
         [Redstone, LitRedstone],
@@ -52,6 +52,18 @@ const STATES: [[Block; 2]; 42] = {
         [PoweredRailUpEast, OnPoweredRailUpEast],
         [PoweredRailUpNorth, OnPoweredRailUpNorth],
         [PoweredRailUpWest, OnPoweredRailUpWest],
+        [Repeater2, OnRepeater2],
+        [Repeater2East, OnRepeater2East],
+        [Repeater2North, OnRepeater2North],
+        [Repeater2West, OnRepeater2West],
+        [Repeater3, OnRepeater3],
+        [Repeater3East, OnRepeater3East],
+        [Repeater3North, OnRepeater3North],
+        [Repeater3West, OnRepeater3West],
+        [Repeater4, OnRepeater4],
+        [Repeater4East, OnRepeater4East],
+        [Repeater4North, OnRepeater4North],
+        [Repeater4West, OnRepeater4West],
         [Comparator, OnComparator],
         [ComparatorEast, OnComparatorEast],
         [ComparatorNorth, OnComparatorNorth],
@@ -127,6 +139,7 @@ impl Block {
                     | Self::Sign
                     | Self::Cake
                     | Self::Comparator
+                    | Self::RedstoneRepeater
             )
     }
 
@@ -138,6 +151,29 @@ impl Block {
             _ => return self,
         };
         other.facing_to(self.facing()).switched(self.is_on())
+    }
+
+    /// How many steps a repeater waits. None for the rest.
+    pub fn delay(self) -> Option<u32> {
+        match self.switched(false).flat() {
+            Self::RedstoneRepeater => Some(1),
+            Self::Repeater2 => Some(2),
+            Self::Repeater3 => Some(3),
+            Self::Repeater4 => Some(4),
+            _ => None,
+        }
+    }
+
+    /// A repeater that waits one more step, or only one again after 4.
+    pub fn next_delay(self) -> Self {
+        let next = match self.delay() {
+            Some(1) => Self::Repeater2,
+            Some(2) => Self::Repeater3,
+            Some(3) => Self::Repeater4,
+            Some(_) => Self::RedstoneRepeater,
+            None => return self,
+        };
+        next.facing_to(self.facing()).switched(self.is_on())
     }
 
     fn is_dust(self) -> bool {

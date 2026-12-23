@@ -427,7 +427,9 @@ impl Boxes {
                 let to_front = turn(block.turn().unwrap_or(0));
                 part(to_front, [-8.0, 0.0, -8.0], [8.0, 2.0, 8.0], stone);
                 part(to_front, [-1.0, 2.0, -6.0], [1.0, 2.3, 6.0], red);
-                for z in [-1.0, 5.0] {
+                // Further apart when it waits longer.
+                let back = 4.0 - 2.0 * block.delay().unwrap_or(1) as f32;
+                for z in [back, 5.0] {
                     part(to_front, [-1.0, 2.0, z - 1.0], [1.0, 5.0, z + 1.0], wood);
                     part(to_front, [-1.1, 5.0, z - 1.1], [1.1, 7.2, z + 1.1], red);
                 }

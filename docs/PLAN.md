@@ -107,6 +107,7 @@ Part 6, a richer world:
 53. [x] Rain, snow and storms
 54. [x] Hoppers
 55. [x] Nether quartz, comparators and observers
+56. [x] Repeaters that wait longer
 
 ## Rules
 

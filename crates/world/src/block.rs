@@ -679,11 +679,35 @@ pub enum Block {
     OnObserverEast,
     OnObserverNorth,
     OnObserverWest,
+    Repeater2,
+    Repeater2East,
+    Repeater2North,
+    Repeater2West,
+    OnRepeater2,
+    OnRepeater2East,
+    OnRepeater2North,
+    OnRepeater2West,
+    Repeater3,
+    Repeater3East,
+    Repeater3North,
+    Repeater3West,
+    OnRepeater3,
+    OnRepeater3East,
+    OnRepeater3North,
+    OnRepeater3West,
+    Repeater4,
+    Repeater4East,
+    Repeater4North,
+    Repeater4West,
+    OnRepeater4,
+    OnRepeater4East,
+    OnRepeater4North,
+    OnRepeater4West,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 675] = {
+    pub const ALL: [Self; 699] = {
         use Block::*;
         [
             Air,
@@ -1361,6 +1385,30 @@ impl Block {
             OnObserverEast,
             OnObserverNorth,
             OnObserverWest,
+            Repeater2,
+            Repeater2East,
+            Repeater2North,
+            Repeater2West,
+            OnRepeater2,
+            OnRepeater2East,
+            OnRepeater2North,
+            OnRepeater2West,
+            Repeater3,
+            Repeater3East,
+            Repeater3North,
+            Repeater3West,
+            OnRepeater3,
+            OnRepeater3East,
+            OnRepeater3North,
+            OnRepeater3West,
+            Repeater4,
+            Repeater4East,
+            Repeater4North,
+            Repeater4West,
+            OnRepeater4,
+            OnRepeater4East,
+            OnRepeater4North,
+            OnRepeater4West,
         ]
     };
 
@@ -1532,7 +1580,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::OnObserverWest),
+            Some(&Block::OnRepeater4West),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
