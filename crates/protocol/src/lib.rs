@@ -24,7 +24,7 @@ pub const INVENTORY_SLOTS: usize = 36;
 pub const HAND_SLOTS: usize = 9;
 /// After the inventory come the 9 cells of the crafting grid, what it makes,
 /// what the mouse carries, then the input, fuel and output of a furnace,
-/// what is in a chest, and the armor, from head to feet.
+/// what is in a chest, the armor, from head to feet, and the other hand.
 pub const GRID_START: usize = INVENTORY_SLOTS;
 /// The two things on an anvil, in the crafting grid.
 pub const FORGED_SLOTS: [usize; 2] = [GRID_START + 3, GRID_START + 5];
@@ -35,7 +35,8 @@ pub const CHEST_START: usize = FURNACE_START + 3;
 pub const CHEST_SLOTS: usize = 27;
 /// Two chests can be open together.
 pub const ARMOR_START: usize = CHEST_START + 2 * CHEST_SLOTS;
-pub const SHOWN_SLOTS: usize = ARMOR_START + 4;
+pub const OFF_HAND: usize = ARMOR_START + 4;
+pub const SHOWN_SLOTS: usize = OFF_HAND + 1;
 /// A click next to the inventory: throws what the mouse carries.
 pub const OUTSIDE: u8 = 255;
 pub const MAX_HEALTH: u8 = 20;
@@ -83,6 +84,10 @@ wire! {
         Eat { slot: u8 },
         /// Puts on the armor in a slot.
         Wear { slot: u8 },
+        /// Exchanges what is in both hands.
+        SwapHands { },
+        /// Holds their shield up, or not anymore.
+        Guard { up: bool },
         /// Touched the ground after falling this many blocks.
         Land { blocks: f32 },
         /// Opened their wings, or closed them.
@@ -207,7 +212,15 @@ wire! {
 
     pub enum EntityKind {
         /// Only what they wear and hold is seen when they are hidden.
-        Player { held: Block, armor: Armor, hidden: bool, gliding: bool, sitting: bool },
+        Player {
+            held: Block,
+            other: Block,
+            armor: Armor,
+            guards: bool,
+            hidden: bool,
+            gliding: bool,
+            sitting: bool,
+        },
         Zombie { },
         /// Swells when about to explode.
         Creeper { swelling: bool },

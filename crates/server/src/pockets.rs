@@ -4,7 +4,8 @@
 use glam::IVec3;
 use protocol::{
     ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, Click, FORGED_SLOTS, FURNACE_START,
-    Forged, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack, forge,
+    Forged, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, OFF_HAND, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    forge,
 };
 use world::{Block, Power};
 
@@ -90,12 +91,12 @@ impl Pockets {
         closed.slots
     }
 
-    /// Everything in the inventory and the armor, which are left empty.
+    /// Everything in the inventory, the armor and the other hand, which are left empty.
     pub fn empty(&mut self) -> Vec<Stack> {
         let mut stacks = self.slots[..INVENTORY_SLOTS].to_vec();
-        stacks.extend_from_slice(&self.slots[ARMOR_START..ARMOR_START + 4]);
+        stacks.extend_from_slice(&self.slots[ARMOR_START..SHOWN_SLOTS]);
         self.slots[..INVENTORY_SLOTS].fill(EMPTY);
-        self.slots[ARMOR_START..ARMOR_START + 4].fill(EMPTY);
+        self.slots[ARMOR_START..SHOWN_SLOTS].fill(EMPTY);
         stacks.retain(|stack| stack.count > 0);
         stacks
     }
@@ -148,15 +149,26 @@ impl Pockets {
         refused
     }
 
-    /// The block in a slot of the inventory, if there is one.
+    /// A slot of the inventory, or the other hand.
+    fn slot(&mut self, slot: u8) -> Option<&mut Stack> {
+        let is_there = (slot as usize) < INVENTORY_SLOTS || slot as usize == OFF_HAND;
+        is_there.then(|| &mut self.slots[slot as usize])
+    }
+
+    pub fn swap_hands(&mut self, selected: u8) {
+        self.slots.swap(selected as usize, OFF_HAND);
+    }
+
+    /// The block in a slot of the inventory or in the other hand, if there is one.
     pub fn block(&self, slot: u8) -> Option<Block> {
-        let slot = self.slots[..INVENTORY_SLOTS].get(slot as usize)?;
+        let slot = self.stack(slot);
         (slot.count > 0).then_some(slot.block)
     }
 
-    /// The first slot of the inventory with this.
+    /// The first slot with this, the other hand first.
     pub fn find(&self, block: Block) -> Option<u8> {
-        (0..INVENTORY_SLOTS as u8).find(|slot| self.block(*slot) == Some(block))
+        let mut slots = [OFF_HAND as u8].into_iter().chain(0..INVENTORY_SLOTS as u8);
+        slots.find(|slot| self.block(*slot) == Some(block))
     }
 
     /// Takes this from the inventory, wherever it is. Returns false, and takes
@@ -188,22 +200,22 @@ impl Pockets {
     }
 
     pub fn stack(&self, slot: u8) -> &Stack {
-        self.slots[..INVENTORY_SLOTS]
-            .get(slot as usize)
-            .unwrap_or(&EMPTY)
+        let is_there = (slot as usize) < INVENTORY_SLOTS || slot as usize == OFF_HAND;
+        let slot = self.slots.get(slot as usize).filter(|_| is_there);
+        slot.unwrap_or(&EMPTY)
     }
 
     /// Replaces what is in a slot of the inventory.
     pub fn replace(&mut self, slot: u8, stack: Stack) {
-        if let Some(place) = self.slots[..INVENTORY_SLOTS].get_mut(slot as usize) {
+        if let Some(place) = self.slot(slot) {
             *place = stack;
         }
     }
 
     /// Uses a tool. `luck` is any number. Returns whether it broke.
     pub fn wear_down(&mut self, slot: u8, uses: u16, luck: u32) -> bool {
-        let slot = self.slots[..INVENTORY_SLOTS].get_mut(slot as usize);
-        slot.is_some_and(|slot| wear_down(slot, uses, luck))
+        self.slot(slot)
+            .is_some_and(|slot| wear_down(slot, uses, luck))
     }
 
     /// Every piece on the body. Returns whether one broke.
@@ -311,6 +323,7 @@ impl Pockets {
                     | Window::Enchant(_) => false,
                 }
             }
+            OFF_HAND => self.window == Window::Inventory,
             ARMOR_START.. => {
                 let carried = &self.slots[CARRIED_SLOT];
                 let fits = carried.count == 0 || armor_slot(carried.block) == Some(slot);
@@ -405,6 +418,13 @@ impl Pockets {
                     && armor_slot(block).is_some_and(|slot| self.slots[slot].count == 0) =>
             {
                 return self.wear(slot as u8);
+            }
+            0..INVENTORY_SLOTS
+                if block == Block::Shield
+                    && self.window == Window::Inventory
+                    && self.slots[OFF_HAND].count == 0 =>
+            {
+                return self.swap_hands(slot as u8);
             }
             0..HAND_SLOTS => HAND_SLOTS..INVENTORY_SLOTS,
             HAND_SLOTS..INVENTORY_SLOTS => 0..HAND_SLOTS,
@@ -658,7 +678,7 @@ mod tests {
             pockets.click(GRID + cell, &RIGHT);
         }
         assert_eq!(at(&pockets, RESULT_SLOT), (Block::WoodPickaxe, 1));
-        assert_eq!(pockets.saved().len(), INVENTORY_SLOTS + 4);
+        assert_eq!(pockets.saved().len(), INVENTORY_SLOTS + 5);
         assert!(pockets.close().is_empty());
         assert_eq!(total(&pockets, Block::Planks), 6);
         assert_eq!(total(&pockets, Block::Stick), 4);
@@ -693,7 +713,10 @@ mod tests {
             (Block::IronHelmet, 1),
             (Block::DiamondHelmet, 1),
             (Block::GoldBoots, 1),
+            (Block::Shield, 1),
         ]);
+        pockets.click(3, &SHIFT);
+        assert_eq!(at(&pockets, OFF_HAND), (Block::Shield, 1));
         let armor = ARMOR_START as u8;
         pockets.click(0, &SHIFT);
         assert_eq!(pockets.armor()[0], Block::IronHelmet);
@@ -707,6 +730,7 @@ mod tests {
         assert_eq!(worn[3], Block::GoldBoots);
         let mut pockets = Pockets::new(pockets.saved());
         assert_eq!(pockets.armor(), worn, "not saved");
+        assert_eq!(pockets.block(OFF_HAND as u8), Some(Block::Shield));
         pockets.click(armor, &SHIFT);
         assert_eq!(at(&pockets, 0), (Block::DiamondHelmet, 1));
         assert_eq!(pockets.armor()[0], Block::Air);

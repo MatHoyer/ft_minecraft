@@ -97,6 +97,7 @@ Part 6, a richer world:
 43. [x] Dungeons
 44. [x] Carpets
 45. [x] Abandoned mines, and cobwebs
+46. [x] A second hand, and shields
 
 ## Rules
 

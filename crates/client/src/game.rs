@@ -5,8 +5,8 @@ use std::{
 
 use glam::{DVec3, IVec3, Mat4, Vec3, Vec3Swizzles};
 use protocol::{
-    Click, HAND_SLOTS, INVENTORY_SLOTS, LONGEST_TEXT, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH,
-    SIGN_LINES, Stack, ToClient, ToServer, sign_text,
+    Click, HAND_SLOTS, INVENTORY_SLOTS, LONGEST_TEXT, MAX_HEALTH, NO_TARGET, Noise, OFF_HAND,
+    Offer, REACH, SIGN_LINES, Stack, ToClient, ToServer, sign_text,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, Body, DAY_SECONDS, Effects, Hit, MORNING, Power, Realm};
@@ -132,6 +132,7 @@ pub struct Game {
     digging: Option<(IVec3, f64)>,
     particles: Particles,
     last_forward: Option<Instant>,
+    last_jump: Option<Instant>,
     /// Where the hand is because of our steps.
     sway: Vec3,
     /// Seconds left in the movement of our arm.
@@ -182,6 +183,7 @@ impl Game {
             digging: None,
             particles: Particles::default(),
             last_forward: None,
+            last_jump: None,
             sway: Vec3::ZERO,
             swing: 0.0,
             show_stats: true,
@@ -255,6 +257,7 @@ impl Game {
             self.until_action = SECONDS_PER_ACTION;
             self.act(button);
         }
+        self.guard();
         self.until_move -= seconds;
         if self.until_move <= 0.0 {
             self.until_move = SECONDS_PER_MOVE;
@@ -500,19 +503,68 @@ impl Game {
         }
     }
 
+    /// Nothing happens when clicking with it.
+    fn is_hand_free(&self) -> bool {
+        let held = self.in_hand();
+        held == Block::Air || held.tool().is_some() && !held.is_hoe()
+    }
+
+    fn in_other_hand(&self) -> Block {
+        let slot = self.inventory.get(OFF_HAND);
+        slot.map_or(Block::Air, |slot| slot.block)
+    }
+
+    /// The slot that the right button eats from or builds with, and what is in it.
+    fn used(&self) -> (u8, Block) {
+        match self.in_other_hand() {
+            other if self.is_hand_free() && other != Block::Air => (OFF_HAND as u8, other),
+            _ => (self.selected as u8, self.in_hand()),
+        }
+    }
+
+    fn has_shield(&self) -> bool {
+        self.in_hand() == Block::Shield || self.used().1 == Block::Shield
+    }
+
+    fn guard(&mut self) {
+        let is_held = self.held_button == Some(MouseButton::Right);
+        let guards = is_held && self.has_shield() && self.pockets.is_none();
+        if guards != self.player.guards {
+            self.player.guards = guards;
+            self.connection.send(ToServer::Guard { up: guards });
+        }
+    }
+
+    /// Something that a click works on, before a shield.
+    fn is_at_something(&self) -> bool {
+        let creature = self.pointed_creature();
+        let creature = creature.and_then(|id| self.creatures.0.get(&id));
+        let is_tame = |kind: &protocol::EntityKind| {
+            use protocol::EntityKind::*;
+            matches!(kind, Animal { .. } | Boat {} | Minecart {})
+        };
+        let block = self.pointed_block();
+        let block = block.map(|hit| self.terrain.world.block(hit.block));
+        creature.is_some_and(|creature| is_tame(&creature.kind))
+            || block == Some(Block::EnchantingTable)
+            || block.is_some_and(Block::is_used_by_hand)
+            || self.is_at_window()
+    }
+
     /// Carrots go in the ground rather than in our mouth.
     fn can_plant(&self) -> bool {
         let ground = self
             .pointed_block()
             .map(|hit| self.terrain.world.block(hit.block));
-        self.in_hand().planted().is_some() && ground.is_some_and(Block::is_farmland)
+        self.used().1.planted().is_some() && ground.is_some_and(Block::is_farmland)
     }
 
     /// Holding the button with food in hand ends up eating it.
     fn eat(&mut self, seconds: f64) {
+        let (slot, food) = self.used();
         let is_eating = self.held_button == Some(MouseButton::Right)
-            && (self.food < MAX_HEALTH || self.in_hand().is_always_eaten())
-            && self.in_hand().is_swallowed()
+            && (self.food < MAX_HEALTH || food.is_always_eaten())
+            && food.is_swallowed()
             && !self.can_plant()
             && self.pockets.is_none();
         if !is_eating {
@@ -524,7 +576,6 @@ impl Game {
         self.eating += seconds;
         if self.eating >= SECONDS_TO_EAT {
             self.eating = 0.0;
-            let slot = self.selected as u8;
             self.connection.send(ToServer::Eat { slot });
         } else if bite(self.eating) != before {
             self.swing = SWING_SECONDS;
@@ -562,6 +613,9 @@ impl Game {
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
         if button == MouseButton::Right && self.in_hand() == Block::Bow {
+            return;
+        }
+        if button == MouseButton::Right && self.has_shield() && !self.is_at_something() {
             return;
         }
         if button == MouseButton::Right
@@ -660,7 +714,7 @@ impl Game {
                     self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
-            (MouseButton::Right, _) if self.in_hand().is_swallowed() && !self.can_plant() => {}
+            (MouseButton::Right, _) if self.used().1.is_swallowed() && !self.can_plant() => {}
             (MouseButton::Right, Some(hit))
                 if self.in_hand().is_hoe()
                     || matches!(
@@ -677,15 +731,16 @@ impl Game {
             }
             (MouseButton::Right, Some(hit)) => {
                 self.swing = SWING_SECONDS;
-                if self.in_hand().left_over().is_some() {
+                let (slot, held) = self.used();
+                if held.left_over().is_some() {
                     self.held_button = None;
                 }
                 // Plants are replaced, not built upon.
                 let there = self.terrain.world.block(hit.block);
                 let out = hit.before - hit.block;
                 // The other half of a slab, clicked where it is missing.
-                let joins = there.joined(self.in_hand()).is_some()
-                    && out.y == if there.is_ground() { -1 } else { 1 };
+                let joins =
+                    there.joined(held).is_some() && out.y == if there.is_ground() { -1 } else { 1 };
                 let camera = &self.player.camera;
                 let height = camera.position.y + camera.look().y as f64 * hit.distance;
                 self.connection.send(ToServer::Place {
@@ -693,7 +748,7 @@ impl Game {
                         true => hit.block,
                         false => hit.before,
                     },
-                    slot: self.selected as u8,
+                    slot,
                     against: hit.block,
                     is_high: match out.y {
                         0 => height.rem_euclid(1.0) > 0.5,
@@ -896,11 +951,17 @@ impl Game {
             KeyCode::ShiftLeft if self.player.ride.is_some() && self.pockets.is_none() => {
                 self.connection.send(ToServer::Leave {});
             }
-            KeyCode::KeyF if self.player.creative && self.player.ride.is_none() => {
-                self.player.flying = !self.player.flying
+            KeyCode::KeyF => self.connection.send(ToServer::SwapHands {}),
+            KeyCode::Space if self.pockets.is_none() => {
+                let now = Instant::now();
+                let last = self.last_jump.replace(now);
+                let is_double = last.is_some_and(|last| now - last < DOUBLE_PRESS);
+                if self.player.creative && self.player.ride.is_none() && is_double {
+                    self.last_jump = None;
+                    self.player.flying = !self.player.flying;
+                }
+                self.player.open_wings();
             }
-            KeyCode::KeyF => self.message = ("Only in creative mode".into(), SECONDS_OF_MESSAGE),
-            KeyCode::Space if self.pockets.is_none() => self.player.open_wings(),
             KeyCode::KeyQ => self.throw(),
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {
@@ -994,6 +1055,13 @@ impl Game {
             camera.eyes_matrix() * Mat4::from_translation(self.sway + drawn),
             held,
             swing,
+            self.player.guards,
+            self.light_at(camera.position),
+        );
+        boxes.other_hand(
+            camera.eyes_matrix() * Mat4::from_translation(self.sway),
+            self.in_other_hand(),
+            self.player.guards && self.in_hand() != Block::Shield,
             self.light_at(camera.position),
         );
         for particle in &self.particles.all {

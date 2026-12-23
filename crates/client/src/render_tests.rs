@@ -411,6 +411,8 @@ fn creatures_and_broken_blocks_are_drawn() {
             gliding: false,
             sitting: false,
             held: Block::IronPickaxe,
+            other: Block::Shield,
+            guards: true,
             armor: Armor {
                 helmet: Block::IronHelmet,
                 chestplate: Block::DiamondChestplate,
@@ -485,7 +487,14 @@ fn creatures_and_broken_blocks_are_drawn() {
     for particle in &particles.all {
         boxes.particle(particle, corner);
     }
-    boxes.hand(camera.eyes_matrix(), Some(Block::Grass), 0.0, Light::DAY);
+    boxes.hand(
+        camera.eyes_matrix(),
+        Some(Block::Grass),
+        0.0,
+        false,
+        Light::DAY,
+    );
+    boxes.other_hand(camera.eyes_matrix(), Block::Shield, false, Light::DAY);
     render(&device, &queue, &mut renderer, &camera, &boxes, "creatures");
     assert_ne!(before.cubes, renderer.chunks.stats().cubes);
 }
@@ -540,7 +549,7 @@ fn torches_light_a_closed_room() {
     }
     let mut boxes = Boxes::default();
     let light = Light { sky: 25, lamp: 180 };
-    boxes.hand(camera.eyes_matrix(), Some(Block::Torch), 0.0, light);
+    boxes.hand(camera.eyes_matrix(), Some(Block::Torch), 0.0, false, light);
     let corner = camera.chunk_corner();
     let mut furniture = |block, turn, x, y, z| {
         let light = Light { sky: 25, lamp: 180 };
@@ -868,6 +877,8 @@ fn minecarts_are_drawn() {
         gliding: false,
         sitting: true,
         held: Block::Air,
+        other: Block::Air,
+        guards: false,
         armor: Armor {
             helmet: Block::Air,
             chestplate: Block::Air,
@@ -938,6 +949,8 @@ fn boats_are_drawn() {
         gliding: false,
         sitting: true,
         held: Block::Air,
+        other: Block::Air,
+        guards: false,
         armor: Armor {
             helmet: Block::Air,
             chestplate: Block::Air,
@@ -987,8 +1000,10 @@ fn boats_are_drawn() {
         camera.eyes_matrix(),
         Some(Block::FishingRod),
         0.0,
+        false,
         Light::DAY,
     );
+    boxes.other_hand(camera.eyes_matrix(), Block::Shield, true, Light::DAY);
     render(&device, &queue, &mut renderer, &camera, &boxes, "boats");
 }
 
@@ -1023,6 +1038,8 @@ fn a_city_of_the_end_is_drawn() {
             gliding,
             sitting: false,
             held: Block::FireworkRocket,
+            other: Block::Air,
+            guards: false,
             armor: Armor {
                 helmet: Block::Air,
                 chestplate: Block::Elytra,
@@ -1092,6 +1109,7 @@ fn new_screens_are_drawn() {
     slots[0] = Stack::new(Block::DiamondPickaxe, 1);
     slots[0].wear = 900;
     slots[0].levels = [4, 2, 0, 1];
+    slots[protocol::OFF_HAND] = Stack::new(Block::Shield, 1);
     for (i, block) in [
         Block::Lapis,
         Block::Book,
@@ -1135,6 +1153,17 @@ fn new_screens_are_drawn() {
         &Boxes::default(),
         &ui,
         "screens",
+    );
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    hud::pockets(&mut ui, &slots, hud::Window::Inventory, mouse);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &Boxes::default(),
+        &ui,
+        "inventory",
     );
     let mut ui = Ui::new(WIDTH, HEIGHT);
     let window = hud::Window::Creative { row: 11 };

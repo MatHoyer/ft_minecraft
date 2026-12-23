@@ -61,6 +61,8 @@ pub struct Player {
     top: f64,
     /// How far our bow is drawn, from 0 to 1. We walk slowly then.
     pub drawn: f64,
+    /// Holds a shield up, which is as slow.
+    pub guards: bool,
     /// From 0, standing still, to 1.
     bob: f64,
     /// How far the head still has to go up, after a step.
@@ -84,6 +86,7 @@ impl Player {
             boost: 0.0,
             top: position.y,
             drawn: 0.0,
+            guards: false,
             bob: 0.0,
             climb: 0.0,
             ride: None,
@@ -104,7 +107,7 @@ impl Player {
         let speed = match (self.flying, sprints) {
             (true, false) => FLY_SPEED,
             (true, true) => FAST_FLY_SPEED,
-            _ if self.drawn > 0.0 => DRAWN_SPEED * self.haste,
+            _ if self.drawn > 0.0 || self.guards => DRAWN_SPEED * self.haste,
             (false, false) => WALK_SPEED * self.haste,
             (false, true) => SPRINT_SPEED * self.haste,
         };
@@ -150,7 +153,7 @@ impl Player {
             self.climb += (self.body.position.y - before).max(0.0);
         }
         self.climb *= (-14.0 * seconds).exp();
-        let is_fast = sprints && direction != DVec3::ZERO && self.drawn == 0.0;
+        let is_fast = sprints && direction != DVec3::ZERO && self.drawn == 0.0 && !self.guards;
         let fov =
             FOV_DEGREES + if is_fast { SPRINT_FOV } else { 0.0 } + DRAWN_FOV * self.drawn as f32;
         self.camera.fov_degrees +=

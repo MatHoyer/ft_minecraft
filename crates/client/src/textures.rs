@@ -1282,6 +1282,16 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = rough(shade([158, 114, 160], light), x, y, 0.12);
             return if is_shell { opaque(color) } else { [0; 4] };
         }
+        Block::Shield => {
+            let half = if y < 10 { 6 } else { 6 - (y - 9) };
+            let far = (2 * x - 15).abs() / 2;
+            let is_boss = far < 2 && (5..9).contains(&y);
+            return match far {
+                _ if !(1..15).contains(&y) || far > half => [0; 4],
+                _ if far == half || y == 1 || is_boss => opaque(rough([176, 178, 184], x, y, 0.1)),
+                _ => opaque(rough([148, 108, 66], x / 3, y, 0.2)),
+            };
+        }
         Block::FishingRod => {
             let is_stick = aside.abs() < 2 && (2..28).contains(&along);
             // Hangs from the tip.
