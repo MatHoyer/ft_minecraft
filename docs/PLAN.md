@@ -133,6 +133,7 @@ Part 6, a richer world:
 79. [x] Compasses and clocks
 80. [x] Knockback, fire, thorns, mending, and powers for fishing rods
 81. [x] Maps of the land around, with friends on them
+82. [x] Dispensers, droppers and note blocks
 
 ## Rules
 

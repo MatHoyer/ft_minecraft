@@ -10,6 +10,8 @@ use cpal::{
 };
 use glam::{DVec3, Vec3};
 
+use world::Instrument;
+
 use crate::synth::{self, Effect, RATE};
 
 /// Sounds can't be heard further than this, in blocks.
@@ -146,6 +148,19 @@ impl Audio {
             .entry(effect)
             .or_insert_with(|| Arc::new(synth::effect(effect)))
             .clone();
+        self.add_voice(samples, position, volume);
+    }
+
+    /// Of a note block.
+    pub fn play_note(&mut self, note: u8, instrument: u8, position: DVec3) {
+        let instrument = Instrument::ALL.get(instrument as usize);
+        if let Some(instrument) = instrument.filter(|_| self._stream.is_some()) {
+            let samples = Arc::new(synth::note(*instrument, note));
+            self.add_voice(samples, Some(position), 0.9);
+        }
+    }
+
+    fn add_voice(&mut self, samples: Samples, position: Option<DVec3>, volume: f32) {
         let mut mixer = lock(&self.mixer);
         if mixer.voices.len() < MAX_VOICES {
             mixer.voices.push(Voice {

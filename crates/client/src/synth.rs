@@ -2,6 +2,8 @@
 
 use std::f32::consts::TAU;
 
+use world::Instrument;
+
 /// Samples per second.
 pub const RATE: f32 = 24_000.0;
 
@@ -109,6 +111,46 @@ pub fn effect(effect: Effect) -> Vec<f32> {
     }
     let peak = samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     let gain = loudness(effect) / peak.max(1e-6);
+    samples.iter_mut().for_each(|sample| *sample *= gain);
+    samples
+}
+
+/// Of a note block. Each instrument has its own height and the way it fades.
+pub fn note(instrument: Instrument, note: u8) -> Vec<f32> {
+    const LOUDEST: f32 = 0.16;
+    // How high the lowest note is, how fast it fades, and how much of the
+    // tones above it there is.
+    let (lowest, fading, bright) = match instrument {
+        Instrument::Harp => (185.0, 5.0, 0.25),
+        Instrument::Bass => (46.25, 5.0, 0.6),
+        Instrument::Drum => (46.25, 18.0, 0.0),
+        Instrument::Snare => (185.0, 20.0, 0.0),
+        Instrument::Click => (740.0, 45.0, 0.0),
+        Instrument::Bell => (740.0, 4.0, 0.2),
+        Instrument::Flute => (370.0, 2.5, 0.08),
+        Instrument::Guitar => (92.5, 4.0, 0.5),
+        Instrument::Chime => (740.0, 2.5, 0.35),
+    };
+    let is_noisy = matches!(instrument, Instrument::Snare | Instrument::Click);
+    let pitch = lowest * 2f32.powf(note.min(world::HIGHEST_NOTE) as f32 / 12.0);
+    let (mut random, mut muffle) = (Random(note as u32 + 9), Muffle(0.0));
+    let count = (RATE * 1.2) as usize;
+    let mut samples: Vec<f32> = (0..count)
+        .map(|i| {
+            let t = i as f32 / RATE;
+            let turn = |times: f32| (t * pitch * times * TAU).sin();
+            // The high tones fade first.
+            let high = bright * (-t * fading * 2.0).exp();
+            let mut sound = turn(1.0) + turn(2.0) * high + turn(3.0) * high * 0.5;
+            if is_noisy {
+                sound = sound * 0.4 + muffle.pass(random.noise(), 0.35) * 1.5;
+            }
+            let ends = (t * 150.0).min((count - i) as f32 / 500.0).min(1.0);
+            sound * (-t * fading).exp() * ends
+        })
+        .collect();
+    let peak = samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    let gain = LOUDEST / peak.max(1e-6);
     samples.iter_mut().for_each(|sample| *sample *= gain);
     samples
 }
@@ -638,6 +680,25 @@ mod tests {
             assert!((0.07..0.41).contains(&loudest), "{i}: {loudest}");
             assert!(volume(&samples) > 0.005, "{i}");
         }
+    }
+
+    #[test]
+    fn notes_are_heard_and_go_up() {
+        let crossings = |samples: &[f32]| {
+            samples
+                .windows(2)
+                .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+                .count()
+        };
+        for instrument in Instrument::ALL {
+            for pitch in [0, 24] {
+                let samples = note(instrument, pitch);
+                assert!(volume(&samples) > 0.005, "{instrument:?}");
+                assert!(samples.iter().all(|s| s.abs() <= 0.17));
+            }
+        }
+        let [low, high] = [0, 12].map(|pitch| crossings(&note(Instrument::Harp, pitch)));
+        assert!(high.abs_diff(low * 2) < 4, "{low} {high}");
     }
 
     #[test]

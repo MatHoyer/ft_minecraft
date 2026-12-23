@@ -4,6 +4,7 @@ mod boxes;
 mod carts;
 mod chat;
 mod circuits;
+mod dispensers;
 mod displays;
 mod endermen;
 mod fires;
@@ -448,9 +449,8 @@ impl Game {
                     let (items, orbs) = (self.items.len(), self.orbs.len());
                     let is_creative = player.creative;
                     self.break_block(block, &held);
-                    let is_empty = kind.base() != Block::Chest
+                    let is_empty = !kind.has_slots()
                         && !matches!(kind, Block::BrewingStand | Block::ShulkerBox)
-                        && kind.base() != Block::Hopper
                         && !kind.is_furnace();
                     if is_creative && is_empty {
                         // They have as many as they want.
@@ -516,7 +516,10 @@ impl Game {
                             self.show_stand(position);
                         }
                     }
-                    window @ (Window::Chest(..) | Window::Box(_) | Window::Hopper(_)) => {
+                    window @ (Window::Chest(..)
+                    | Window::Box(_)
+                    | Window::Hopper(_)
+                    | Window::Dispenser(_)) => {
                         let halves = player.pockets.chest().as_chunks::<CHEST_SLOTS>().0;
                         for (chest, half) in window.chests().zip(halves) {
                             if let Some(stacks) = self.chests.get_mut(&chest) {
@@ -554,6 +557,9 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if kind.note().is_some() {
+                    self.set_block(block, kind.next_note());
+                    self.play_note(block);
                 } else if matches!(kind.base(), Block::Comparator | Block::RedstoneRepeater) {
                     self.set_block(block, kind.other_mode().next_delay());
                     self.make_noise(Noise::Place {}, block.as_dvec3() + 0.5);
@@ -581,6 +587,10 @@ impl Game {
                     self.show_chest(block);
                 } else if kind.base() == Block::Hopper {
                     player.pockets.window = Window::Hopper(block);
+                    self.fill_chest(block);
+                    self.show_chest(block);
+                } else if kind.has_slots() {
+                    player.pockets.window = Window::Dispenser(block);
                     self.fill_chest(block);
                     self.show_chest(block);
                 } else if kind == Block::BrewingStand {
@@ -941,28 +951,39 @@ impl Game {
             }
             self.players[index].take_from_hand();
         } else if held == Block::Boat {
-            if !self.put_boat(index, position) {
+            if !self.put_boat(position, self.players[index].yaw) {
                 return;
             }
             self.players[index].take_from_hand();
         } else if matches!(held, Block::Minecart | Block::ChestMinecart) {
-            if !self.put_cart(index, position, held == Block::ChestMinecart) {
+            let yaw = self.players[index].yaw;
+            if !self.put_cart(position, yaw, held == Block::ChestMinecart) {
                 return;
             }
             self.players[index].take_from_hand();
-        } else if held == Block::BoneMeal && block.is_sapling() {
-            // Often more than one is needed.
-            if self.luck() % 100 < 45 {
-                self.grow_tree(position);
-            }
-            self.players[index].take_from_hand();
-        } else if held == Block::BoneMeal && (block.grown().is_some() || block.is_grass()) {
-            self.fertilize(position);
+        } else if held == Block::BoneMeal && self.feed_plant(position) {
             self.players[index].take_from_hand();
         } else {
             return;
         }
         self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
+    }
+
+    /// With bone meal. Returns whether something can grow there.
+    fn feed_plant(&mut self, position: IVec3) -> bool {
+        let block = self.world.block(position);
+        if block.is_sapling() {
+            // Often more than one is needed.
+            if self.luck() % 100 < 45 {
+                self.grow_tree(position);
+            }
+            return true;
+        }
+        let grows = block.grown().is_some() || block.is_grass();
+        if grows {
+            self.fertilize(position);
+        }
+        grows
     }
 
     /// Crops grow a few times, and plants come out of grass.
@@ -1177,7 +1198,8 @@ impl Game {
             }
             // It looks where the player does.
             Block::Observer => vec![(position, block.facing_to(-player.closest_side()))],
-            Block::Piston | Block::StickyPiston => {
+            // Toward them.
+            Block::Piston | Block::StickyPiston | Block::Dispenser | Block::Dropper => {
                 vec![(position, block.facing_to(player.closest_side()))]
             }
             _ => vec![(position, block.facing_to(side))],
@@ -1213,7 +1235,7 @@ impl Game {
                 self.open_box(index, slot, position);
             } else if block == Block::WitherSkull {
                 self.wake_wither(position);
-            } else if block == Block::Hopper {
+            } else if block.has_slots() && block != Block::Chest {
                 self.fill_chest(position);
             } else if block == Block::Sign {
                 self.ask_sign(index, position);
@@ -1637,7 +1659,7 @@ impl Game {
             let boxed = self.close_box(position);
             self.empty(position, vec![boxed]);
         }
-        if !matches!(block.base(), Block::Chest | Block::Hopper)
+        if !block.has_slots()
             && let Some(stacks) = self.chests.remove(&position)
         {
             self.empty(position, stacks);

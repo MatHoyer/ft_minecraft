@@ -16,6 +16,7 @@ use crate::{
 
 /// The first ones of a chest, for the rest it works the same.
 pub const HOPPER_SLOTS: usize = 5;
+pub const DISPENSER_SLOTS: usize = 9;
 pub const EMPTY: Stack = Stack::new(Block::Air, 0);
 
 /// The screen that is open.
@@ -31,6 +32,8 @@ pub enum Window {
     /// Of a shulker.
     Box(IVec3),
     Hopper(IVec3),
+    /// Or a dropper.
+    Dispenser(IVec3),
     /// With this villager.
     Trade(u32),
     /// The table there.
@@ -45,7 +48,7 @@ impl Window {
     pub fn chests(self) -> impl Iterator<Item = IVec3> {
         let (first, second) = match self {
             Self::Chest(first, second) => (Some(first), second),
-            Self::Box(place) | Self::Hopper(place) => (Some(place), None),
+            Self::Box(place) | Self::Hopper(place) | Self::Dispenser(place) => (Some(place), None),
             _ => (None, None),
         };
         first.into_iter().chain(second)
@@ -128,6 +131,7 @@ impl Pockets {
     fn chest_slots(&self) -> usize {
         match self.window {
             Window::Hopper(_) => HOPPER_SLOTS,
+            Window::Dispenser(_) => DISPENSER_SLOTS,
             window => window.chests().count() * CHEST_SLOTS,
         }
     }
@@ -358,6 +362,7 @@ impl Pockets {
                     | Window::Chest(..)
                     | Window::Box(_)
                     | Window::Hopper(_)
+                    | Window::Dispenser(_)
                     | Window::Trade(_)
                     | Window::Stand(_)
                     | Window::Enchant(_)
@@ -549,7 +554,7 @@ impl Pockets {
     }
 }
 
-fn wear_down(stack: &mut Stack, uses: u16, luck: u32) -> bool {
+pub fn wear_down(stack: &mut Stack, uses: u16, luck: u32) -> bool {
     let Some(most) = stack.block.durability().filter(|_| stack.count > 0) else {
         return false;
     };

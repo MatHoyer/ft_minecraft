@@ -214,6 +214,8 @@ wire! {
         Roar { },
         Cackle { },
         Meow { },
+        /// Of a note block, see `world::Instrument`.
+        Note { note: u8, instrument: u8 },
     }
 
     pub enum Species {

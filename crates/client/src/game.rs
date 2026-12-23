@@ -529,6 +529,10 @@ impl Game {
                     Noise::Meow {} => Effect::Meow,
                     Noise::Chime {} => Effect::Chime,
                     Noise::Splash {} => Effect::Swim,
+                    Noise::Note { note, instrument } => {
+                        self.audio.play_note(note, instrument, position);
+                        return;
+                    }
                 };
                 self.audio.play(effect, Some(position), 0.8);
             }
@@ -679,6 +683,8 @@ impl Game {
             }
             Block::ShulkerBox => Some(hud::Window::Box),
             kind if kind.base() == Block::Hopper => Some(hud::Window::Hopper),
+            kind if kind.base() == Block::Dispenser => Some(hud::Window::Dispenser),
+            kind if kind.base() == Block::Dropper => Some(hud::Window::Dropper),
             kind if kind.is_furnace() => Some(hud::Window::Furnace { fire: 0, done: 0 }),
             _ => None,
         }
