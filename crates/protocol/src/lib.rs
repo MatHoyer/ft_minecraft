@@ -299,6 +299,8 @@ wire! {
         ArmorStand { held: Block, armor: Armor },
         Drowned { gear: Gear },
         Trident { },
+        /// From an animal to who holds it, 0 for a fence. It is where they are.
+        Lead { animal: u32, holder: u32 },
     }
 }
 

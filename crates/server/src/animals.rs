@@ -9,7 +9,7 @@ use worldgen::JOBS;
 
 const LIBRARIAN: u8 = JOBS - 1;
 
-use crate::trades;
+use crate::{game::Lead, trades};
 
 const WALK_SPEED: f64 = 1.0;
 const FLEE_SPEED: f64 = 3.6;
@@ -275,10 +275,13 @@ pub struct Animal {
     pub doubt: f64,
     /// From a name tag, or empty.
     pub name: String,
+    pub lead: Option<Lead>,
 }
 
 /// Added to the kind of those who have a name, which comes last: older worlds have none.
 const NAMED: u8 = 0x80;
+/// The same for those with a lead, which comes after the name.
+const LED: u8 = 0x40;
 
 impl Animal {
     pub fn new(id: u32, kind: AnimalKind, position: DVec3) -> Self {
@@ -315,6 +318,7 @@ impl Animal {
             temper: 0,
             doubt: 0.0,
             name: String::new(),
+            lead: None,
         }
     }
 
@@ -342,7 +346,7 @@ impl Animal {
 
     /// Comes and goes with players, and is not saved.
     pub fn is_passing(&self) -> bool {
-        self.kind.swims() && self.name.is_empty()
+        self.kind.swims() && self.name.is_empty() && self.lead.is_none()
     }
 
     pub fn is_tame(&self) -> bool {
@@ -776,7 +780,8 @@ impl Animal {
 
     pub fn write(&self, out: &mut Vec<u8>) {
         let named = if self.name.is_empty() { 0 } else { NAMED };
-        (self.kind as u8 | named).write(out);
+        let led = if self.lead.is_some() { LED } else { 0 };
+        (self.kind as u8 | named | led).write(out);
         self.body.position.write(out);
         self.health.write(out);
         // Together: worlds from before colors only have the first bit.
@@ -801,11 +806,15 @@ impl Animal {
         if !self.name.is_empty() {
             self.name.write(out);
         }
+        if let Some(lead) = &self.lead {
+            lead.holder.write(out);
+            lead.fence.write(out);
+        }
     }
 
     pub fn read(id: u32, input: &mut &[u8]) -> Option<Self> {
         let number = u8::read(input)?;
-        let kind = *AnimalKind::ALL.get((number & !NAMED) as usize)?;
+        let kind = *AnimalKind::ALL.get((number & !NAMED & !LED) as usize)?;
         let mut animal = Self::new(id, kind, Wire::read(input)?);
         animal.health = Wire::read(input)?;
         let wool = u8::read(input)?;
@@ -829,6 +838,12 @@ impl Animal {
         }
         if number & NAMED != 0 {
             animal.name = Wire::read(input)?;
+        }
+        if number & LED != 0 {
+            animal.lead = Some(Lead {
+                holder: Wire::read(input)?,
+                fence: Wire::read(input)?,
+            });
         }
         Some(animal)
     }

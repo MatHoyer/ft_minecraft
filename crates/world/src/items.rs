@@ -59,6 +59,7 @@ impl Block {
                     | Self::DiscFair
                     | Self::DiscNight
                     | Self::EnchantedBook
+                    | Self::Lead
                     | Self::Crossbow
                     | Self::LoadedCrossbow
                     | Self::Trident

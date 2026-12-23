@@ -999,11 +999,12 @@ pub enum Block {
     OpenIronDoorNorth,
     OpenIronDoorWest,
     EnchantedBook,
+    Lead,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 993] = {
+    pub const ALL: [Self; 994] = {
         use Block::*;
         [
             Air,
@@ -1999,6 +2000,7 @@ impl Block {
             OpenIronDoorNorth,
             OpenIronDoorWest,
             EnchantedBook,
+            Lead,
         ]
     };
 
@@ -2218,11 +2220,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::EnchantedBook),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Lead), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

@@ -990,9 +990,9 @@ fn a_wither_is_drawn() {
         Block::Crossbow,
         Block::LoadedCrossbow,
         Block::Trident,
-        Block::Beacon,
         Block::DiscMeadow,
         Block::EnchantedBook,
+        Block::Lead,
         Block::IronDoor,
         Block::Jukebox,
     ];
@@ -1474,6 +1474,26 @@ fn boats_are_drawn() {
             5,
             EntityKind::Bobber { owner: 2 },
             DVec3::new(2.6, 20.76, -1.6),
+            0.0,
+        ),
+        entity(
+            7,
+            EntityKind::Animal {
+                species: Species::Cow {},
+                shorn: false,
+                young: false,
+                loving: false,
+            },
+            DVec3::new(-2.6, 20.9, -5.0),
+            2.2,
+        ),
+        entity(
+            8,
+            EntityKind::Lead {
+                animal: 7,
+                holder: 0,
+            },
+            DVec3::new(0.5, 20.9, -5.5),
             0.0,
         ),
         entity(

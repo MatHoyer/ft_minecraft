@@ -15,6 +15,7 @@ mod guards;
 mod hoppers;
 mod horses;
 mod jukeboxes;
+mod leads;
 mod names;
 mod outer_end;
 mod potions;
@@ -68,6 +69,7 @@ use campfires::Campfires;
 use circuits::Circuits;
 use fires::Fires;
 use fishing::Bobber;
+pub use leads::Lead;
 pub use weather::Weather;
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
@@ -568,6 +570,8 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if kind.is_fence() {
+                    self.use_fence(index, block);
                 } else if kind.base() == Block::Jukebox {
                     self.use_jukebox(index, block);
                 } else if kind.note().is_some() {
@@ -638,7 +642,8 @@ impl Game {
                 is_high,
             } => self.place(index, block, slot, against, is_high),
             ToServer::Use { target } => {
-                if self.name_creature(index, target)
+                if self.use_lead(index, target)
+                    || self.name_creature(index, target)
                     || self.board(index, target)
                     || self.use_display(index, target)
                 {
@@ -2011,6 +2016,9 @@ impl Game {
         for (block, count) in animal.loot(luck) {
             self.drop(block, count, animal.body.position);
         }
+        if animal.lead.is_some() {
+            self.drop(Block::Lead, 1, animal.body.position);
+        }
     }
 
     /// Some columns with grass get a few animals, and houses their people, only
@@ -2103,6 +2111,7 @@ impl Game {
         self.throw_snow(seconds);
         self.hunt(seconds);
         self.bring_pets();
+        self.pull_leads();
         self.scare_cats(&lures);
         let mut acts = Vec::new();
         for index in 0..self.animals.len() {
@@ -2141,6 +2150,9 @@ impl Game {
         let position = animal.body.position;
         if animal.kind.swims() {
             return None;
+        }
+        if let Some(end) = self.led_to(animal) {
+            return Some(end);
         }
         if animal.kind.has_home() {
             return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
@@ -3485,6 +3497,7 @@ impl Game {
             .chain(self.boats.iter().map(Boat::entity))
             .chain(self.displays.iter().map(Display::entity))
             .chain(self.meals())
+            .chain(self.leads())
             .chain(self.bobbers.iter().map(Bobber::entity))
             .chain(self.clouds.iter().map(Cloud::entity))
             .collect();

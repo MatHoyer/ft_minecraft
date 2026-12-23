@@ -71,6 +71,7 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Dropper, &["CCC", "C C", "CRC"]),
     recipe(1, Block::Jukebox, &["PPP", "PDP", "PPP"]),
     recipe(3, Block::IronDoor, &["II", "II", "II"]),
+    recipe(2, Block::Lead, &["ss ", "sm ", "  s"]),
     recipe(1, Block::NoteBlock, &["PPP", "PRP", "PPP"]),
     recipe(1, Block::QuartzBlock, &["WW", "WW"]),
     recipe(1, Block::RedstoneLamp, &[" R ", "RYR", " R "]),
