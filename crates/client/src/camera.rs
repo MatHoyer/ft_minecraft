@@ -1,5 +1,5 @@
 use glam::{
-    DVec3, Mat4, Vec3,
+    DVec3, Mat4, Vec2, Vec3,
     camera::rh::{proj::directx::perspective_infinite_reverse, view::look_to_mat4},
 };
 
@@ -82,6 +82,12 @@ impl Camera {
             * look_to_mat4(Vec3::ZERO, self.look(), Vec3::Y)
             * Mat4::from_translation((origin - self.position).as_vec3())
     }
+
+    /// Where it is on the screen, from -1 to 1, up being positive. None behind us.
+    pub fn on_screen(&self, place: DVec3, aspect: f32) -> Option<Vec2> {
+        let corner = self.matrix_for(place, aspect).w_axis;
+        (corner.w > 0.0).then(|| corner.truncate().truncate() / corner.w)
+    }
 }
 
 #[cfg(test)]
@@ -93,6 +99,16 @@ mod tests {
         let mut camera = Camera::new(DVec3::ZERO);
         camera.turn(std::f32::consts::FRAC_PI_2, 1.0);
         assert!(camera.direction_of(DVec3::Z).distance(DVec3::X) < 1e-6);
+    }
+
+    #[test]
+    fn what_is_seen_has_a_place_on_the_screen() {
+        let camera = Camera::new(DVec3::new(7.0, 40.0, -3.0));
+        let at = |offset| camera.on_screen(camera.position + offset, 1.5);
+        assert!(at(DVec3::NEG_Z * 5.0).unwrap().length() < 1e-5);
+        let up_right = at(DVec3::new(1.0, 1.0, -5.0)).unwrap();
+        assert!(up_right.x > 0.0 && up_right.y > up_right.x);
+        assert_eq!(at(DVec3::Z * 5.0), None);
     }
 
     #[test]

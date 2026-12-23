@@ -1230,6 +1230,8 @@ impl Game {
             let strength = (self.portal * 60.0).min(180.0) as u8;
             ui.rectangle(0.0, 0.0, ui.width, ui.height, [92, 24, 160, strength]);
         }
+        let camera = &self.player.camera;
+        hud::names(&mut ui, camera, &self.terrain.world, &self.creatures);
         hud::crosshair(&mut ui);
         hud::inventory(&mut ui, &self.inventory, self.selected);
         let shield = self.effects.level(world::Effect::Absorption);

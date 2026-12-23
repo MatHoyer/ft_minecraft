@@ -11,6 +11,7 @@ mod golems;
 mod guards;
 mod hoppers;
 mod horses;
+mod names;
 mod outer_end;
 mod potions;
 mod shields;
@@ -592,7 +593,7 @@ impl Game {
                 is_high,
             } => self.place(index, block, slot, against, is_high),
             ToServer::Use { target } => {
-                if self.board(index, target) {
+                if self.name_creature(index, target) || self.board(index, target) {
                     return;
                 }
                 let player = &mut self.players[index];
@@ -3519,6 +3520,7 @@ fn treasure(chest: IVec3, is_in_dungeon: bool, luck: u32) -> Stack {
         (PumpkinSeeds, 3),
         (Rail, 8),
         (Saddle, 1),
+        (NameTag, 1),
         (GoldenApple, 1),
     ];
     let all = match Realm::at(chest.x) {

@@ -1,14 +1,17 @@
 //! What is drawn over the world.
 
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FORGED_SLOTS, FURNACE_START, Forged,
-    GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OFF_HAND, OUTSIDE, Offer, RESULT_SLOT,
-    SHOWN_SLOTS, SIGN_LETTERS, SIGN_LINES, Stack, forge,
+    ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, EntityKind, FORGED_SLOTS, FURNACE_START,
+    Forged, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OFF_HAND, OUTSIDE, Offer,
+    RESULT_SLOT, SHOWN_SLOTS, SIGN_LETTERS, SIGN_LINES, Stack, forge,
 };
 
-use world::{Block, Effects};
+use glam::DVec3;
+use world::{Block, Effects, World};
 
 use crate::{
+    camera::Camera,
+    creatures::Creatures,
     font,
     ui::{Ui, WHITE, text_width},
 };
@@ -23,6 +26,33 @@ pub fn crosshair(ui: &mut Ui) {
     ui.rectangle(x - 4.0, y, 9.0, 1.0, [255, 255, 255, 200]);
     ui.rectangle(x, y - 4.0, 1.0, 4.0, [255, 255, 255, 200]);
     ui.rectangle(x, y + 1.0, 1.0, 4.0, [255, 255, 255, 200]);
+}
+
+/// Above those who have one, unless a wall hides them.
+pub fn names(ui: &mut Ui, camera: &Camera, world: &World, creatures: &Creatures) {
+    const FURTHEST: f64 = 48.0;
+    // Of animals and monsters.
+    const FURTHEST_TAG: f64 = 12.0;
+    for creature in creatures.0.values().filter(|c| !c.name().is_empty()) {
+        let is_player = matches!(creature.kind, EntityKind::Player { .. });
+        let furthest = if is_player { FURTHEST } else { FURTHEST_TAG };
+        let place = creature.position + DVec3::Y * (creature.size().1 + 0.3);
+        let line = place - camera.position;
+        let distance = line.length();
+        let is_seen = || {
+            let look = line.normalize_or_zero();
+            let wall = world.trace(camera.position, look, distance, Block::is_opaque);
+            wall.is_none()
+        };
+        if distance < furthest
+            && let Some(at) = camera.on_screen(place, ui.width / ui.height)
+            && is_seen()
+        {
+            let x = (at.x + 1.0) / 2.0 * ui.width - text_width(creature.name()) / 2.0;
+            let y = (1.0 - at.y) / 2.0 * ui.height - font::LETTER_HEIGHT as f32;
+            ui.label(x.floor(), y.floor(), creature.name());
+        }
+    }
 }
 
 /// The screens with the inventory in them.

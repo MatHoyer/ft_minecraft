@@ -1406,6 +1406,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             let color = rough(shade([158, 114, 160], light), x, y, 0.12);
             return if is_shell { opaque(color) } else { [0; 4] };
         }
+        // On its side, with the string at the end.
+        Block::NameTag => {
+            let is_tag = aside.abs() < 6 && (4..19).contains(&along) && along + aside.abs() < 21;
+            let is_line = matches!(along, 8 | 11) && aside.abs() < 4;
+            let is_string = aside.abs() < 1 && (19..28).contains(&along);
+            return match (is_tag, is_line || along > 15 && aside == 0) {
+                (true, true) => opaque(rough([128, 104, 78], x, y, 0.1)),
+                (true, _) => opaque(rough([222, 206, 170], x, y, 0.1)),
+                _ if is_string => opaque([170, 150, 120]),
+                _ => [0; 4],
+            };
+        }
         Block::Saddle => {
             let bend = (x - 7).pow(2) / 14;
             let is_seat = (3..13).contains(&x) && (4 - bend / 2 + 2..8).contains(&y);

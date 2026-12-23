@@ -419,6 +419,7 @@ impl Player {
 
     pub fn entity(&self) -> Entity {
         let [helmet, chestplate, leggings, boots] = self.pockets.armor();
+        let is_hidden = self.effects.level(Effect::Invisibility) > 0;
         Entity {
             id: self.id,
             kind: EntityKind::Player {
@@ -430,7 +431,7 @@ impl Player {
                 guards: self.guards,
                 gliding: self.gliding,
                 sitting: self.seat.is_some(),
-                hidden: self.effects.level(Effect::Invisibility) > 0,
+                hidden: is_hidden,
                 armor: Armor {
                     helmet,
                     chestplate,
@@ -444,6 +445,11 @@ impl Player {
             swings: self.swings,
             hurts: self.hurts,
             burning: self.fire > 0.0,
+            name: if is_hidden {
+                String::new()
+            } else {
+                self.name.clone()
+            },
         }
     }
 }

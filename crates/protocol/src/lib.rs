@@ -297,6 +297,8 @@ wire! {
         pub swings: u8,
         pub hurts: u8,
         pub burning: bool,
+        /// Shown above it, or empty.
+        pub name: String,
     }
 
     /// Air for what isn't there.

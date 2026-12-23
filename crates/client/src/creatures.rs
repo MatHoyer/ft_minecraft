@@ -39,6 +39,11 @@ pub struct Creature {
 }
 
 impl Creature {
+    /// Empty for most.
+    pub fn name(&self) -> &str {
+        &self.last.name
+    }
+
     fn new(entity: Entity) -> Self {
         Self {
             kind: entity.kind.clone(),
@@ -318,6 +323,7 @@ mod tests {
             swings: 0,
             hurts: 0,
             burning: false,
+            name: String::new(),
         }
     }
 

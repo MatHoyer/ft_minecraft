@@ -274,6 +274,7 @@ pub fn still(id: u32, kind: EntityKind, position: DVec3) -> Entity {
         swings: 0,
         hurts: 0,
         burning: false,
+        name: String::new(),
     }
 }
 
