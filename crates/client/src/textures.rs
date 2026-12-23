@@ -2,7 +2,7 @@ use glam::IVec3;
 use wgpu::util::DeviceExt;
 use world::Block;
 
-use crate::gpu;
+use crate::gpu::{self, Resource};
 
 const SIZE: u32 = 16;
 const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
@@ -91,13 +91,12 @@ impl BlockTextures {
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
-        let (layout, bindings) = gpu::bind_texture(
-            device,
-            "blocks",
-            wgpu::TextureViewDimension::D2Array,
-            &create_texture_array(device, queue),
-            &sampler,
-        );
+        let textures = create_texture_array(device, queue);
+        let resources = [
+            Resource::TextureArray(&textures),
+            Resource::Sampler(&sampler),
+        ];
+        let (layout, bindings) = gpu::bind(device, "blocks", &resources);
         Self { layout, bindings }
     }
 }

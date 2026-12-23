@@ -6,7 +6,7 @@ use world::{CHUNK_SIZE, CHUNK_VOLUME};
 
 use crate::{
     frustum::Frustum,
-    gpu::{self, DEPTH_FORMAT, PipelineOptions},
+    gpu::{self, PipelineOptions, SURFACE_TARGETS},
     mesh::{Mesh, Vertex},
 };
 
@@ -16,6 +16,7 @@ const MAX_FACES_PER_CHUNK: u32 = CHUNK_VOLUME as u32 / 2 * 6;
 /// Draws the chunks of the world.
 pub struct Chunks {
     solid: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
     water: wgpu::RenderPipeline,
     /// Every face is 2 triangles over 4 corners, so all chunks share these.
     indices: wgpu::Buffer,
@@ -48,59 +49,77 @@ struct Faces {
 impl Chunks {
     pub fn new(
         device: &wgpu::Device,
-        layouts: &[&wgpu::BindGroupLayout],
+        solid_layouts: &[&wgpu::BindGroupLayout],
+        water_layouts: &[&wgpu::BindGroupLayout],
         format: wgpu::TextureFormat,
     ) -> Self {
-        let create = |label, fragment, cull_mode, writes_depth, blend| {
-            gpu::create_pipeline(
-                device,
-                PipelineOptions {
-                    label,
-                    source: concat!(
-                        include_str!("shaders/view.wgsl"),
-                        include_str!("shaders/chunks.wgsl")
-                    )
-                    .into(),
-                    fragment,
-                    layouts,
-                    buffers: &[
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: size_of::<Vertex>() as u64,
-                            step_mode: wgpu::VertexStepMode::Vertex,
-                            attributes: &wgpu::vertex_attr_array![0 => Uint8x4, 1 => Uint8x4],
-                        }),
-                        Some(wgpu::VertexBufferLayout {
-                            array_stride: size_of::<IVec3>() as u64,
-                            step_mode: wgpu::VertexStepMode::Instance,
-                            attributes: &wgpu::vertex_attr_array![2 => Sint32x3],
-                        }),
-                    ],
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    depth: Some(wgpu::DepthStencilState {
-                        format: DEPTH_FORMAT,
-                        depth_write_enabled: Some(writes_depth),
-                        depth_compare: Some(wgpu::CompareFunction::Greater),
-                        stencil: Default::default(),
-                        bias: Default::default(),
-                    }),
-                    cull_mode,
-                    ..Default::default()
-                },
+        let buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<Vertex>() as u64,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Uint8x4, 1 => Uint8x4],
+            }),
+            Some(wgpu::VertexBufferLayout {
+                array_stride: size_of::<IVec3>() as u64,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &wgpu::vertex_attr_array![2 => Sint32x3],
+            }),
+        ];
+        let solid_options = || PipelineOptions {
+            label: "chunks",
+            source: concat!(
+                include_str!("shaders/view.wgsl"),
+                include_str!("shaders/chunks.wgsl")
             )
+            .into(),
+            layouts: solid_layouts,
+            buffers: &buffers,
+            targets: &SURFACE_TARGETS,
+            depth: gpu::depth_state(true),
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
         };
-        let solid = create("chunks", "fragment", Some(wgpu::Face::Back), true, None);
-        // Both sides, to see the surface from under water.
-        let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
-        let water = create("water", "fragment_water", None, false, blend);
+        let solid = gpu::create_pipeline(device, solid_options());
+        let shadow = gpu::create_pipeline(
+            device,
+            PipelineOptions {
+                label: "chunk shadows",
+                fragment: "fragment_shadow",
+                targets: &[],
+                ..solid_options()
+            },
+        );
+        let water = gpu::create_pipeline(
+            device,
+            PipelineOptions {
+                label: "water",
+                source: concat!(
+                    include_str!("shaders/view.wgsl"),
+                    include_str!("shaders/surfaces.wgsl"),
+                    include_str!("shaders/shadow.wgsl"),
+                    include_str!("shaders/water.wgsl")
+                )
+                .into(),
+                layouts: water_layouts,
+                buffers: &buffers,
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                // The depth is being read by the shader: it can't be written.
+                depth: gpu::depth_state(false),
+                // Both sides, to see the surface from under water.
+                cull_mode: None,
+                ..Default::default()
+            },
+        );
         let indices: Vec<u32> = (0..MAX_FACES_PER_CHUNK)
             .flat_map(|face| [0, 1, 2, 0, 2, 3].map(|corner| face * 4 + corner))
             .collect();
         Self {
             solid,
+            shadow,
             water,
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("face indices"),
@@ -151,7 +170,7 @@ impl Chunks {
 
     pub fn stats(&self) -> Stats {
         let mut stats = Stats::default();
-        for (_, mesh) in self.visible() {
+        for mesh in self.visible() {
             stats.chunks += 1;
             stats.cubes += mesh.cubes;
             for faces in [&mesh.solid, &mesh.water].into_iter().flatten() {
@@ -161,33 +180,61 @@ impl Chunks {
         stats
     }
 
-    fn visible(&self) -> impl Iterator<Item = (&IVec3, &GpuMesh)> {
-        self.meshes.iter().filter(|(position, _)| {
-            let corner = ((*position - self.camera_chunk) * CHUNK_SIZE).as_vec3();
-            self.frustum.sees_box(corner, corner + CHUNK_SIZE as f32)
-        })
+    fn visible(&self) -> impl Iterator<Item = &GpuMesh> {
+        self.inside(&self.frustum)
+    }
+
+    fn inside(&self, frustum: &Frustum) -> impl Iterator<Item = &GpuMesh> {
+        self.meshes
+            .iter()
+            .filter(|(position, _)| {
+                let corner = ((*position - self.camera_chunk) * CHUNK_SIZE).as_vec3();
+                frustum.sees_box(corner, corner + CHUNK_SIZE as f32)
+            })
+            .map(|(_, mesh)| mesh)
     }
 
     /// The view and the block textures must already be bound.
     pub fn draw(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.solid);
-        self.draw_faces(pass, |mesh| mesh.solid.as_ref());
+        self.draw_faces(pass, self.visible().filter_map(|mesh| mesh.solid_faces()));
     }
 
-    /// After everything else, because we see through it.
+    /// Everything that could throw a shadow in what `to_shadow` covers.
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass, to_shadow: Mat4) {
+        pass.set_pipeline(&self.shadow);
+        let frustum = Frustum::new(to_shadow);
+        let faces = self.inside(&frustum).filter_map(|mesh| mesh.solid_faces());
+        self.draw_faces(pass, faces);
+    }
+
+    /// After everything else, because we see through it. The view and the
+    /// surfaces behind must already be bound.
     pub fn draw_water(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.water);
-        self.draw_faces(pass, |mesh| mesh.water.as_ref());
+        self.draw_faces(pass, self.visible().filter_map(|mesh| mesh.water_faces()));
     }
 
-    fn draw_faces(&self, pass: &mut wgpu::RenderPass, faces: impl Fn(&GpuMesh) -> Option<&Faces>) {
+    fn draw_faces<'a>(
+        &self,
+        pass: &mut wgpu::RenderPass,
+        meshes: impl Iterator<Item = (&'a wgpu::Buffer, &'a Faces)>,
+    ) {
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for (_, mesh) in self.visible() {
-            if let Some(faces) = faces(mesh) {
-                pass.set_vertex_buffer(0, faces.vertices.slice(..));
-                pass.set_vertex_buffer(1, mesh.chunk_position.slice(..));
-                pass.draw_indexed(0..faces.index_count, 0, 0..1);
-            }
+        for (chunk_position, faces) in meshes {
+            pass.set_vertex_buffer(0, faces.vertices.slice(..));
+            pass.set_vertex_buffer(1, chunk_position.slice(..));
+            pass.draw_indexed(0..faces.index_count, 0, 0..1);
         }
+    }
+}
+
+impl GpuMesh {
+    fn solid_faces(&self) -> Option<(&wgpu::Buffer, &Faces)> {
+        Some((&self.chunk_position, self.solid.as_ref()?))
+    }
+
+    fn water_faces(&self) -> Option<(&wgpu::Buffer, &Faces)> {
+        Some((&self.chunk_position, self.water.as_ref()?))
     }
 }

@@ -3,13 +3,13 @@ use glam::{Mat4, Vec3, Vec4};
 /// The part of space that ends up on the screen.
 /// Each plane is (direction pointing inside, distance).
 #[derive(Default)]
-pub struct Frustum([Vec4; 5]);
+pub struct Frustum([Vec4; 6]);
 
 impl Frustum {
     pub fn new(to_screen: Mat4) -> Self {
-        // A point is on screen when -w <= x <= w, -w <= y <= w and z <= w.
+        // A point is on screen when -w <= x <= w, -w <= y <= w and 0 <= z <= w.
         let [x, y, z, w] = [0, 1, 2, 3].map(|i| to_screen.row(i));
-        Self([w + x, w - x, w + y, w - y, w - z])
+        Self([w + x, w - x, w + y, w - y, z, w - z])
     }
 
     /// May say yes for a box just outside a corner, never no for a visible one.

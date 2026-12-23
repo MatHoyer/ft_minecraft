@@ -1,15 +1,31 @@
 @group(1) @binding(0) var block_textures: texture_2d_array<f32>;
 @group(1) @binding(1) var block_sampler: sampler;
 
-const PLANT = 6u;
 const WATER_SURFACE = 8u;
-const LIGHTS = array(1.0, 0.4, 0.6, 0.6, 0.8, 0.8, 0.9);
+/// In the same order as FACES in mesh.rs. Plants are lit like the ground.
+const NORMALS = array(
+    vec3(0.0, 1.0, 0.0),
+    vec3(0.0, -1.0, 0.0),
+    vec3(1.0, 0.0, 0.0),
+    vec3(-1.0, 0.0, 0.0),
+    vec3(0.0, 0.0, 1.0),
+    vec3(0.0, 0.0, -1.0),
+    vec3(0.0, 1.0, 0.0),
+);
 
 struct Corner {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
-    @location(1) light: f32,
-    @location(2) @interpolate(flat) texture: u32,
+    @location(1) @interpolate(flat) texture: u32,
+    @location(2) @interpolate(flat) normal: vec3<f32>,
+    @location(3) sky: f32,
+}
+
+/// What the lighting needs to know about each pixel.
+struct Surface {
+    @location(0) color: vec4<f32>,
+    /// The normal, squeezed between 0 and 1, and the light of the sky.
+    @location(1) normal_and_sky: vec4<f32>,
 }
 
 // Runs once per corner: where is it on the screen?
@@ -21,31 +37,31 @@ fn vertex(
 ) -> Corner {
     // Subtracting integers is exact, however far from the origin we are.
     let chunk_offset = vec3<f32>((chunk - view.camera_chunk) * CHUNK_SIZE);
-    var position = chunk_offset + vec3<f32>(position_and_texture.xyz);
-    if (uv_face_sky.z & WATER_SURFACE) != 0u {
-        position.y -= 0.12;
-    }
-    var lights = LIGHTS;
+    let position = chunk_offset + vec3<f32>(position_and_texture.xyz);
+    var normals = NORMALS;
     return Corner(
         view.to_screen * vec4(position, 1.0),
         vec2<f32>(uv_face_sky.xy),
-        lights[uv_face_sky.z & 7u] * f32(uv_face_sky.w) / 255.0,
         position_and_texture.w,
+        normals[uv_face_sky.z & 7u],
+        f32(uv_face_sky.w) / 255.0,
     );
 }
 
-// Runs once per pixel: what color is it?
+// Runs once per pixel: what is there?
 @fragment
-fn fragment(corner: Corner) -> @location(0) vec4<f32> {
+fn fragment(corner: Corner) -> Surface {
     let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture);
     if color.a < 0.5 {
         discard;
     }
-    return vec4(color.rgb * corner.light, 1.0);
+    return Surface(vec4(color.rgb, 1.0), vec4(corner.normal * 0.5 + 0.5, corner.sky));
 }
 
+/// Only the depth matters, but light goes through the holes in leaves.
 @fragment
-fn fragment_water(corner: Corner) -> @location(0) vec4<f32> {
-    let color = textureSample(block_textures, block_sampler, corner.uv, corner.texture);
-    return vec4(color.rgb * corner.light, 0.7);
+fn fragment_shadow(corner: Corner) {
+    if textureSample(block_textures, block_sampler, corner.uv, corner.texture).a < 0.5 {
+        discard;
+    }
 }

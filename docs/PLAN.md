@@ -17,6 +17,8 @@ clean enough to go further than the subject.
 | Loading unit | Columns of 8 chunks, 256 blocks high | One mesh job, one message, one light height |
 | Network | TCP, messages written by us | Order and delivery guaranteed; the subject limits libraries |
 | Saving | Seed + changed blocks + players | Everything else can be generated again |
+| Rendering | Surfaces first, then light once per pixel | Shadows, occlusion and fog cost the same whatever is drawn |
+| Shadows | 2 maps of 2048 pixels, 36 and 200 blocks around | Sharp close by, and the far ones hide in the fog |
 | Terrain noise | Written by us | Libraries are forbidden for generation |
 
 ## Crates
@@ -43,7 +45,7 @@ Part 2, the game:
 5. [x] Physics, walking, swimming, breaking and placing blocks, saving
 6. [x] Server and multiplayer (4+ players)
 7. [x] Biomes, rivers, trees, plants, ore clusters
-8. [ ] Directional light, shadows, SSAO, water, fog, clouds
+8. [x] Directional light, shadows, SSAO, water, fog, clouds
 9. [ ] Monsters, animations, sound and biome music
 
 ## Rules

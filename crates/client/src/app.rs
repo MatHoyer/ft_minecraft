@@ -112,6 +112,7 @@ impl Screen {
         let scene = Scene {
             camera: &self.game.player.camera,
             boxes: &boxes,
+            under_water: self.game.is_under_water(),
             ui: &ui,
         };
         let drawn = self.gpu.draw(&self.window, |encoder, target| {

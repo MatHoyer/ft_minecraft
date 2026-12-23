@@ -224,14 +224,15 @@ impl Game {
         self.held_button = None;
     }
 
+    pub fn is_under_water(&self) -> bool {
+        self.player.is_under_water(&self.terrain.world)
+    }
+
     /// Creatures, the outline of the block we point at, and our hand.
     pub fn boxes(&self) -> Boxes {
         let mut boxes = Boxes::default();
         let camera = &self.player.camera;
         let corner = camera.chunk_corner();
-        for creature in self.creatures.0.values() {
-            boxes.creature(creature, corner, self.sky_at(creature.position));
-        }
         if let Some(hit) = self.pointed_block() {
             boxes.outline(hit.block, corner);
         }
@@ -247,6 +248,10 @@ impl Game {
             swing,
             self.sky_at(camera.position),
         );
+        boxes.start_shadows();
+        for creature in self.creatures.0.values() {
+            boxes.creature(creature, corner, self.sky_at(creature.position));
+        }
         boxes
     }
 
@@ -261,9 +266,6 @@ impl Game {
 
     pub fn ui(&self, (width, height): (u32, u32), stats: Stats, playing: bool) -> Ui {
         let mut ui = Ui::new(width, height);
-        if self.player.is_under_water(&self.terrain.world) {
-            ui.rectangle(0.0, 0.0, ui.width, ui.height, [10, 50, 120, 120]);
-        }
         if self.hurt > 0.0 {
             ui.rectangle(0.0, 0.0, ui.width, ui.height, [200, 0, 0, 90]);
         }

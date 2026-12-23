@@ -4,7 +4,7 @@ use world::Block;
 
 use crate::{
     font,
-    gpu::{self, PipelineOptions},
+    gpu::{self, PipelineOptions, Resource},
     textures::{BlockTextures, block_layer},
 };
 
@@ -148,13 +148,10 @@ impl UiPainter {
             Default::default(),
             &font::image(),
         );
-        let (layout, font) = gpu::bind_texture(
-            device,
-            "font",
-            wgpu::TextureViewDimension::D2,
-            &texture.create_view(&Default::default()),
-            &device.create_sampler(&Default::default()),
-        );
+        let texture = texture.create_view(&Default::default());
+        let sampler = device.create_sampler(&Default::default());
+        let resources = [Resource::Texture(&texture), Resource::Sampler(&sampler)];
+        let (layout, font) = gpu::bind(device, "font", &resources);
         let pipeline = gpu::create_pipeline(
             device,
             PipelineOptions {

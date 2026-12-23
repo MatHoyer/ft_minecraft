@@ -14,6 +14,7 @@ use worldgen::Generator;
 use crate::{
     camera::Camera,
     creatures::Creatures,
+    gpu,
     mesh::chunk_mesh,
     models::Boxes,
     renderer::{Renderer, Scene},
@@ -99,6 +100,7 @@ fn render(
             camera,
             boxes,
             ui: &ui,
+            under_water: name == "under_water",
         },
     );
     encoder.copy_texture_to_buffer(
@@ -185,6 +187,32 @@ fn load(terrain: &mut Terrain, generator: Generator, camera: DVec3) {
     });
 }
 
+/// Average time of a whole frame, on both the processor and the graphics card.
+fn frame_time(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    renderer: &mut Renderer,
+    camera: &Camera,
+) -> Duration {
+    const FRAMES: u32 = 60;
+    let image = gpu::create_target(device, "test", (WIDTH, HEIGHT), 1, FORMAT);
+    let target = image.create_view(&Default::default());
+    let start = Instant::now();
+    for _ in 0..FRAMES {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        let scene = Scene {
+            camera,
+            boxes: &Boxes::default(),
+            ui: &Ui::new(WIDTH, HEIGHT),
+            under_water: false,
+        };
+        renderer.draw(device, queue, &mut encoder, &target, &scene);
+        queue.submit([encoder.finish()]);
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    }
+    start.elapsed() / FRAMES
+}
+
 fn build(terrain: &mut Terrain, device: &wgpu::Device, renderer: &mut Renderer, camera: DVec3) {
     let start = Instant::now();
     while !terrain.is_ready(camera) {
@@ -210,9 +238,14 @@ fn the_world_is_drawn_from_everywhere() {
             (-1..3).all(|y| generator.is_cave(p.x, p.y + y, p.z, ground))
         })
         .unwrap();
+    let lake = (0..40_000)
+        .map(|i| IVec3::new(i % 200 * 4, 61, i / 200 * 4))
+        .find(|p| generator.surface(p.x, p.z).ground < 57)
+        .unwrap();
     for (name, position, turn) in [
         ("terrain_near", DVec3::new(0.5, 130.0, 0.5), (0.5, -0.1)),
         ("cave", cave.as_dvec3() + 0.5, (0.0, 0.0)),
+        ("under_water", lake.as_dvec3() + 0.5, (0.5, -0.1)),
         ("sun", DVec3::new(0.5, 130.0, 0.5), (1.9, 0.6)),
         (
             "terrain_far",
@@ -277,7 +310,8 @@ fn every_biome_is_drawn() {
             &Boxes::default(),
             &name,
         );
-        eprintln!("{name}: {:?}", renderer.chunks.stats());
+        let time = frame_time(&device, &queue, &mut renderer, &camera);
+        eprintln!("{name}: {time:?} per frame, {:?}", renderer.chunks.stats());
     }
 }
 

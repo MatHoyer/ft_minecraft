@@ -6,7 +6,7 @@ use world::Block;
 
 use crate::{
     creatures::Creature,
-    gpu::{self, DEPTH_FORMAT, PipelineOptions},
+    gpu::{self, PipelineOptions, SURFACE_TARGETS},
     mesh::FACES,
     textures::{Skin, block_layer},
 };
@@ -31,6 +31,15 @@ const HURT_TINT: Tint = [255, 110, 110];
 #[derive(Default)]
 pub struct Boxes {
     vertices: Vec<Vertex>,
+    /// How many of the first ones throw no shadow: our hand, and lines.
+    without_shadow: usize,
+}
+
+impl Boxes {
+    /// Boxes added after this throw a shadow.
+    pub fn start_shadows(&mut self) {
+        self.without_shadow = self.vertices.len();
+    }
 }
 
 /// Which image goes on a box: one in front, one everywhere else.
@@ -270,50 +279,52 @@ impl Boxes {
 /// Draws [`Boxes`] on the graphics card.
 pub struct BoxPainter {
     pipeline: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
     /// Reused every frame, replaced by a bigger one when needed.
     vertices: wgpu::Buffer,
     count: u32,
+    without_shadow: u32,
 }
 
 impl BoxPainter {
-    pub fn new(
-        device: &wgpu::Device,
-        layouts: &[&wgpu::BindGroupLayout],
-        format: wgpu::TextureFormat,
-    ) -> Self {
-        let pipeline = gpu::create_pipeline(
+    pub fn new(device: &wgpu::Device, layouts: &[&wgpu::BindGroupLayout]) -> Self {
+        let buffers = [Some(wgpu::VertexBufferLayout {
+            array_stride: size_of::<Vertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32, 4 => Unorm8x4
+            ],
+        })];
+        let options = || PipelineOptions {
+            label: "boxes",
+            source: concat!(
+                include_str!("shaders/view.wgsl"),
+                include_str!("shaders/boxes.wgsl")
+            )
+            .into(),
+            layouts,
+            buffers: &buffers,
+            targets: &SURFACE_TARGETS,
+            depth: gpu::depth_state(true),
+            cull_mode: Some(wgpu::Face::Back),
+            ..Default::default()
+        };
+        let pipeline = gpu::create_pipeline(device, options());
+        let shadow = gpu::create_pipeline(
             device,
             PipelineOptions {
-                label: "boxes",
-                source: concat!(
-                    include_str!("shaders/view.wgsl"),
-                    include_str!("shaders/boxes.wgsl")
-                )
-                .into(),
-                layouts,
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![
-                        0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Uint32, 4 => Unorm8x4
-                    ],
-                })],
-                targets: &[Some(format.into())],
-                depth: Some(wgpu::DepthStencilState {
-                    format: DEPTH_FORMAT,
-                    depth_write_enabled: Some(true),
-                    depth_compare: Some(wgpu::CompareFunction::Greater),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                cull_mode: Some(wgpu::Face::Back),
-                ..Default::default()
+                label: "box shadows",
+                fragment: "fragment_shadow",
+                targets: &[],
+                ..options()
             },
         );
         Self {
             pipeline,
+            shadow,
             vertices: gpu::create_vertex_buffer(device, 256 * 1024),
             count: 0,
+            without_shadow: 0,
         }
     }
 
@@ -325,11 +336,20 @@ impl BoxPainter {
             bytemuck::cast_slice(&boxes.vertices),
         );
         self.count = boxes.vertices.len() as u32;
+        self.without_shadow = boxes.without_shadow as u32;
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_pipeline(&self.pipeline);
+        self.draw_with(pass, &self.pipeline, 0);
+    }
+
+    pub fn draw_shadow(&self, pass: &mut wgpu::RenderPass) {
+        self.draw_with(pass, &self.shadow, self.without_shadow);
+    }
+
+    fn draw_with(&self, pass: &mut wgpu::RenderPass, pipeline: &wgpu::RenderPipeline, start: u32) {
+        pass.set_pipeline(pipeline);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.draw(0..self.count, 0..1);
+        pass.draw(start..self.count, 0..1);
     }
 }

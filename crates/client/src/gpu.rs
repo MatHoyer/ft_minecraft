@@ -4,6 +4,25 @@ use winit::{dpi::PhysicalSize, window::Window};
 
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
+/// The first pass only writes what each pixel is: its color, then its normal and
+/// how much of the sky's light it gets. Lighting comes later, once per pixel.
+pub const SURFACE_FORMATS: [wgpu::TextureFormat; 2] = [
+    wgpu::TextureFormat::Rgba8UnormSrgb,
+    wgpu::TextureFormat::Rgba8Unorm,
+];
+pub const SURFACE_TARGETS: [Option<wgpu::ColorTargetState>; 2] = [
+    Some(plain_target(SURFACE_FORMATS[0])),
+    Some(plain_target(SURFACE_FORMATS[1])),
+];
+
+pub const fn plain_target(format: wgpu::TextureFormat) -> wgpu::ColorTargetState {
+    wgpu::ColorTargetState {
+        format,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALL,
+    }
+}
+
 /// The graphics card, and the window surface we draw on.
 pub struct Gpu {
     pub device: wgpu::Device,
@@ -87,24 +106,40 @@ impl Gpu {
     }
 }
 
-pub fn create_depth(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("depth"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: DEPTH_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default())
+/// An image that is drawn by one pass and read by the next ones.
+pub fn create_target(
+    device: &wgpu::Device,
+    label: &str,
+    (width, height): (u32, u32),
+    layers: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: layers,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+/// Keeps the closest thing. Depth is reversed: 1 is close, 0 is infinitely far.
+pub fn depth_state(writes: bool) -> Option<wgpu::DepthStencilState> {
+    Some(wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(writes),
+        depth_compare: Some(wgpu::CompareFunction::Greater),
+        stencil: Default::default(),
+        bias: Default::default(),
+    })
 }
 
 /// What differs from one pipeline to the next. The shader's entry points must
@@ -175,48 +210,78 @@ pub fn create_pipeline(device: &wgpu::Device, options: PipelineOptions) -> wgpu:
     })
 }
 
-/// Makes a texture and its sampler available to fragment shaders.
-pub fn bind_texture(
+/// Something that shaders can read.
+pub enum Resource<'a> {
+    Uniform(&'a wgpu::Buffer),
+    Texture(&'a wgpu::TextureView),
+    TextureArray(&'a wgpu::TextureView),
+    Depth(&'a wgpu::TextureView),
+    DepthArray(&'a wgpu::TextureView),
+    Sampler(&'a wgpu::Sampler),
+    ShadowSampler(&'a wgpu::Sampler),
+}
+
+/// Makes resources available to shaders, as bindings 0, 1, 2...
+pub fn bind(
     device: &wgpu::Device,
     label: &str,
-    dimension: wgpu::TextureViewDimension,
-    texture: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
+    resources: &[Resource],
 ) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
+    use wgpu::{BindingType, TextureSampleType, TextureViewDimension};
+    let texture = |sample_type, view_dimension| BindingType::Texture {
+        sample_type,
+        view_dimension,
+        multisampled: false,
+    };
+    let color = TextureSampleType::Float { filterable: true };
+    let (types, entries): (Vec<_>, Vec<_>) = resources
+        .iter()
+        .zip(0..)
+        .map(|(resource, binding)| {
+            let ty = match resource {
+                Resource::Uniform(_) => BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                Resource::Texture(_) => texture(color, TextureViewDimension::D2),
+                Resource::TextureArray(_) => texture(color, TextureViewDimension::D2Array),
+                Resource::Depth(_) => texture(TextureSampleType::Depth, TextureViewDimension::D2),
+                Resource::DepthArray(_) => {
+                    texture(TextureSampleType::Depth, TextureViewDimension::D2Array)
+                }
+                Resource::Sampler(_) => BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                Resource::ShadowSampler(_) => {
+                    BindingType::Sampler(wgpu::SamplerBindingType::Comparison)
+                }
+            };
+            let layout = wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty,
+                count: None,
+            };
+            let resource = match resource {
+                Resource::Uniform(buffer) => buffer.as_entire_binding(),
+                Resource::Texture(view)
+                | Resource::TextureArray(view)
+                | Resource::Depth(view)
+                | Resource::DepthArray(view) => wgpu::BindingResource::TextureView(view),
+                Resource::Sampler(sampler) | Resource::ShadowSampler(sampler) => {
+                    wgpu::BindingResource::Sampler(sampler)
+                }
+            };
+            (layout, wgpu::BindGroupEntry { binding, resource })
+        })
+        .unzip();
     let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: dimension,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
+        entries: &types,
     });
     let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
         layout: &layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(texture),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
+        entries: &entries,
     });
     (layout, bindings)
 }
