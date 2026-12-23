@@ -45,7 +45,7 @@ fn a_long_session_stays_light_and_smooth() {
         .unwrap_or(40.0);
     let folder = std::env::temp_dir().join(format!("ft_minecraft_long_{}", std::process::id()));
     let server = Server::start("127.0.0.1:0", &folder, 42).unwrap();
-    let connection = Connection::join(&server.address.to_string(), "Tester", "").unwrap();
+    let connection = Connection::join(&server.address.to_string(), "Tester", "", "").unwrap();
     let mut game = Game::new(connection);
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

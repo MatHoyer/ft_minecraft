@@ -64,6 +64,7 @@ impl Save {
     /// `seed` is only used for a new world.
     pub fn open(folder: &Path, seed: u32) -> io::Result<Self> {
         fs::create_dir_all(folder.join("players"))?;
+        fs::create_dir_all(folder.join("keys"))?;
         let seed_file = folder.join("seed");
         let seed = match fs::read_to_string(&seed_file) {
             Ok(text) => text
@@ -160,7 +161,6 @@ impl Save {
     }
 
     /// Whether the `operators` file has their name, on its own line.
-    // shortcut: anyone who may join can take any name, give each player a password if that is abused.
     pub fn is_operator(&self, name: &str) -> bool {
         let names = fs::read_to_string(self.folder.join("operators")).unwrap_or_default();
         names
@@ -179,6 +179,32 @@ impl Save {
                 false
             }
         }
+    }
+
+    /// Whether this name is free, or belongs to whoever has this key.
+    /// `name` must be safe to use as a file name.
+    pub fn is_key(&self, name: &str, key: &str) -> bool {
+        match fs::read_to_string(self.key_file(name)) {
+            Ok(wanted) => wanted == key,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+            Err(error) => {
+                log::error!("cannot read the key of {name}, who can't join: {error}");
+                false
+            }
+        }
+    }
+
+    /// Keeps the name for whoever has this key, if they have one.
+    pub fn claim_name(&self, name: &str, key: &str) -> io::Result<()> {
+        let file = self.key_file(name);
+        if key.is_empty() || file.exists() {
+            return Ok(());
+        }
+        replace_file(&file, key.as_bytes())
+    }
+
+    fn key_file(&self, name: &str) -> PathBuf {
+        self.folder.join("keys").join(name.to_ascii_lowercase())
     }
 
     /// `name` must be safe to use as a file name.

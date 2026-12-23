@@ -104,6 +104,8 @@ wire! {
         Say { text: String },
         /// Before joining, if the player typed one.
         Password { text: String },
+        /// Before joining: proves that a name is ours. The first one seen with it wins.
+        Key { text: String },
     }
 
     pub enum ToClient {

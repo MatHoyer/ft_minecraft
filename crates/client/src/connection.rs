@@ -20,13 +20,17 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub fn join(address: &str, name: &str, password: &str) -> io::Result<Self> {
+    pub fn join(address: &str, name: &str, password: &str, key: &str) -> io::Result<Self> {
         let mut stream = connect(address)?;
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(Duration::from_secs(10)))?;
         if !password.is_empty() {
             let text = password.into();
             protocol::send(&mut stream, &ToServer::Password { text })?;
+        }
+        if !key.is_empty() {
+            let text = key.into();
+            protocol::send(&mut stream, &ToServer::Key { text })?;
         }
         let hello = ToServer::Join {
             version: protocol::VERSION,

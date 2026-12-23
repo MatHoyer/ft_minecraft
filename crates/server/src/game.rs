@@ -88,6 +88,19 @@ struct Stranger {
     is_owner: bool,
     /// What they typed.
     password: String,
+    /// What proves their name. Empty if they sent none.
+    key: String,
+}
+
+/// Turns any text into a short name that is safe as a file name.
+fn safe_name(wanted: &str) -> String {
+    let letters = wanted.chars().filter(char::is_ascii_alphanumeric);
+    let name: String = letters.take(16).collect();
+    if name.is_empty() {
+        "Player".into()
+    } else {
+        name
+    }
 }
 
 pub struct Game {
@@ -245,6 +258,7 @@ impl Game {
                     outbox,
                     is_owner,
                     password: String::new(),
+                    key: String::new(),
                 };
                 self.strangers.insert(client, stranger);
             }
@@ -258,6 +272,14 @@ impl Game {
             } => {
                 if let Some(stranger) = self.strangers.get_mut(&client) {
                     stranger.password = text;
+                }
+            }
+            Event::Message {
+                client,
+                message: ToServer::Key { text },
+            } => {
+                if let Some(stranger) = self.strangers.get_mut(&client) {
+                    stranger.key = text;
                 }
             }
             Event::Message { client, message } => {
@@ -283,6 +305,7 @@ impl Game {
             outbox,
             is_owner,
             password,
+            key,
         } = stranger;
         if version != protocol::VERSION {
             let reason = "this server runs another version of the game".into();
@@ -295,7 +318,19 @@ impl Game {
             let _ = outbox.send(ToClient::Goodbye { reason });
             return;
         }
-        let name = self.free_name(name);
+        let base = safe_name(name);
+        let is_theirs = |name: &str| is_owner || self.save.is_key(name, &key);
+        if !is_theirs(&base) {
+            log::warn!("client {client} is not the {base} we know");
+            let reason = format!("{base} is someone else here: take another name");
+            let _ = outbox.send(ToClient::Goodbye { reason });
+            return;
+        }
+        let name = self.free_name(base, is_theirs);
+        // Alone, there is nobody to keep the name from.
+        if !is_owner && let Err(error) = self.save.claim_name(&name, &key) {
+            log::error!("cannot remember who {name} is: {error}");
+        }
         let saved = self.save.load_player(&name).unwrap_or(SavedPlayer {
             position: self.spawn,
             health: MAX_HEALTH,
@@ -326,16 +361,8 @@ impl Game {
         self.send_player_list();
     }
 
-    /// Turns any text into a short, unique name that is safe as a file name.
-    fn free_name(&self, wanted: &str) -> String {
-        let mut base: String = wanted
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .take(16)
-            .collect();
-        if base.is_empty() {
-            base = "Player".into();
-        }
+    /// Adds a number to a name if someone here has it.
+    fn free_name(&self, base: String, is_theirs: impl Fn(&str) -> bool) -> String {
         let is_taken = |name: &str| {
             self.players
                 .iter()
@@ -343,14 +370,14 @@ impl Game {
         };
         std::iter::once(base.clone())
             .chain((2..).map(|number| format!("{base}{number}")))
-            .find(|name| !is_taken(name))
+            .find(|name| !is_taken(name) && is_theirs(name))
             .unwrap_or(base)
     }
 
     fn act(&mut self, index: usize, message: ToServer) {
         let player = &mut self.players[index];
         match message {
-            ToServer::Join { .. } | ToServer::Password { .. } => {}
+            ToServer::Join { .. } | ToServer::Password { .. } | ToServer::Key { .. } => {}
             ToServer::Move {
                 position,
                 yaw,
@@ -4157,6 +4184,57 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
         std::fs::create_dir(&file).unwrap();
         assert!(!joins(Some("s3cret")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_name_stays_with_whoever_used_it_first() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_keys_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut queues = Vec::new();
+        let mut joins = |name: &str, key: &str, is_owner| {
+            let client = queues.len() as u32 + 1;
+            let (outbox, queue) = Outbox::for_tests();
+            queues.push(queue);
+            game.handle(Event::Connected {
+                client,
+                outbox,
+                is_owner,
+            });
+            let version = protocol::VERSION;
+            let (text, name) = (key.into(), name.into());
+            for message in [ToServer::Key { text }, ToServer::Join { version, name }] {
+                game.handle(Event::Message { client, message });
+            }
+            let player = game.players.iter().find(|player| player.id == client);
+            let name = player.map(|player| player.name.clone());
+            game.handle(Event::Disconnected { client });
+            name
+        };
+        // Without a key, or alone, a name stays free.
+        assert_eq!(joins("Bob", "", false).unwrap(), "Bob");
+        assert_eq!(joins("Bob", "alone", true).unwrap(), "Bob");
+        assert_eq!(joins("Bob", "his", false).unwrap(), "Bob");
+        assert_eq!(joins("Bob", "his", false).unwrap(), "Bob");
+        for (name, key) in [
+            ("Bob", "hers"),
+            ("bOB", "hers"),
+            ("B.o.b", ""),
+            ("Bob", "hi"),
+        ] {
+            assert_eq!(joins(name, key, false), None, "{name} {key}");
+        }
+        assert_eq!(joins("Alice", "hers", false).unwrap(), "Alice");
+        assert_eq!(joins("Bob", "", true).unwrap(), "Bob", "their own world");
+        // Can't be read: better nobody than anyone.
+        let file = folder.join("keys").join("bob");
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert_eq!(joins("Bob", "his", false), None);
+        // The host gives the name back.
+        std::fs::remove_dir(&file).unwrap();
+        assert_eq!(joins("Bob", "hers", false).unwrap(), "Bob");
+        assert_eq!(joins("Bob", "his", false), None);
         std::fs::remove_dir_all(folder).unwrap();
     }
 
