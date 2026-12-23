@@ -413,7 +413,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Item {
             block: Block::Shears,
         },
-        animal(Species::Sheep {}, false),
+        animal(Species::Sheep { color: 6 }, false),
         animal(Species::Cow {}, true),
         animal(Species::Pig {}, false),
         animal(Species::Chicken {}, false),
@@ -1211,6 +1211,10 @@ fn shapes_are_drawn() {
         (2, 20, -1, Block::ShulkerBox),
         (3, 20, -2, Block::Sign),
         (4, 20, -2, Block::Sign.facing_to(IVec3::NEG_X)),
+        (6, 20, -3, Block::CyanBedFoot),
+        (6, 20, -2, Block::CyanBedHead),
+        (7, 20, -3, Block::BedFoot),
+        (7, 20, -2, Block::BedHead),
         (0, 21, -5, Block::Air),
         (-1, 21, -5, Block::WallSign),
         (1, 20, -1, Block::Pumpkin),
@@ -1227,6 +1231,10 @@ fn shapes_are_drawn() {
         (6, 20, -6, Block::Fence),
     ] {
         terrain.set_block(IVec3::new(x, y, z), block);
+    }
+    for (i, color) in world::COLORS.iter().enumerate() {
+        let i = i as i32;
+        terrain.set_block(IVec3::new(8 + i % 8, 20 + i / 8, -14), color.wool);
     }
     build(&mut terrain, &device, &mut renderer, camera.position);
     let mut boxes = Boxes::default();

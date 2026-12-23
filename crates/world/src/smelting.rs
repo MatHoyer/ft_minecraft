@@ -20,6 +20,7 @@ impl Block {
             RawBeef => Some(CookedBeef),
             RawPork => Some(CookedPork),
             RawChicken => Some(CookedChicken),
+            Cactus => Some(GreenDye),
             RawFish => Some(CookedFish),
             OakLog | JungleLog | SequoiaLog | AcaciaLog => Some(Charcoal),
             _ => None,
@@ -37,7 +38,8 @@ impl Block {
             }
             WoodPickaxe | WoodAxe | WoodShovel | WoodSword => Some(10.0),
             BlazeRod => Some(120.0),
-            Stick | Wool => Some(5.0),
+            Stick => Some(5.0),
+            _ if self.is_wool() => Some(5.0),
             _ => None,
         }
     }
@@ -53,7 +55,7 @@ impl Block {
             Self::Planks if self.base() != Self::Ladder => 30,
             Self::Bookshelf => 40,
             _ if self.is_leaves() => 60,
-            Self::Wool => 70,
+            _ if self.is_wool() => 70,
             Self::TallGrass | Self::DryGrass | Self::Fern | Self::DeadBush => 100,
             Self::RedFlower | Self::YellowFlower | Self::BlueFlower => 100,
             Self::Tnt => 100,

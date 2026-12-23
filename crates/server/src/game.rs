@@ -449,7 +449,7 @@ impl Game {
                 let kind = self.world.block(block);
                 if matches!(kind.base(), Block::Door | Block::FenceGate) {
                     self.toggle_door(block);
-                } else if kind.base() == Block::Bed {
+                } else if kind.is_bed() {
                     self.lie_down(index, block);
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
@@ -519,9 +519,13 @@ impl Game {
                 } else if animal.feed(player.in_hand()) {
                     player.take_from_hand();
                     self.make_noise(Noise::Eat {}, position);
+                } else if animal.dye(player.in_hand()) {
+                    player.take_from_hand();
+                    self.make_noise(Noise::Place {}, position);
                 } else if player.in_hand() == Block::Shears && animal.shear() {
+                    let wool = animal.wool();
                     let count = 1 + self.luck() % 3;
-                    self.drop(Block::Wool, count, position);
+                    self.drop(wool, count, position);
                     self.use_tool(index, 1);
                     self.make_noise(Noise::Break {}, position);
                 }
@@ -943,9 +947,9 @@ impl Game {
                 (position, Block::ClosedDoor.facing_to(side)),
                 (position + IVec3::Y, Block::ClosedDoorTop),
             ],
-            Block::Bed => vec![
-                (position, Block::BedFoot.facing_to(-side)),
-                (position - side, Block::BedHead.facing_to(-side)),
+            _ if let Some((foot, head)) = block.bed_halves() => vec![
+                (position, foot.facing_to(-side)),
+                (position - side, head.facing_to(-side)),
             ],
             Block::RedstoneRepeater => vec![(position, block.facing_to(-side))],
             Block::Piston | Block::StickyPiston => {
@@ -1249,7 +1253,7 @@ impl Game {
             return self.spawn;
         };
         let is_loaded = self.world.chunk(world::split(bed).0).is_some();
-        let is_there = !is_loaded || self.world.block(bed).base() == Block::Bed;
+        let is_there = !is_loaded || self.world.block(bed).is_bed();
         let is_free = !(1..3).any(|y| self.world.block(bed + IVec3::Y * y).is_solid());
         if is_there && is_free {
             bed.as_dvec3() + DVec3::new(0.5, 1.01, 0.5)
@@ -1676,7 +1680,8 @@ impl Game {
                     .is_grass()
             {
                 let id = self.new_id();
-                self.animals.push(Animal::new(id, kind, place));
+                let animal = Animal::new(id, kind, place).with_luck(self.luck());
+                self.animals.push(animal);
             }
         }
     }

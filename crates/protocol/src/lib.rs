@@ -189,7 +189,8 @@ wire! {
     }
 
     pub enum Species {
-        Sheep { },
+        /// Its place in `world::COLORS`.
+        Sheep { color: u8 },
         Cow { },
         Pig { },
         Chicken { },

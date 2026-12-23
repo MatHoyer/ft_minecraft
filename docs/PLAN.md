@@ -90,6 +90,7 @@ Part 6, a richer world:
 36. [x] Boats, for two
 37. [x] Fishing
 38. [x] Signs
+39. [x] Dyes, and wool, beds and sheep of 16 colors
 
 ## Rules
 

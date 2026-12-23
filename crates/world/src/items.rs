@@ -23,6 +23,7 @@ impl Block {
             || (Self::Bow as u16..=Self::EnderPearl as u16).contains(&(self as u16))
             || self.armor().is_some()
             || matches!(self, Self::ShulkerShell | Self::Boat)
+            || (Self::OrangeDye as u16..=Self::InkSac as u16).contains(&(self as u16))
             || (Self::FishingRod as u16..=Self::CookedFish as u16).contains(&(self as u16))
             || (Self::Bucket as u16..=Self::FlintAndSteel as u16).contains(&(self as u16))
             || matches!(self, Self::Emerald | Self::SlimeBall | Self::Apple)
@@ -207,6 +208,9 @@ impl Block {
     }
 
     pub fn name(self) -> String {
+        if self.base() == Self::Bed {
+            return "Red bed".into();
+        }
         let mut name = String::new();
         for letter in format!("{:?}", self.base()).chars() {
             if letter.is_uppercase() && !name.is_empty() {

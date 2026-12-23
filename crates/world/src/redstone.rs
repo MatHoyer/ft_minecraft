@@ -91,10 +91,11 @@ impl Block {
 
     /// Something happens when clicking on it with anything in hand.
     pub fn is_used_by_hand(self) -> bool {
-        matches!(
-            self.base(),
-            Self::Door | Self::Bed | Self::Lever | Self::StoneButton | Self::FenceGate | Self::Sign
-        )
+        self.is_bed()
+            || matches!(
+                self.base(),
+                Self::Door | Self::Lever | Self::StoneButton | Self::FenceGate | Self::Sign
+            )
     }
 
     fn is_dust(self) -> bool {
@@ -343,12 +344,12 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
             | Block::ShulkerBox
             | Block::Sign
             | Block::Door
-            | Block::Bed
             | Block::EnchantingTable
             | Block::Spawner
             | Block::Ladder
     );
     !is_stuck
+        && !block.is_bed()
         && !block.is_furnace()
         && !block.is_blast_proof()
         && !block.is_portal()

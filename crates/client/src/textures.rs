@@ -1,7 +1,7 @@
 use glam::IVec3;
 use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
-use world::{Block, Effect, Tool};
+use world::{Block, COLORS, Effect, Tool};
 
 use crate::{
     font,
@@ -338,6 +338,7 @@ fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
 
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     use Block::*;
+    let color = block.color().map_or([0; 3], |color| COLORS[color].light);
     if block.is_sign() {
         let is_board = (2..10).contains(&y) && (1..15).contains(&x);
         let is_line = (y == 4 || y == 7) && (3..13).contains(&x);
@@ -997,10 +998,10 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => stone,
             })
         }
-        Wool => {
+        _ if block.is_wool() => {
             // Curls: soft bumps, lighter above than below.
             let bump = soft(x, y, 17) - soft(x, (y + 1) % 16, 17);
-            opaque(rough(shade([236, 234, 228], 0.97 + bump * 0.3), x, y, 0.12))
+            opaque(rough(shade(color, 0.97 + bump * 0.3), x, y, 0.12))
         }
         // In hand, then the lower and the upper half.
         Door => {
@@ -1023,13 +1024,13 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             }
         }
         // In hand, then the blanket and the wood.
-        Bed => match (side, x, y) {
-            (Side::Top, ..) => opaque(rough([172, 70, 66], x, y, 0.1)),
+        _ if block.is_bed() => match (side, x, y) {
+            (Side::Top, ..) => opaque(rough(color, x, y, 0.1)),
             (Side::Bottom, ..) => opaque(rough([176, 142, 98], x, y / 4, 0.12)),
             (_, 1..=4, 6..=7) => [236, 236, 232, 255],
-            (_, 1..=14, 8..=10) => [172, 70, 66, 255],
+            (_, 1..=14, 8..=10) => opaque(color),
             (_, 1..=14, 11) | (_, 1 | 2 | 13 | 14, 12..=13) => [150, 116, 76, 255],
-            _ => [172, 70, 66, 0],
+            _ => [color[0], color[1], color[2], 0],
         },
         Torch => match (x, y) {
             (7 | 8, 5) => [255, 240, 176, 255],
@@ -1199,6 +1200,10 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 (.., true) => [186, 60, 54, 255],
                 _ => [0; 4],
             };
+        }
+        dye if (Block::OrangeDye as u16..=Block::InkSac as u16).contains(&(dye as u16)) => {
+            let color = dye.dyes().map_or([0; 3], |color| COLORS[color].light);
+            return heap(color, x, y);
         }
         Block::Boat => {
             let away = (x * 2 - 15).abs();

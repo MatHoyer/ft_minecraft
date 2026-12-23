@@ -6,7 +6,7 @@ use protocol::{
     ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, Click, FORGED_SLOTS, FURNACE_START,
     Forged, GRID_START, HAND_SLOTS, INVENTORY_SLOTS, RESULT_SLOT, SHOWN_SLOTS, Stack, forge,
 };
-use world::{Block, Power, Recipe};
+use world::{Block, Power};
 
 use crate::{
     furnaces::{FUEL, INPUT, OUTPUT},
@@ -477,7 +477,7 @@ impl Pockets {
         }
         let grid = std::array::from_fn(|i| self.slots[GRID_START + i].block);
         self.slots[RESULT_SLOT] =
-            Recipe::find(&grid).map_or(EMPTY, |recipe| Stack::new(recipe.makes, recipe.count));
+            world::crafted(&grid).map_or(EMPTY, |(block, count)| Stack::new(block, count));
     }
 }
 

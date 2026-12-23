@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 35] = {
+const TURNED: [[Block; 4]; 65] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -127,15 +127,195 @@ const TURNED: [[Block; 4]; 35] = {
         ],
         [Sign, SignEast, SignNorth, SignWest],
         [WallSign, WallSignEast, WallSignNorth, WallSignWest],
+        [
+            WhiteBedFoot,
+            WhiteBedFootEast,
+            WhiteBedFootNorth,
+            WhiteBedFootWest,
+        ],
+        [
+            WhiteBedHead,
+            WhiteBedHeadEast,
+            WhiteBedHeadNorth,
+            WhiteBedHeadWest,
+        ],
+        [
+            OrangeBedFoot,
+            OrangeBedFootEast,
+            OrangeBedFootNorth,
+            OrangeBedFootWest,
+        ],
+        [
+            OrangeBedHead,
+            OrangeBedHeadEast,
+            OrangeBedHeadNorth,
+            OrangeBedHeadWest,
+        ],
+        [
+            MagentaBedFoot,
+            MagentaBedFootEast,
+            MagentaBedFootNorth,
+            MagentaBedFootWest,
+        ],
+        [
+            MagentaBedHead,
+            MagentaBedHeadEast,
+            MagentaBedHeadNorth,
+            MagentaBedHeadWest,
+        ],
+        [
+            LightBlueBedFoot,
+            LightBlueBedFootEast,
+            LightBlueBedFootNorth,
+            LightBlueBedFootWest,
+        ],
+        [
+            LightBlueBedHead,
+            LightBlueBedHeadEast,
+            LightBlueBedHeadNorth,
+            LightBlueBedHeadWest,
+        ],
+        [
+            YellowBedFoot,
+            YellowBedFootEast,
+            YellowBedFootNorth,
+            YellowBedFootWest,
+        ],
+        [
+            YellowBedHead,
+            YellowBedHeadEast,
+            YellowBedHeadNorth,
+            YellowBedHeadWest,
+        ],
+        [
+            LimeBedFoot,
+            LimeBedFootEast,
+            LimeBedFootNorth,
+            LimeBedFootWest,
+        ],
+        [
+            LimeBedHead,
+            LimeBedHeadEast,
+            LimeBedHeadNorth,
+            LimeBedHeadWest,
+        ],
+        [
+            PinkBedFoot,
+            PinkBedFootEast,
+            PinkBedFootNorth,
+            PinkBedFootWest,
+        ],
+        [
+            PinkBedHead,
+            PinkBedHeadEast,
+            PinkBedHeadNorth,
+            PinkBedHeadWest,
+        ],
+        [
+            GrayBedFoot,
+            GrayBedFootEast,
+            GrayBedFootNorth,
+            GrayBedFootWest,
+        ],
+        [
+            GrayBedHead,
+            GrayBedHeadEast,
+            GrayBedHeadNorth,
+            GrayBedHeadWest,
+        ],
+        [
+            LightGrayBedFoot,
+            LightGrayBedFootEast,
+            LightGrayBedFootNorth,
+            LightGrayBedFootWest,
+        ],
+        [
+            LightGrayBedHead,
+            LightGrayBedHeadEast,
+            LightGrayBedHeadNorth,
+            LightGrayBedHeadWest,
+        ],
+        [
+            CyanBedFoot,
+            CyanBedFootEast,
+            CyanBedFootNorth,
+            CyanBedFootWest,
+        ],
+        [
+            CyanBedHead,
+            CyanBedHeadEast,
+            CyanBedHeadNorth,
+            CyanBedHeadWest,
+        ],
+        [
+            PurpleBedFoot,
+            PurpleBedFootEast,
+            PurpleBedFootNorth,
+            PurpleBedFootWest,
+        ],
+        [
+            PurpleBedHead,
+            PurpleBedHeadEast,
+            PurpleBedHeadNorth,
+            PurpleBedHeadWest,
+        ],
+        [
+            BlueBedFoot,
+            BlueBedFootEast,
+            BlueBedFootNorth,
+            BlueBedFootWest,
+        ],
+        [
+            BlueBedHead,
+            BlueBedHeadEast,
+            BlueBedHeadNorth,
+            BlueBedHeadWest,
+        ],
+        [
+            BrownBedFoot,
+            BrownBedFootEast,
+            BrownBedFootNorth,
+            BrownBedFootWest,
+        ],
+        [
+            BrownBedHead,
+            BrownBedHeadEast,
+            BrownBedHeadNorth,
+            BrownBedHeadWest,
+        ],
+        [
+            GreenBedFoot,
+            GreenBedFootEast,
+            GreenBedFootNorth,
+            GreenBedFootWest,
+        ],
+        [
+            GreenBedHead,
+            GreenBedHeadEast,
+            GreenBedHeadNorth,
+            GreenBedHeadWest,
+        ],
+        [
+            BlackBedFoot,
+            BlackBedFootEast,
+            BlackBedFootNorth,
+            BlackBedFootWest,
+        ],
+        [
+            BlackBedHead,
+            BlackBedHeadEast,
+            BlackBedHeadNorth,
+            BlackBedHeadWest,
+        ],
     ]
 };
 
 /// Where each block is in `TURNED`: searching it all the time would be slow.
-const PLACES: [u8; Block::ALL.len()] = {
-    let mut places = [u8::MAX; Block::ALL.len()];
+const PLACES: [u16; Block::ALL.len()] = {
+    let mut places = [u16::MAX; Block::ALL.len()];
     let mut i = 0;
     while i < TURNED.len() * 4 {
-        places[TURNED[i / 4][i % 4] as usize] = i as u8;
+        places[TURNED[i / 4][i % 4] as usize] = i as u16;
         i += 1;
     }
     places
@@ -215,7 +395,7 @@ impl Block {
             OpenGate => FenceGate,
             WallTorch => Torch,
             WallSign => Sign,
-            base => base,
+            base => base.dyed_bed().unwrap_or(base),
         }
     }
 
@@ -245,6 +425,14 @@ impl Block {
             ClosedDoorTop | OpenDoorTop => Some(IVec3::NEG_Y),
             BedFoot => Some(self.facing()),
             BedHead => Some(-self.facing()),
+            flat if flat.dyed_bed().is_some() => {
+                let is_foot = (flat as u16 - WhiteBedFoot as u16).is_multiple_of(8);
+                Some(if is_foot {
+                    self.facing()
+                } else {
+                    -self.facing()
+                })
+            }
             _ => None,
         }
     }
@@ -261,7 +449,8 @@ impl Block {
             || self.is_piston()
             || self.is_piston_head()
             || self.is_sign()
-            || matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal)
+            || self.is_bed()
+            || matches!(self.base(), Self::Door | Self::EndPortal)
     }
 }
 

@@ -36,7 +36,8 @@ fn catch(luck: u32) -> Stack {
     match luck % 100 {
         0..85 => Stack::new(Block::RawFish, 1),
         85..95 => {
-            const LOST: [Block; 7] = [
+            const LOST: [Block; 8] = [
+                Block::InkSac,
                 Block::Leather,
                 Block::Bone,
                 Block::String,
@@ -45,7 +46,8 @@ fn catch(luck: u32) -> Stack {
                 Block::WaterBottle,
                 Block::BoneMeal,
             ];
-            Stack::new(LOST[which as usize % LOST.len()], 1)
+            let block = LOST[which as usize % LOST.len()];
+            Stack::new(block, if block == Block::InkSac { 10 } else { 1 })
         }
         _ => match which % 3 {
             0 => Stack::new(Block::Book, 1),
