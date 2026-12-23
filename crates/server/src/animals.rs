@@ -1,8 +1,11 @@
-//! Sheep, cows, pigs and chickens. They live in herds, and stay in the world for good.
+//! Sheep, cows, pigs and chickens. They live in herds, and stay in the world for
+//! good. And villagers, who mostly do the same.
 
 use glam::{DVec3, IVec3};
-use protocol::{Entity, EntityKind, Noise, Species, Wire};
+use protocol::{Entity, EntityKind, Noise, Offer, Species, Wire};
 use world::{Block, Body, Motion, World};
+
+use crate::trades;
 
 const WALK_SPEED: f64 = 1.0;
 const FLEE_SPEED: f64 = 3.6;
@@ -16,6 +19,8 @@ const SECONDS_TO_GROW_UP: f64 = 1200.0;
 /// How far they see each other, and food in hands.
 pub const SIGHT: f64 = 9.0;
 const SECONDS_BETWEEN_CALLS: f64 = 40.0;
+/// Before villagers have everything again.
+const SECONDS_BETWEEN_TRADES: f64 = 600.0;
 
 /// Chickens fall slowly.
 const FLUTTER_SPEED: f64 = 2.0;
@@ -26,16 +31,44 @@ pub enum AnimalKind {
     Cow,
     Pig,
     Chicken,
+    // See `job`.
+    Farmer,
+    Smith,
+    Butcher,
+    Fletcher,
+    Cleric,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 4] = [Self::Sheep, Self::Cow, Self::Pig, Self::Chicken];
+    pub const ALL: [Self; 9] = [
+        Self::Sheep,
+        Self::Cow,
+        Self::Pig,
+        Self::Chicken,
+        Self::Farmer,
+        Self::Smith,
+        Self::Butcher,
+        Self::Fletcher,
+        Self::Cleric,
+    ];
+    /// The first of `ALL`, those who live in fields.
+    pub const HERDS: usize = 4;
+
+    pub fn with_job(job: u8) -> Self {
+        Self::ALL[Self::HERDS + job as usize % (Self::ALL.len() - Self::HERDS)]
+    }
+
+    /// Only villagers have one.
+    pub fn job(self) -> Option<u8> {
+        (self as u8).checked_sub(Self::HERDS as u8)
+    }
 
     fn health(self) -> u8 {
         match self {
             Self::Sheep => 8,
             Self::Cow | Self::Pig => 10,
             Self::Chicken => 4,
+            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
         }
     }
 
@@ -45,6 +78,9 @@ impl AnimalKind {
             Self::Sheep | Self::Cow => Block::Wheat,
             Self::Pig => Block::Carrot,
             Self::Chicken => Block::Seeds,
+            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
+                Block::Emerald
+            }
         }
     }
 
@@ -55,6 +91,9 @@ impl AnimalKind {
             Self::Cow => (0.45, 1.4),
             Self::Pig => (0.45, 0.9),
             Self::Chicken => (0.2, 0.7),
+            Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => {
+                (0.3, 1.9)
+            }
         }
     }
 }
@@ -87,6 +126,11 @@ pub struct Animal {
     fear: f64,
     danger: DVec3,
     age: f64,
+    /// Villagers never go far from it.
+    pub home: DVec3,
+    /// How many times each of their trades was done.
+    // shortcut: forgotten when the server stops, save them if people abuse it.
+    trades: [u8; 4],
 }
 
 impl Animal {
@@ -108,6 +152,8 @@ impl Animal {
             danger: DVec3::ZERO,
             // Not all together.
             age: (id % 40) as f64,
+            home: position,
+            trades: [0; 4],
         }
     }
 
@@ -126,7 +172,7 @@ impl Animal {
 
     /// Returns false if it doesn't want this.
     pub fn feed(&mut self, food: Block) -> bool {
-        if food != self.kind.food() {
+        if food != self.kind.food() || self.kind.job().is_some() {
             return false;
         }
         if self.is_young() {
@@ -138,6 +184,16 @@ impl Animal {
             self.love = SECONDS_OF_LOVE;
         }
         is_ready
+    }
+
+    pub fn offers(&self) -> Vec<Offer> {
+        trades::offers(self.kind, &self.trades)
+    }
+
+    pub fn count_trade(&mut self, offer: usize) {
+        if let Some(done) = self.trades.get_mut(offer) {
+            *done += 1;
+        }
     }
 
     pub fn is_loving(&self) -> bool {
@@ -186,6 +242,7 @@ impl Animal {
             AnimalKind::Cow => [(Block::RawBeef, many), (Block::Leather, few)],
             AnimalKind::Pig => [(Block::RawPork, many), (Block::Air, 0)],
             AnimalKind::Chicken => [(Block::RawChicken, 1), (Block::Feather, few)],
+            _ => [(Block::Air, 0); 2],
         }
     }
 
@@ -195,6 +252,7 @@ impl Animal {
             AnimalKind::Cow => Noise::Moo {},
             AnimalKind::Pig => Noise::Oink {},
             AnimalKind::Chicken => Noise::Cluck {},
+            _ => Noise::Hum {},
         }
     }
 
@@ -245,6 +303,9 @@ impl Animal {
             self.health = self.health.saturating_sub(4);
             self.hurts = self.hurts.wrapping_add(1);
         }
+        if passes(SECONDS_BETWEEN_TRADES) {
+            self.trades = [0; 4];
+        }
         let ground = (self.body.position - DVec3::Y * 0.5).floor().as_ivec3();
         self.until_meal -= seconds;
         if self.kind == AnimalKind::Sheep
@@ -271,6 +332,9 @@ impl Animal {
                     AnimalKind::Cow => Species::Cow {},
                     AnimalKind::Pig => Species::Pig {},
                     AnimalKind::Chicken => Species::Chicken {},
+                    kind => Species::Villager {
+                        job: kind.job().unwrap_or(0),
+                    },
                 },
                 shorn: self.is_shorn,
                 young: self.is_young(),
@@ -292,6 +356,9 @@ impl Animal {
         self.is_shorn.write(out);
         self.until_young.write(out);
         self.youth.write(out);
+        if self.kind.job().is_some() {
+            self.home.write(out);
+        }
     }
 
     pub fn read(id: u32, input: &mut &[u8]) -> Option<Self> {
@@ -301,6 +368,9 @@ impl Animal {
         animal.is_shorn = Wire::read(input)?;
         animal.until_young = Wire::read(input)?;
         animal.youth = Wire::read(input)?;
+        if kind.job().is_some() {
+            animal.home = Wire::read(input)?;
+        }
         Some(animal)
     }
 }

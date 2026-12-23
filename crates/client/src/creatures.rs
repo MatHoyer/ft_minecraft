@@ -116,6 +116,10 @@ impl Creature {
                 species: Species::Pig {},
                 ..
             } => (0.5, 0.9),
+            EntityKind::Animal {
+                species: Species::Villager { .. },
+                ..
+            } => (0.4, 1.95),
             EntityKind::Animal { .. } => (0.5, 1.35),
             EntityKind::Item { .. }
             | EntityKind::Fireball { .. }

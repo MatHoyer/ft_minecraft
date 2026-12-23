@@ -98,6 +98,10 @@ pub enum Skin {
     DragonWing,
     DragonFin,
     Crystal,
+    VillagerFace,
+    VillagerHead,
+    /// White: tinted for each job.
+    Robe,
     /// Drawn over a block that is being broken.
     Cracks1,
     Cracks2,
@@ -106,7 +110,7 @@ pub enum Skin {
 }
 
 impl Skin {
-    const ALL: [Self; 41] = [
+    const ALL: [Self; 44] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -144,6 +148,9 @@ impl Skin {
         Self::DragonWing,
         Self::DragonFin,
         Self::Crystal,
+        Self::VillagerFace,
+        Self::VillagerHead,
+        Self::Robe,
         Self::Cracks1,
         Self::Cracks2,
         Self::Cracks3,
@@ -727,6 +734,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::Emerald => {
+            let (across, down) = ((x * 2 - 15).abs(), (y * 2 - 15).abs());
+            if across > 8 || down > 13 || across + down > 17 {
+                return [0; 4];
+            }
+            let light = match (x < 7, across < 4 && down < 9) {
+                (_, true) => 1.0,
+                (true, _) => 1.2,
+                _ => 0.76,
+            };
+            return opaque(rough(shade([64, 200, 110], light), x, y, 0.12));
+        }
         Block::GlowstoneDust => return heap([240, 200, 116], x, y),
         Block::BlazePowder => return heap([242, 168, 58], x, y),
         Block::GoldNugget => {
@@ -1192,6 +1211,17 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
         }
         Skin::DragonFin => rough([112, 108, 120], x, y, 0.25),
         Skin::Crystal => rough([242, 142, 226], x, y, 0.3),
+        Skin::VillagerFace => match (x, y) {
+            (3..=12, 5) => [84, 62, 48],
+            (3 | 12, 7) => [236; 3],
+            (4 | 11, 7) => [58, 128, 72],
+            _ => rough([200, 152, 122], x, y, 0.1),
+        },
+        Skin::VillagerHead => rough([194, 146, 116], x, y, 0.1),
+        Skin::Robe => {
+            let fold = if x % 5 == 2 { 0.84 } else { 1.0 };
+            rough(shade([236; 3], fold), x, y, 0.12)
+        }
         Skin::Armor => rough([236; 3], x, y, 0.16),
         Skin::Bones => rough([206, 206, 200], x, y, 0.14),
         Skin::Ribs => match (x, y) {

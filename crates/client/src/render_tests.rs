@@ -392,6 +392,8 @@ fn creatures_and_broken_blocks_are_drawn() {
         animal(Species::Cow {}, true),
         animal(Species::Pig {}, false),
         animal(Species::Chicken {}, false),
+        animal(Species::Villager { job: 0 }, false),
+        animal(Species::Villager { job: 4 }, false),
         EntityKind::Skeleton {},
         EntityKind::Spider {},
         EntityKind::Enderman { angry: true },
@@ -665,4 +667,30 @@ fn the_way_to_the_end_is_drawn() {
         boxes.beam(from, to, corner);
     }
     render(&device, &queue, &mut renderer, &camera, &boxes, "end");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn a_village_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let village = world::columns_around(6)
+        .iter()
+        .find_map(|square| worldgen::Village::near(&generator, square * 24))
+        .unwrap();
+    let mut terrain = Terrain::new();
+    let place = village.center.as_dvec3() + DVec3::new(-30.0, 24.0, 30.0);
+    load(&mut terrain, generator, place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(std::f32::consts::FRAC_PI_4, -0.55);
+    let mut boxes = Boxes::default();
+    let corner = camera.chunk_corner();
+    for (place, block) in terrain.models() {
+        let bottom = terrain.world.block(place - IVec3::Y);
+        let turn = block.turn().or(bottom.turn()).unwrap_or(0);
+        boxes.furniture(block, turn, place, corner, Light::DAY);
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "village");
 }

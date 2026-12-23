@@ -255,7 +255,7 @@ impl Game {
                             self.show_chest(position);
                         }
                     }
-                    Window::Inventory | Window::Table => {}
+                    Window::Inventory | Window::Table | Window::Trade(_) => {}
                 }
                 self.players[index].send_inventory();
                 self.throw(index, thrown);
@@ -297,7 +297,13 @@ impl Game {
                 if eyes.distance(position) > REACH + 1.5 {
                     return;
                 }
-                if animal.feed(player.in_hand()) {
+                if animal.kind.job().is_some() {
+                    player.pockets.window = Window::Trade(target);
+                    player.send(ToClient::Offers {
+                        offers: animal.offers(),
+                    });
+                    self.make_noise(Noise::Hum {}, position);
+                } else if animal.feed(player.in_hand()) {
                     player.take_from_hand();
                     self.make_noise(Noise::Eat {}, position);
                 } else if player.in_hand() == Block::Shears && animal.shear() {
@@ -309,6 +315,7 @@ impl Game {
             ToServer::UseOn { block } if player.can_reach(block) => self.use_on(index, block),
             ToServer::UseOn { .. } => {}
             ToServer::Shoot { power } => self.shoot_from_hand(index, power),
+            ToServer::Trade { offer } => self.trade(index, offer),
             ToServer::Eat { slot } => {
                 if let Some(block) = player.pockets.block(slot)
                     && let Some(food) = block.food()
@@ -343,6 +350,33 @@ impl Game {
                 }
             }
         }
+    }
+
+    fn trade(&mut self, index: usize, offer: u8) {
+        let player = &mut self.players[index];
+        let Window::Trade(villager) = player.pockets.window else {
+            return;
+        };
+        let Some(villager) = self.animals.iter_mut().find(|a| a.id == villager) else {
+            return;
+        };
+        let position = villager.body.position;
+        let offers = villager.offers();
+        let Some(chosen) = offers.get(offer as usize).filter(|offer| offer.left > 0) else {
+            return;
+        };
+        let is_close = player.eyes().distance(position) < REACH * 2.0;
+        if !is_close || !player.pockets.pay(&chosen.wants) {
+            return;
+        }
+        villager.count_trade(offer as usize);
+        let left = player.pockets.give(chosen.gives.clone());
+        player.send(ToClient::Offers {
+            offers: villager.offers(),
+        });
+        player.send_inventory();
+        self.throw(index, left);
+        self.make_noise(Noise::Hum {}, position);
     }
 
     fn use_on(&mut self, index: usize, position: IVec3) {
@@ -472,7 +506,7 @@ impl Game {
         if !self.save.is_touched(position) {
             for _ in 0..4 + self.luck() % 4 {
                 let slot = (self.luck() >> 5) as usize % CHEST_SLOTS;
-                stacks[slot] = treasure(Realm::at(position.x), self.luck());
+                stacks[slot] = treasure(position, self.luck());
             }
         }
         self.chests.insert(position, stacks);
@@ -1086,7 +1120,8 @@ impl Game {
         }
     }
 
-    /// Some columns with grass get a few animals, only once.
+    /// Some columns with grass get a few animals, and houses their people, only
+    /// once.
     fn settle(&mut self, column: IVec2) {
         const HERDS: u32 = 10;
         if Realm::at(column.x * world::CHUNK_SIZE) != Realm::Overworld {
@@ -1096,10 +1131,23 @@ impl Game {
             ^ (column.y as u32).wrapping_mul(0x85eb_ca77)
             ^ self.save.seed;
         let luck = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d) >> 8;
-        if !luck.is_multiple_of(HERDS) || !self.herds.insert(column) {
+        let villagers = self.generator.villagers(column);
+        let has_herd = luck.is_multiple_of(HERDS);
+        if !has_herd && villagers.is_empty() || !self.herds.insert(column) {
             return;
         }
-        let kind = AnimalKind::ALL[(luck >> 16) as usize % 4];
+        for (place, job) in villagers {
+            let place = self.floor_near(place.as_dvec3());
+            if let Some(place) = place {
+                let id = self.new_id();
+                self.animals
+                    .push(Animal::new(id, AnimalKind::with_job(job), place));
+            }
+        }
+        if !has_herd {
+            return;
+        }
+        let kind = AnimalKind::ALL[(luck >> 16) as usize % AnimalKind::HERDS];
         let corner = column * world::CHUNK_SIZE;
         for i in 0..2 + luck / HERDS % 3 {
             let place = |shift: u32| 6 + (luck >> (4 + shift)) as i32 % 16 + i as i32 * 2;
@@ -1152,7 +1200,11 @@ impl Game {
 
     /// Where an animal wants to go.
     fn goal(&self, animal: &Animal, lures: &[(DVec3, Block)]) -> Option<DVec3> {
+        const FAR_FROM_HOME: f64 = 14.0;
         let position = animal.body.position;
+        if animal.kind.job().is_some() {
+            return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
+        }
         let food = lures.iter().filter(|(_, held)| *held == animal.kind.food());
         // Only those in love have to look at all the others.
         let others = if animal.is_loving() {
@@ -2116,8 +2168,8 @@ impl Game {
     }
 }
 
-/// What can be in the chests of a fortress or a stronghold. `luck` is any number.
-fn treasure(realm: Realm, luck: u32) -> Stack {
+/// What can be in the chests of a fortress, a stronghold or a house. `luck` is any number.
+fn treasure(chest: IVec3, luck: u32) -> Stack {
     use Block::*;
     let fortress = [
         (GoldIngot, 5),
@@ -2145,10 +2197,24 @@ fn treasure(realm: Realm, luck: u32) -> Stack {
         (IronPickaxe, 1),
         (EnderPearl, 3),
     ];
-    let all = if realm == Realm::Nether {
-        fortress
-    } else {
-        stronghold
+    let house = [
+        (Bread, 3),
+        (Bread, 3),
+        (Wheat, 8),
+        (Carrot, 6),
+        (Coal, 5),
+        (Seeds, 8),
+        (Stick, 8),
+        (Wool, 3),
+        (Leather, 3),
+        (IronIngot, 2),
+        (Emerald, 2),
+    ];
+    let all = match Realm::at(chest.x) {
+        Realm::Nether => fortress,
+        // Under the sea level.
+        _ if chest.y < 60 => stronghold,
+        _ => house,
     };
     let (block, most) = all[luck as usize % all.len()];
     let count = 1 + (luck >> 6) % most;
@@ -2535,6 +2601,58 @@ mod tests {
         game.players[0].body.position = portal.as_dvec3() + DVec3::new(0.5, 0.2, 0.5);
         game.cross_portals(0.05);
         assert_eq!(game.players[0].body.position, game.spawn);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn villagers_trade_until_they_are_tired() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_trade_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let (outbox, _messages) = Outbox::for_tests();
+        let place = DVec3::new(4.5, 80.0, 4.5);
+        let stack = |block, count| Stack { block, count };
+        let saved = SavedPlayer {
+            position: place,
+            health: MAX_HEALTH,
+            // One trade needs both.
+            inventory: vec![stack(Block::Wheat, 15), stack(Block::Wheat, 45)],
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let farmer = AnimalKind::with_job(0);
+        assert_eq!(farmer, AnimalKind::Farmer);
+        game.animals.push(Animal::new(50, farmer, place + DVec3::X));
+        let count = |game: &Game, block| -> u32 {
+            let stacks = game.players[0].pockets.saved();
+            let same = stacks.iter().filter(|stack| stack.block == block);
+            same.map(|stack| stack.count).sum()
+        };
+        game.act(0, ToServer::Trade { offer: 0 });
+        assert_eq!(count(&game, Block::Emerald), 0, "without talking first");
+        game.act(0, ToServer::Use { target: 50 });
+        for left in [40, 20, 0, 0] {
+            game.act(0, ToServer::Trade { offer: 0 });
+            assert_eq!(count(&game, Block::Wheat), left);
+        }
+        assert_eq!(count(&game, Block::Emerald), 3);
+        game.act(0, ToServer::Trade { offer: 2 });
+        assert_eq!(count(&game, Block::Bread), 6);
+        assert_eq!(count(&game, Block::Emerald), 2);
+        game.players[0].pockets.give(stack(Block::Emerald, 60));
+        for _ in 0..20 {
+            game.act(0, ToServer::Trade { offer: 2 });
+        }
+        assert_eq!(count(&game, Block::Bread), 6 * 12);
+        game.act(0, ToServer::Trade { offer: 200 });
+        // They are saved with their home.
+        game.save();
+        let (_, animals) = game.save.load_animals(1);
+        assert_eq!(animals[0].kind, farmer);
+        assert_eq!(animals[0].home, place + DVec3::X);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

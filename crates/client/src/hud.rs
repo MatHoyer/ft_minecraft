@@ -1,8 +1,8 @@
 //! What is drawn over the world.
 
 use protocol::{
-    ARMOR_START, CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, MAX_HEALTH,
-    OUTSIDE, RESULT_SLOT, SHOWN_SLOTS, Stack,
+    ARMOR_START, CARRIED_SLOT, CHEST_START, FURNACE_START, GRID_START, HAND_SLOTS, INVENTORY_SLOTS,
+    MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS, Stack,
 };
 
 use world::Block;
@@ -32,6 +32,8 @@ pub enum Window {
         done: u8,
     },
     Chest,
+    /// With a villager, see `offers`.
+    Trade,
 }
 
 const FUEL_SLOT: usize = FURNACE_START + 1;
@@ -52,7 +54,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let size = match window {
         Window::Inventory => 2,
         Window::Table => 3,
-        Window::Furnace { .. } | Window::Chest => 0,
+        Window::Furnace { .. } | Window::Chest | Window::Trade => 0,
     };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
@@ -70,7 +72,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
                 ((cell % HAND_SLOTS) as f32, row - 0.1)
             }
             CHEST_START.. => return None,
-            FURNACE_START.. if size > 0 || window == Window::Chest => return None,
+            FURNACE_START.. if !matches!(window, Window::Furnace { .. }) => return None,
             FURNACE_START => (3.0, 0.0),
             FUEL_SLOT => (3.0, 2.0),
             OUTPUT_SLOT => (6.5, 1.0),
@@ -123,6 +125,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Table => "Crafting table",
         Window::Furnace { .. } => "Furnace",
         Window::Chest => "Chest",
+        Window::Trade => "Villager",
     };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
     if let Window::Furnace { fire, done } = window {
@@ -140,7 +143,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         let width = (done as f32 / 255.0 * 40.0).floor();
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, 40.0, 5.0, DARK);
         ui.rectangle(x + 4.3 * SLOT, y + SLOT + 7.0, width, 5.0, WHITE);
-    } else if window != Window::Chest {
+    } else if matches!(window, Window::Inventory | Window::Table) {
         ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
     }
     ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
@@ -168,6 +171,59 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         && slot.count > 0
     {
         ui.label(mouse.0 + 8.0, mouse.1 - 10.0, &slot.block.name());
+    }
+}
+
+/// The corner of each offer, two per row.
+fn offer_places(ui: &Ui, count: usize) -> impl Iterator<Item = (usize, f32, f32)> {
+    let (left, top, _) = places(ui, Window::Trade);
+    (0..count).map(move |i| {
+        let (column, row) = ((i % 2) as f32, (i / 2) as f32);
+        let x = left + 8.0 + column * OFFER_WIDTH;
+        (i, x, top + 20.0 + row * (SLOT + 6.0))
+    })
+}
+
+const OFFER_WIDTH: f32 = 4.5 * SLOT;
+
+pub fn offer_at(ui: &Ui, offers: &[Offer], (x, y): (f32, f32)) -> Option<u8> {
+    offer_places(ui, offers.len())
+        .find(|(_, left, top)| {
+            (*left..left + OFFER_WIDTH - 2.0).contains(&x) && (*top..top + SLOT + 4.0).contains(&y)
+        })
+        .map(|(i, ..)| i as u8)
+}
+
+/// What a villager wants, and what they give for it.
+pub fn offers(ui: &mut Ui, slots: &[Stack], offers: &[Offer], mouse: (f32, f32)) {
+    let hovered = offer_at(ui, offers, mouse);
+    let places: Vec<_> = offer_places(ui, offers.len()).collect();
+    for ((i, x, y), offer) in places.into_iter().zip(offers) {
+        let have: u32 = slots
+            .iter()
+            .take(INVENTORY_SLOTS)
+            .filter(|slot| slot.block == offer.wants.block)
+            .map(|slot| slot.count)
+            .sum();
+        let is_possible = offer.left > 0 && have >= offer.wants.count;
+        let color = match (is_possible, hovered == Some(i as u8)) {
+            (true, true) => [96, 124, 96, 255],
+            (true, false) => [70, 90, 70, 255],
+            _ => [58, 58, 62, 255],
+        };
+        ui.rectangle(x, y, OFFER_WIDTH - 2.0, SLOT + 4.0, color);
+        stack(ui, x + 4.0, y + 2.0, &offer.wants);
+        let arrow = if offer.left > 0 { "->" } else { "x" };
+        ui.text(x + 1.9 * SLOT, y + 8.0, arrow, WHITE);
+        stack(ui, x + 2.9 * SLOT, y + 2.0, &offer.gives);
+    }
+    if let Some(offer) = hovered.and_then(|i| offers.get(i as usize)) {
+        let name = |stack: &Stack| format!("{} {}", stack.count, stack.block.name());
+        let text = match offer.left {
+            0 => "Come back later".into(),
+            _ => format!("{} for {}", name(&offer.gives), name(&offer.wants)),
+        };
+        ui.label(mouse.0 + 8.0, mouse.1 - 10.0, &text);
     }
 }
 

@@ -24,6 +24,8 @@ pub enum Window {
     Table,
     Furnace(IVec3),
     Chest(IVec3),
+    /// With this villager.
+    Trade(u32),
 }
 
 pub struct Pockets {
@@ -117,6 +119,26 @@ impl Pockets {
         (0..INVENTORY_SLOTS as u8).find(|slot| self.block(*slot) == Some(block))
     }
 
+    /// Takes this from the inventory, wherever it is. Returns false, and takes
+    /// nothing, if there isn't enough.
+    pub fn pay(&mut self, price: &Stack) -> bool {
+        let is_same = |slot: &&mut Stack| slot.block == price.block;
+        let slots = || 0..INVENTORY_SLOTS;
+        let have: u32 = self.slots[slots()]
+            .iter()
+            .filter(|slot| slot.block == price.block)
+            .map(|slot| slot.count)
+            .sum();
+        if have < price.count {
+            return false;
+        }
+        let mut left = price.count;
+        for slot in self.slots[slots()].iter_mut().filter(is_same) {
+            left -= take(slot, left).count;
+        }
+        true
+    }
+
     /// Removes one from a slot of the inventory.
     pub fn take_one(&mut self, slot: u8) {
         if self.block(slot).is_some() {
@@ -179,7 +201,7 @@ impl Pockets {
                 match self.window {
                     Window::Table => true,
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
-                    Window::Furnace(_) | Window::Chest(_) => false,
+                    Window::Furnace(_) | Window::Chest(_) | Window::Trade(_) => false,
                 }
             }
             ARMOR_START.. => {
