@@ -2123,6 +2123,11 @@ impl Game {
                             self.shoot(ShotKind::Fireball, mouth, speed, id);
                         }
                         MonsterKind::Blaze => self.shoot(ShotKind::Ember, from, ahead * 18.0, id),
+                        MonsterKind::Witch => {
+                            let potion = self.pick_potion(position, player, luck >> 21);
+                            let speed = aim(from, target, 15.0);
+                            self.shoot(ShotKind::Splash(potion, world::PLAIN), from, speed, id);
+                        }
                         _ => self.shoot(ShotKind::Arrow, from, aim(from, target, SPEED), id),
                     }
                 }
@@ -2536,6 +2541,9 @@ impl Game {
                     0 if self.is_high(place) => MonsterKind::Enderman,
                     0..4 => MonsterKind::Creeper,
                     4..8 => MonsterKind::Spider,
+                    // Mostly in swamps.
+                    19 if self.has_slimes(place) => MonsterKind::Witch,
+                    18 if (luck / 20).is_multiple_of(5) => MonsterKind::Witch,
                     8..13 => MonsterKind::Skeleton,
                     _ => MonsterKind::Zombie,
                 };

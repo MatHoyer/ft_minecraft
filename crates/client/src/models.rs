@@ -1605,6 +1605,48 @@ impl Boxes {
                     * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
                 self.item(hand, Block::Bow, 0.8, light);
             }
+            EntityKind::Witch { held } => {
+                let robe = Look {
+                    tint: match creature.is_hurt() {
+                        true => HURT_TINT,
+                        false => [96, 70, 116],
+                    },
+                    ..look(Skin::Robe, Skin::Robe)
+                };
+                let hat = plain([64, 56, 74]);
+                let legs = look(Skin::Trousers, Skin::Trousers);
+                limb(-0.1, 0.7, 0.0, step * 0.7, 0.1, 0.7, legs);
+                limb(0.1, 0.7, 0.0, step * -0.7, 0.1, 0.7, legs);
+                let mut part = |place: Mat4, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                part(feet, [-0.26, 0.3, -0.17], [0.26, 1.42, 0.17], robe);
+                let arms = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 1.1, -0.2))
+                    * Mat4::from_rotation_x(0.7);
+                part(arms, [-0.4, -0.12, -0.14], [0.4, 0.12, 0.14], robe);
+                let neck = feet * Mat4::from_translation(Vec3::Y * 1.42) * head;
+                let skin = look(Skin::VillagerHead, Skin::VillagerHead);
+                let face = look(Skin::VillagerFace, Skin::VillagerHead);
+                part(neck, [-0.23, 0.0, -0.23], [0.23, 0.5, 0.23], face);
+                part(neck, [-0.06, 0.02, -0.35], [0.06, 0.24, -0.23], skin);
+                let wart = plain([112, 126, 84]);
+                part(neck, [0.0, 0.08, -0.38], [0.05, 0.13, -0.35], wart);
+                // A wide hat, more and more crooked toward the top.
+                part(neck, [-0.4, 0.46, -0.4], [0.4, 0.52, 0.4], hat);
+                let band = plain([98, 128, 84]);
+                part(neck, [-0.25, 0.52, -0.25], [0.25, 0.58, 0.25], band);
+                let mut top = neck * Mat4::from_translation(Vec3::Y * 0.52);
+                for half in [0.24, 0.16, 0.08] {
+                    part(top, [-half, 0.0, -half], [half, 0.24, half], hat);
+                    top *= Mat4::from_translation(Vec3::new(0.02, 0.2, 0.03))
+                        * Mat4::from_rotation_x(0.22);
+                }
+                if *held != Block::Air {
+                    let hand = neck * Mat4::from_translation(Vec3::new(0.12, -0.02, -0.42));
+                    self.item(hand, *held, 0.4, light);
+                }
+            }
             EntityKind::Shulker { open } => {
                 let shell = block_layer(Block::Purpur, IVec3::X);
                 let shell = Look {

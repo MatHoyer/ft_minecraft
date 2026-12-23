@@ -1,6 +1,6 @@
 use glam::DVec3;
 use protocol::{Entity, EntityKind, Noise};
-use world::{Block, Body, Effect, Effects, Motion, World};
+use world::{Block, Body, Effect, Effects, Motion, PLAIN, World};
 
 const SIGHT: f64 = 16.0;
 const WANDER_SPEED: f64 = 1.0;
@@ -13,6 +13,8 @@ const SECONDS_BETWEEN_FIREBALLS: f64 = 4.5;
 const SECONDS_BETWEEN_BULLETS: f64 = 3.5;
 /// Shulkers open this long before they shoot: the time to hit them.
 const SECONDS_OPEN: f64 = 1.6;
+const SECONDS_BETWEEN_POTIONS: f64 = 3.0;
+const SECONDS_TO_DRINK: f64 = 1.6;
 const CLIMB_SPEED: f64 = 4.0;
 /// From here, spiders jump on their prey.
 const LEAP: std::ops::Range<f64> = 2.0..4.5;
@@ -36,6 +38,8 @@ pub enum MonsterKind {
     Shulker,
     /// How big: 1, 2 or 4.
     Slime(u8),
+    /// Throws potions, and drinks others.
+    Witch,
 }
 
 struct Traits {
@@ -60,6 +64,7 @@ impl MonsterKind {
             Self::Ghast => (1.9, 3.8, 10, 2.5, 0.0, 0),
             Self::Blaze => (0.3, 1.7, 20, 2.6, 0.0, 0),
             Self::Shulker => (0.5, 1.0, 30, 0.0, 0.0, 0),
+            Self::Witch => (0.3, 1.95, 26, 3.2, 0.0, 0),
             Self::Slime(size) => {
                 let half = size as f64 * 0.255;
                 let damage = if size > 1 { size } else { 0 };
@@ -87,6 +92,7 @@ impl MonsterKind {
             Self::Ghast => Some((48.0, 12.0..34.0)),
             Self::Blaze => Some((32.0, 4.0..14.0)),
             Self::Shulker => Some((20.0, 0.0..20.0)),
+            Self::Witch => Some((SIGHT, 3.0..10.0)),
             _ => None,
         }
     }
@@ -107,6 +113,7 @@ impl MonsterKind {
             Self::Blaze => Noise::Rattle {},
             Self::Shulker => Noise::Thud {},
             Self::Slime(_) => Noise::Squish {},
+            Self::Witch => Noise::Cackle {},
         }
     }
 
@@ -134,6 +141,18 @@ impl MonsterKind {
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
             Self::Slime(_) => [(Block::Air, 0); 2],
             Self::Shulker => [(Block::ShulkerShell, luck % 2), (Block::Air, 0)],
+            Self::Witch => {
+                let pick = |luck: u32| match luck % 8 {
+                    0 => Block::GlowstoneDust,
+                    1 => Block::Sugar,
+                    2 => Block::Redstone,
+                    3 => Block::SpiderEye,
+                    4 => Block::GlassBottle,
+                    5 => Block::Gunpowder,
+                    _ => Block::Stick,
+                };
+                [(pick(luck / 9), some), (pick(luck / 72), more)]
+            }
         }
     }
 }
@@ -182,6 +201,8 @@ pub struct Monster {
     is_open: bool,
     /// How many it shot.
     shots: u32,
+    /// Of witches: a potion, and the seconds left to finish it.
+    drink: Option<(Block, f64)>,
     pub effects: Effects,
     /// The level of `Power::Looting` of who hit it last, if somebody did.
     pub hunter: Option<u8>,
@@ -207,6 +228,7 @@ impl Monster {
             is_burning: false,
             is_open: false,
             shots: 0,
+            drink: None,
             effects: Effects::default(),
             hunter: None,
         }
@@ -233,6 +255,28 @@ impl Monster {
 
     pub fn eyes(&self) -> DVec3 {
         self.body.position + DVec3::Y * self.body.height * 0.9
+    }
+
+    /// Against what hurts it.
+    fn drink(&mut self, is_time: bool, seconds: f64) {
+        if let Some((potion, left)) = &mut self.drink {
+            *left -= seconds;
+            if *left > 0.0 {
+                return;
+            }
+            match *potion {
+                Block::FireResistancePotion => {
+                    let effect = Effect::FireResistance;
+                    self.effects.add(effect, 1, effect.seconds(PLAIN));
+                }
+                _ => self.heal(4),
+            }
+            self.drink = None;
+        } else if is_time && self.is_burning {
+            self.drink = Some((Block::FireResistancePotion, SECONDS_TO_DRINK));
+        } else if is_time && self.health < self.kind.traits().health {
+            self.drink = Some((Block::HealingPotion, SECONDS_TO_DRINK));
+        }
     }
 
     /// `is_sunny`: the sun shines on it.
@@ -267,6 +311,10 @@ impl Monster {
         let before = self.age;
         self.age += seconds;
         self.until_hit -= seconds;
+        let passes = |every: f64, now: f64| (before / every) as u32 != (now / every) as u32;
+        if self.kind == MonsterKind::Witch {
+            self.drink(passes(3.0, self.age), seconds);
+        }
         let traits = self.kind.traits();
         let is_calm = match self.kind {
             MonsterKind::Spider => is_sunny && !self.is_angry,
@@ -312,7 +360,8 @@ impl Monster {
             let flat = toward.with_y(0.0);
             self.pitch = (toward.y as f32).atan2(flat.length() as f32);
             // Close enough: don't walk into the player.
-            let speed = traits.speed * self.effects.speed();
+            let slowed = if self.drink.is_some() { 0.5 } else { 1.0 };
+            let speed = traits.speed * self.effects.speed() * slowed;
             let forward = flat.normalize_or_zero() * speed;
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
             if can_shoot && distance < range.start {
@@ -335,7 +384,7 @@ impl Monster {
         if walk != DVec3::ZERO && !sees {
             self.yaw = (walk.x as f32).atan2(-walk.z as f32);
         }
-        let passes = |every: f64| (before / every) as u32 != (self.age / every) as u32;
+        let passes = |every: f64| passes(every, self.age);
         // They only move by jumping.
         let is_slime = matches!(self.kind, MonsterKind::Slime(_));
         let hops = is_slime && passes(if sees { 0.9 } else { 2.0 });
@@ -371,6 +420,14 @@ impl Monster {
 
         let is_ready = sees && self.until_hit <= 0.0;
         match self.kind {
+            // Potions don't go far.
+            MonsterKind::Witch if can_shoot && is_ready && distance < range.end => {
+                if self.drink.is_some() {
+                    return Deed::Nothing;
+                }
+                self.until_hit = SECONDS_BETWEEN_POTIONS;
+                Deed::Shoot(player)
+            }
             MonsterKind::Skeleton | MonsterKind::Ghast | MonsterKind::Blaze
                 if can_shoot && is_ready =>
             {
@@ -459,6 +516,9 @@ impl Monster {
                 MonsterKind::Blaze => EntityKind::Blaze {},
                 MonsterKind::Shulker => EntityKind::Shulker { open: self.is_open },
                 MonsterKind::Slime(size) => EntityKind::Slime { size },
+                MonsterKind::Witch => EntityKind::Witch {
+                    held: self.drink.map_or(Block::Air, |(potion, _)| potion),
+                },
                 MonsterKind::Enderman => EntityKind::Enderman {
                     angry: self.is_angry,
                 },
@@ -527,6 +587,31 @@ mod tests {
             assert_eq!(hits > 0, hurts, "size {size}");
             assert!(hops > 4, "{hops}");
         }
+    }
+
+    #[test]
+    fn a_witch_drinks_and_throws_only_nearby() {
+        let world = world();
+        let start = DVec3::new(4.5, 32.0, 4.5);
+        let mut witch = Monster::new(1, MonsterKind::Witch, start);
+        let far = [start + DVec3::X * 40.0];
+        witch.hurt(20, start);
+        assert_eq!(witch.health, 6);
+        let mut drinks = 0;
+        for _ in 0..20 * 60 {
+            assert!(!matches!(
+                witch.tick(&world, &far, false, 0.05),
+                Deed::Shoot(_)
+            ));
+            drinks += (witch.drink.is_some()) as u32;
+        }
+        assert_eq!(witch.health, 26);
+        assert!((5 * 31..=5 * 33).contains(&drinks), "5 potions: {drinks}");
+        let near = [witch.body.position + DVec3::Z * 9.0];
+        let shots = (0..20 * 12)
+            .filter(|_| matches!(witch.tick(&world, &near, false, 0.05), Deed::Shoot(0)))
+            .count();
+        assert!((4..=5).contains(&shots), "{shots}");
     }
 
     #[test]

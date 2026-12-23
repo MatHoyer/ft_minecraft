@@ -99,6 +99,7 @@ impl Creature {
             EntityKind::Player { .. } | EntityKind::Zombie {} | EntityKind::Skeleton {} => {
                 (0.4, 1.8)
             }
+            EntityKind::Witch { .. } => (0.4, 1.95),
             EntityKind::Spider {} => (0.7, 0.9),
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),

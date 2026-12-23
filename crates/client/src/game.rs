@@ -479,6 +479,7 @@ impl Game {
                     Noise::Squish {} => Effect::Squish,
                     Noise::Roar {} => Effect::Roar,
                     Noise::Hum {} => Effect::Hum,
+                    Noise::Cackle {} => Effect::Cackle,
                     Noise::Chime {} => Effect::Chime,
                     Noise::Splash {} => Effect::Swim,
                 };
