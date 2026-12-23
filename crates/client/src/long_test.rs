@@ -99,6 +99,7 @@ fn a_long_session_stays_light_and_smooth() {
         game.player.camera.pitch = if flies { -0.2 } else { -0.8 };
 
         game.update(&device, &mut renderer.chunks, elapsed);
+        renderer.paint_map(&queue, std::mem::take(&mut game.map.painted));
         assert_eq!(game.take_lost(), None);
         let boxes = game.boxes();
         let ui = game.ui((WIDTH, HEIGHT), renderer.chunks.stats(), true);

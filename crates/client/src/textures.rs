@@ -8,7 +8,9 @@ use crate::{
     gpu::{self, Resource},
 };
 
-const SIZE: u32 = 16;
+pub const SIZE: u32 = 16;
+/// Images for what maps show, after all the others. See map.rs.
+pub const MAP_TILES: usize = 64;
 const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
 
 pub type Color = [u8; 3];
@@ -223,10 +225,15 @@ pub fn letter_layer(letter: char) -> u16 {
     (PAINTED.images.len() + Skin::ALL.len()) as u16 + font::cell(letter) as u16
 }
 
+/// The layer of a part of the map.
+pub fn map_layer(tile: usize) -> u16 {
+    (PAINTED.images.len() + Skin::ALL.len() + font::letters().count() + tile) as u16
+}
+
 /// What we ask of the graphics card: by default it only takes 256 images.
 pub fn limits() -> wgpu::Limits {
     let defaults = wgpu::Limits::default();
-    let images = (PAINTED.images.len() + Skin::ALL.len() + font::letters().count()) as u32;
+    let images = map_layer(MAP_TILES) as u32;
     wgpu::Limits {
         max_texture_array_layers: images.max(defaults.max_texture_array_layers),
         ..defaults
@@ -281,35 +288,39 @@ impl BlockTextures {
             let angle = step as f32 / STEPS * std::f32::consts::TAU;
             let mut image = paint(&|x, y| paint_dial(block, angle, x, y));
             for level in 0..MIP_LEVELS {
-                let size = SIZE >> level;
                 if level > 0 {
-                    image = halve(&image, size as usize);
+                    image = halve(&image, (SIZE >> level) as usize);
                 }
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: &self.images,
-                        mip_level: level,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: block_layer(block, IVec3::Y) as u32,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    image.as_flattened(),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(size * 4),
-                        rows_per_image: None,
-                    },
-                    wgpu::Extent3d {
-                        width: size,
-                        height: size,
-                        depth_or_array_layers: 1,
-                    },
-                );
+                self.repaint(queue, block_layer(block, IVec3::Y), level, &image);
             }
         }
+    }
+
+    pub fn repaint(&self, queue: &wgpu::Queue, layer: u16, level: u32, image: &[[u8; 4]]) {
+        let size = SIZE >> level;
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &self.images,
+                mip_level: level,
+                origin: wgpu::Origin3d {
+                    x: 0,
+                    y: 0,
+                    z: layer as u32,
+                },
+                aspect: wgpu::TextureAspect::All,
+            },
+            image.as_flattened(),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(size * 4),
+                rows_per_image: None,
+            },
+            wgpu::Extent3d {
+                width: size,
+                height: size,
+                depth_or_array_layers: 1,
+            },
+        );
     }
 }
 
@@ -329,9 +340,17 @@ fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
             [255, 255, 255, is_ink as u8 * 255]
         })
     });
+    let map = (0..MAP_TILES).map(|_| paint(&|_, _| [0; 4]));
     let mut pixels: Vec<u8> = Vec::new();
     let mut layers = 0;
-    for mut image in PAINTED.images.iter().cloned().chain(skins).chain(letters) {
+    for mut image in PAINTED
+        .images
+        .iter()
+        .cloned()
+        .chain(skins)
+        .chain(letters)
+        .chain(map)
+    {
         layers += 1;
         pixels.extend(image.as_flattened());
         // Smaller and smaller copies, used far away. Without them the ground flickers.
@@ -1660,6 +1679,17 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             };
         }
         Block::Compass | Block::Clock => return paint_dial(block, 0.0, x, y),
+        Block::Map => {
+            let edge = x.min(15 - x).min(y.min(15 - y));
+            let land = soft(x + 3, y, 71) + soft(x, y + 5, 72);
+            return match (edge, land) {
+                (0, _) => [0; 4],
+                (1, _) => opaque(rough([204, 186, 142], x, y, 0.12)),
+                (_, 1.05..) => opaque(rough([122, 156, 96], x, y, 0.1)),
+                (_, ..0.8) => opaque(rough([104, 146, 190], x, y, 0.1)),
+                _ => opaque(rough([224, 208, 166], x, y, 0.1)),
+            };
+        }
         Block::ItemFrame => {
             let edge = x.min(15 - x).min(y.min(15 - y));
             return match edge {
@@ -2496,7 +2526,7 @@ mod tests {
 
     #[test]
     fn all_images_fit() {
-        let last = PAINTED.images.len() + Skin::ALL.len();
+        let last = map_layer(MAP_TILES);
         // What fits in a vertex, see mesh.rs. All desktop cards take 2048.
         assert!(last <= 2048, "{last}");
         assert_eq!(

@@ -913,11 +913,12 @@ pub enum Block {
     ArmorStand,
     Compass,
     Clock,
+    Map,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 907] = {
+    pub const ALL: [Self; 908] = {
         use Block::*;
         [
             Air,
@@ -1827,6 +1828,7 @@ impl Block {
             ArmorStand,
             Compass,
             Clock,
+            Map,
         ]
     };
 
@@ -2040,7 +2042,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Clock), "one is missing");
+        assert_eq!(Block::ALL.last(), Some(&Block::Map), "one is missing");
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

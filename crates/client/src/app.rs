@@ -144,6 +144,8 @@ impl Screen {
                     &mut self.renderer.chunks,
                     elapsed.min(MAX_FRAME_TIME).as_secs_f64(),
                 );
+                self.renderer
+                    .paint_map(&self.gpu.queue, std::mem::take(&mut game.map.painted));
                 let lost = game.take_lost();
                 let needs_mouse = game.has_pockets_open() && self.mouse_captured;
                 let boxes = game.boxes();

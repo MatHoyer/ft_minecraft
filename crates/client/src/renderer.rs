@@ -302,6 +302,13 @@ impl Renderer {
         self.aspect = config.width as f32 / config.height as f32;
     }
 
+    /// New parts of the map.
+    pub fn paint_map(&self, queue: &wgpu::Queue, painted: Vec<(u16, Vec<[u8; 4]>)>) {
+        for (layer, image) in painted {
+            self.blocks.repaint(queue, layer, 0, &image);
+        }
+    }
+
     pub fn draw(
         &mut self,
         device: &wgpu::Device,
