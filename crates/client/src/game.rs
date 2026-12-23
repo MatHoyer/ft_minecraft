@@ -664,7 +664,8 @@ impl Game {
         let ground = self
             .pointed_block()
             .map(|hit| self.terrain.world.block(hit.block));
-        self.used().1.planted().is_some() && ground.is_some_and(Block::is_farmland)
+        let crop = self.used().1.planted();
+        crop.is_some_and(|crop| ground.is_some_and(|ground| ground.feeds(crop)))
     }
 
     /// Holding the button with food in hand ends up eating it.

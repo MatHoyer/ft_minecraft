@@ -56,6 +56,7 @@ impl Block {
             GoldenApple => (4, 9.6),
             GoldenCarrot => (6, 14.4),
             MelonSlice => (2, 1.2),
+            SweetBerries => (2, 0.4),
             SpiderEye => (2, 3.2),
             _ => return None,
         };

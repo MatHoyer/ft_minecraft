@@ -42,7 +42,10 @@ impl Game {
                 });
                 animal.enemy = threat.map(|(id, _)| *id);
             } else if animal.kind == AnimalKind::Fox {
-                let mut close = people.iter().filter(|(at, _)| at.distance(place) < SHY);
+                // Berries make them forget it.
+                let mut close = people.iter().filter(|(at, held)| {
+                    *held != AnimalKind::Fox.food() && at.distance(place) < SHY
+                });
                 if let Some((someone, _)) = close.next() {
                     animal.avoid(*someone);
                     continue;
@@ -62,7 +65,7 @@ mod tests {
     use std::sync::Arc;
 
     use glam::IVec2;
-    use protocol::ToServer;
+    use protocol::{Stack, ToServer};
     use world::{Chunk, Column};
 
     use super::*;
@@ -132,6 +135,40 @@ mod tests {
         wait(&mut game);
         let away = game.players[0].body.position;
         assert!(game.animals[0].body.position.distance(away) > SHY);
+
+        // Except with berries, and then two of them have a young one.
+        game.players[0]
+            .pockets
+            .give(Stack::new(Block::SweetBerries, 2));
+        assert_eq!(game.players[0].in_hand(), Block::SweetBerries);
+        game.animals = vec![
+            animal(55, AnimalKind::Fox, 2.0),
+            animal(56, AnimalKind::Fox, 3.0),
+        ];
+        game.players[0].body.position = place;
+        for id in [55, 56] {
+            game.act(0, ToServer::Use { target: id });
+        }
+        assert!(game.animals.iter().all(|fox| fox.is_loving()));
+        for _ in 0..20 * 8 {
+            game.move_animals(0.05);
+            game.breed();
+        }
+        assert_eq!(game.animals.len(), 3);
+
+        // Bushes: berries are taken, thorns hurt those who move.
+        let bush = place.floor().as_ivec3();
+        game.players[0].health = health;
+        game.world.set_block(bush, Block::BerryBush3);
+        game.players[0].endure(&game.world, 2.0);
+        assert_eq!(game.players[0].endure(&game.world, 2.0), 0, "it is still");
+        game.players[0].body.position.x += 0.2;
+        assert_eq!(game.players[0].endure(&game.world, 2.0), 1);
+        game.act(0, ToServer::Open { block: bush });
+        assert_eq!(game.world.block(bush), Block::BerryBush1);
+        assert!(!game.items.is_empty());
+        game.act(0, ToServer::Open { block: bush });
+        assert_eq!(game.world.block(bush), Block::BerryBush1);
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

@@ -2059,6 +2059,9 @@ fn shapes_are_drawn() {
         (0, 20, -1, Block::CarvedPumpkin.facing_to(IVec3::Z)),
         (-1, 20, -1, Block::JackOLantern.facing_to(IVec3::Z)),
         (-1, 20, -2, Block::GoldBlock),
+        (-1, 21, -2, Block::BerryBush1),
+        (0, 21, -1, Block::BerryBush2),
+        (1, 21, -1, Block::BerryBush3),
         (0, 20, -3, Block::DiamondBlock),
         (2, 20, -8, Block::Fence),
         (2, 20, -10, Block::GlassPane),
@@ -2162,7 +2165,7 @@ fn shapes_are_drawn() {
     let lines = ["Bob joined", &long, "<Bob> nice house!"];
     hud::chat(&mut ui, &lines, Some("/give oak log 20"));
     let items = [
-        Block::StoneSlab,
+        Block::SweetBerries,
         Block::PlankSlab,
         Block::CobblestoneStairs,
         Block::SandstoneStairs,

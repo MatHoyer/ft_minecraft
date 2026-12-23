@@ -67,6 +67,8 @@ pub struct Player {
     pub fire: f64,
     /// Seconds before the next wound from fire, lava or water.
     until_wound: f64,
+    /// Where they were when thorns last hurt them, or could.
+    pricked_at: DVec3,
     /// Seconds of air left.
     breath: f64,
     /// The last bubbles and fire they were told about.
@@ -122,6 +124,7 @@ impl Player {
             is_rising: false,
             fire: 0.0,
             until_wound: 0.0,
+            pricked_at: saved.position,
             breath: SECONDS_OF_BREATH,
             shown_air: (BUBBLES, false),
             until_monster: SECONDS_OF_PEACE,
@@ -208,7 +211,25 @@ impl Player {
         self.travel.is_none() && is_in_end && away < 500.0
     }
 
-    /// Fire, lava, water and withers. Returns how much they hurt.
+    /// By a cactus beside or under them, or a bush where they move.
+    fn is_stung(&mut self, world: &World) -> bool {
+        const REACH: f64 = 0.36;
+        let place = self.body.position;
+        let moved = place.distance(self.pricked_at) > 0.02;
+        if self.body.in_bush && moved {
+            self.pricked_at = place;
+            return true;
+        }
+        let sides = [DVec3::X, DVec3::NEG_X, DVec3::Z, DVec3::NEG_Z];
+        let is_cactus = |at: DVec3| world.block(at.floor().as_ivec3()) == Block::Cactus;
+        is_cactus(place - DVec3::Y * 0.1)
+            || sides.into_iter().any(|side| {
+                let beside = place + side * REACH;
+                is_cactus(beside + DVec3::Y * 0.2) || is_cactus(beside + DVec3::Y * 1.5)
+            })
+    }
+
+    /// Fire, lava, water, thorns and withers. Returns how much they hurt.
     pub fn endure(&mut self, world: &World, seconds: f64) -> u8 {
         self.body.soak(world);
         if self.creative {
@@ -245,6 +266,7 @@ impl Player {
             (true, ..) => (4, 0.5),
             (_, true, _) => (2, 1.0),
             (.., true) => (1, 1.0),
+            _ if self.is_stung(world) => (1, 0.5),
             _ => return withered,
         };
         if self.until_wound > 0.0 {

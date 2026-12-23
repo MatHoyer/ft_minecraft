@@ -31,6 +31,7 @@ const DRAFT: f64 = 0.12;
 const WATER_SLOWDOWN: f64 = 0.7;
 /// Of webs.
 const WEB_SLOWDOWN: f64 = 0.2;
+const BUSH_SLOWDOWN: f64 = 0.4;
 const WEB_SPEED: f64 = 1.0;
 /// Bigger moves are cut into pieces, or they would jump over walls.
 const MAX_STEP: f64 = 0.4;
@@ -53,6 +54,7 @@ pub struct Body {
     pub in_lava: bool,
     pub on_ladder: bool,
     pub in_web: bool,
+    pub in_bush: bool,
     /// Walked into a wall during the last move.
     pub blocked: bool,
 }
@@ -92,6 +94,7 @@ impl Body {
             in_lava: false,
             on_ladder: false,
             in_web: false,
+            in_bush: false,
             blocked: false,
         }
     }
@@ -111,6 +114,7 @@ impl Body {
             block => block,
         };
         self.on_ladder = ladder.base() == Block::Ladder;
+        self.in_bush = world.block(feet).has_thorns();
         self.in_web = [block, world.block(feet)].contains(&Block::Cobweb);
         middle
     }
@@ -141,6 +145,10 @@ impl Body {
         if in_web {
             motion.walk *= WEB_SLOWDOWN;
             motion.glide = None;
+        }
+
+        if self.in_bush && !motion.fly {
+            motion.walk *= BUSH_SLOWDOWN;
         }
 
         // Quickly reach the wanted speed, but let knockback be felt.

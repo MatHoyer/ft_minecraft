@@ -575,6 +575,11 @@ impl Game {
                     }
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if let Some(count) = kind.berries() {
+                    let count = count + self.luck() % 2;
+                    self.set_block(block, Block::BerryBush1);
+                    self.drop(Block::SweetBerries, count, block.as_dvec3() + 0.5);
+                    self.make_noise(Noise::Eat {}, block.as_dvec3() + 0.5);
                 } else if kind.is_fence() {
                     self.use_fence(index, block);
                 } else if kind.base() == Block::Jukebox {

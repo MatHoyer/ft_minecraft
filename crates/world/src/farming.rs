@@ -5,7 +5,7 @@ use glam::IVec3;
 use crate::{Block, Tool, World};
 
 /// From just planted to ripe.
-const CROPS: [&[Block]; 5] = {
+const CROPS: [&[Block]; 6] = {
     use Block::*;
     [
         &[
@@ -22,6 +22,7 @@ const CROPS: [&[Block]; 5] = {
         &[MelonStem0, MelonStem1, MelonStem2, MelonStem3],
         &[NetherWartStage0, NetherWartStage1, NetherWartStage2],
         &[PumpkinStem0, PumpkinStem1, PumpkinStem2, PumpkinStem3],
+        &[BerryBush0, BerryBush1, BerryBush2, BerryBush3],
     ]
 };
 
@@ -79,8 +80,30 @@ impl Block {
         CROPS[3].contains(&self)
     }
 
+    /// Of sweet berries.
+    pub fn is_bush(self) -> bool {
+        CROPS[5].contains(&self)
+    }
+
+    /// It stings, and slows down.
+    pub fn has_thorns(self) -> bool {
+        self.is_bush() && self != Self::BerryBush0
+    }
+
+    /// Of a bush: how many berries can be taken, at least.
+    pub fn berries(self) -> Option<u32> {
+        match self {
+            Self::BerryBush2 => Some(1),
+            Self::BerryBush3 => Some(2),
+            _ => None,
+        }
+    }
+
     /// Whether a crop can grow on it.
     pub fn feeds(self, crop: Self) -> bool {
+        if crop.is_bush() {
+            return self.is_farmland() || self.can_be_tilled() || self == Self::Mud;
+        }
         match crop.is_wart() {
             true => self == Self::SoulSand,
             false => self.is_farmland(),
@@ -96,6 +119,7 @@ impl Block {
             Self::PumpkinSeeds => Some(Self::PumpkinStem0),
             Self::NetherWart => Some(Self::NetherWartStage0),
             Self::CocoaBeans => Some(Self::CocoaGreen),
+            Self::SweetBerries => Some(Self::BerryBush0),
             _ => None,
         }
     }
@@ -175,6 +199,10 @@ impl Block {
             _ if CROPS[4].contains(&self) => [(PumpkinSeeds, 1 + luck % 2), (Air, 0)],
             NetherWartStage2 => [(NetherWart, 2 + luck % 3), (Air, 0)],
             _ if self.is_wart() => [(NetherWart, 1), (Air, 0)],
+            _ if self.is_bush() => match self.berries() {
+                Some(count) => [(SweetBerries, count + luck % 2), (Air, 0)],
+                None => [(Air, 0); 2],
+            },
             _ if CROPS[1].contains(&self) => [(Carrot, 1), (Air, 0)],
             _ if is_ripe => [(Wheat, 1), (Seeds, 1 + luck % 3)],
             _ if self.is_crop() => [(Seeds, 1), (Air, 0)],
@@ -246,6 +274,20 @@ mod tests {
             }
             assert_eq!(pod.grown(), None);
         }
+    }
+
+    #[test]
+    fn bushes_give_berries_and_grow_on_grass() {
+        let bush = Block::SweetBerries.planted().unwrap();
+        assert!(Block::Grass.feeds(bush) && !Block::Stone.feeds(bush));
+        assert!(!Block::Grass.feeds(Block::WheatStage0));
+        assert!(!bush.has_thorns() && !bush.is_used_by_hand());
+        let ripe = std::iter::successors(Some(bush), |bush| bush.grown()).last();
+        assert_eq!(ripe, Some(Block::BerryBush3));
+        let ripe = Block::BerryBush3;
+        assert!(ripe.has_thorns() && ripe.is_used_by_hand() && ripe.is_plant());
+        let berries = ripe.harvest(Block::Air, 1).unwrap()[0];
+        assert_eq!(berries, (Block::SweetBerries, 3));
     }
 
     #[test]

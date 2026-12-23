@@ -1019,11 +1019,16 @@ pub enum Block {
     PhantomMembrane,
     SlowFallingPotion,
     SplashSlowFallingPotion,
+    SweetBerries,
+    BerryBush0,
+    BerryBush1,
+    BerryBush2,
+    BerryBush3,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 1013] = {
+    pub const ALL: [Self; 1018] = {
         use Block::*;
         [
             Air,
@@ -2039,6 +2044,11 @@ impl Block {
             PhantomMembrane,
             SlowFallingPotion,
             SplashSlowFallingPotion,
+            SweetBerries,
+            BerryBush0,
+            BerryBush1,
+            BerryBush2,
+            BerryBush3,
         ]
     };
 
@@ -2260,7 +2270,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::SplashSlowFallingPotion),
+            Some(&Block::BerryBush3),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
