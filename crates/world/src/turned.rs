@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 33] = {
+const TURNED: [[Block; 4]; 35] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -125,6 +125,8 @@ const TURNED: [[Block; 4]; 33] = {
             JackOLanternNorth,
             JackOLanternWest,
         ],
+        [Sign, SignEast, SignNorth, SignWest],
+        [WallSign, WallSignEast, WallSignNorth, WallSignWest],
     ]
 };
 
@@ -212,6 +214,7 @@ impl Block {
             SandstoneStairsTop => SandstoneStairs,
             OpenGate => FenceGate,
             WallTorch => Torch,
+            WallSign => Sign,
             base => base,
         }
     }
@@ -246,6 +249,10 @@ impl Block {
         }
     }
 
+    pub fn is_sign(self) -> bool {
+        self.base() == Self::Sign
+    }
+
     /// Drawn with a few boxes, not as a cube.
     pub fn is_model(self) -> bool {
         self.is_on_floor()
@@ -253,6 +260,7 @@ impl Block {
             || self.is_hung()
             || self.is_piston()
             || self.is_piston_head()
+            || self.is_sign()
             || matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal)
     }
 }

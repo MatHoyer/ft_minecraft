@@ -419,11 +419,19 @@ pub enum Block {
     FishingRod,
     RawFish,
     CookedFish,
+    Sign,
+    SignEast,
+    SignNorth,
+    SignWest,
+    WallSign,
+    WallSignEast,
+    WallSignNorth,
+    WallSignWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 415] = {
+    pub const ALL: [Self; 423] = {
         use Block::*;
         [
             Air,
@@ -841,6 +849,14 @@ impl Block {
             FishingRod,
             RawFish,
             CookedFish,
+            Sign,
+            SignEast,
+            SignNorth,
+            SignWest,
+            WallSign,
+            WallSignEast,
+            WallSignNorth,
+            WallSignWest,
         ]
     };
 
@@ -948,6 +964,7 @@ impl Block {
             Purpur | PurpurPillar => 1.5,
             EndRod => 0.0,
             ShulkerBox => 2.0,
+            Sign => 1.0,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
@@ -1004,7 +1021,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::CookedFish),
+            Some(&Block::WallSignWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

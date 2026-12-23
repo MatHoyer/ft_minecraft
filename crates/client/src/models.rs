@@ -6,11 +6,12 @@ use world::{Block, FACINGS, World};
 
 use crate::{
     creatures::Creature,
+    font,
     gpu::{self, PipelineOptions, SURFACE_TARGETS},
     lamp_light::Light,
     mesh::FACES,
     particles::Particle,
-    textures::{ARMOR_COLORS, Skin, block_layer, item_pixels},
+    textures::{ARMOR_COLORS, Skin, block_layer, item_pixels, letter_layer},
 };
 
 #[repr(C)]
@@ -224,6 +225,89 @@ impl Boxes {
         if is_head {
             let white = Skin::White.layer();
             part([-0.4, 0.5, 0.02], [0.4, 0.66, 0.44], white);
+        }
+    }
+
+    /// On its foot, or on the wall behind it. `text` is what it says.
+    pub fn sign(
+        &mut self,
+        block: Block,
+        place: IVec3,
+        text: &str,
+        camera_chunk_corner: DVec3,
+        light: Light,
+    ) {
+        /// Of a pixel of a letter.
+        const PIXEL: f32 = 0.0098;
+        let middle = place.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+        let turn = block.turn().unwrap_or(0) as f32;
+        let transform = Mat4::from_translation((middle - camera_chunk_corner).as_vec3())
+            * Mat4::from_rotation_y(turn * std::f32::consts::FRAC_PI_2);
+        let planks = block_layer(Block::Planks, IVec3::Y);
+        let look = Look {
+            front: planks,
+            rest: planks,
+            tint: NO_TINT,
+            light,
+        };
+        let (bottom, back) = match block.is_hung() {
+            true => (0.27, -0.5),
+            false => (0.5, -0.04),
+        };
+        let front = back + 0.08;
+        let (min, max) = (
+            Vec3::new(-0.48, bottom, back),
+            Vec3::new(0.48, bottom + 0.48, front),
+        );
+        // Plain, or the letters would be hard to read.
+        let white = Skin::White.layer();
+        let board = Look {
+            front: white,
+            rest: white,
+            tint: [122, 78, 34],
+            light,
+        };
+        self.part(transform, min, max, board);
+        if !block.is_hung() {
+            let (min, max) = (
+                Vec3::new(-0.04, 0.0, -0.035),
+                Vec3::new(0.04, bottom, 0.035),
+            );
+            self.part(transform, min, max, look);
+        }
+        let (width, height) = (font::LETTER_WIDTH as f32, font::LETTER_HEIGHT as f32);
+        let normal = transform.transform_vector3(Vec3::Z).to_array();
+        for (row, line) in text.lines().enumerate() {
+            let top = bottom + 0.45 - row as f32 * 11.0 * PIXEL;
+            // The last pixel of a letter is empty.
+            let left = -(line.len() as f32 * width - 1.0) / 2.0 * PIXEL;
+            for (i, letter) in line
+                .chars()
+                .enumerate()
+                .filter(|(_, letter)| *letter != ' ')
+            {
+                let layer = letter_layer(letter);
+                let corner = |right: f32, down: f32| Vertex {
+                    position: transform
+                        .transform_point3(Vec3::new(
+                            left + (i as f32 + right) * width * PIXEL,
+                            top - down * height * PIXEL,
+                            front + 0.003,
+                        ))
+                        .to_array(),
+                    normal,
+                    uv: [right * width / 16.0, down * height / 16.0],
+                    texture: layer as u32 | (light.lamp as u32) << 16,
+                    tint_and_sky: [24, 18, 14, light.sky],
+                };
+                let [a, b, c, d] = [
+                    corner(0.0, 1.0),
+                    corner(1.0, 1.0),
+                    corner(1.0, 0.0),
+                    corner(0.0, 0.0),
+                ];
+                self.vertices.extend([a, b, c, a, c, d]);
+            }
         }
     }
 

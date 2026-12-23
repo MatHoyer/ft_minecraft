@@ -3,7 +3,7 @@
 use protocol::{
     ARMOR_START, CARRIED_SLOT, CHEST_SLOTS, CHEST_START, FORGED_SLOTS, FURNACE_START, Forged,
     GRID_START, HAND_SLOTS, INVENTORY_SLOTS, MAX_HEALTH, OUTSIDE, Offer, RESULT_SLOT, SHOWN_SLOTS,
-    Stack, forge,
+    SIGN_LETTERS, SIGN_LINES, Stack, forge,
 };
 
 use world::{Block, Effects};
@@ -674,6 +674,38 @@ pub fn chat(ui: &mut Ui, lines: &[&str], typed: Option<&str>) {
     for (i, row) in rows.iter().rev().take(LINES).enumerate() {
         ui.label(2.0, bottom - i as f32 * LINE, row);
     }
+}
+
+/// The sign we are writing on.
+pub fn sign(ui: &mut Ui, text: &str) {
+    const LINE: f32 = 11.0;
+    let width = SIGN_LETTERS as f32 * font::LETTER_WIDTH as f32 + 12.0;
+    let height = SIGN_LINES as f32 * LINE + 8.0;
+    let (left, top) = (
+        ((ui.width - width) / 2.0).floor(),
+        ((ui.height - height) / 2.0).floor(),
+    );
+    ui.rectangle(
+        left - 2.0,
+        top - 2.0,
+        width + 4.0,
+        height + 4.0,
+        [70, 50, 30, 255],
+    );
+    ui.rectangle(left, top, width, height, [178, 142, 92, 255]);
+    let count = text.split('\n').count();
+    for (i, line) in text.split('\n').enumerate() {
+        let line_width = text_width(line);
+        let x = (left + (width - line_width) / 2.0).floor();
+        let y = top + 5.0 + i as f32 * LINE;
+        ui.text(x, y, line, [30, 22, 16, 255]);
+        if i + 1 == count {
+            ui.text(x + line_width, y, "_", [30, 22, 16, 255]);
+        }
+    }
+    let hint = "Enter: next line, Escape: done";
+    let x = ((ui.width - text_width(hint)) / 2.0).floor();
+    ui.label(x, top + height + 6.0, hint);
 }
 
 pub fn message(ui: &mut Ui, text: &str) {

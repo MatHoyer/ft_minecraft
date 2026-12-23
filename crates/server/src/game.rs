@@ -8,6 +8,7 @@ mod golems;
 mod guards;
 mod outer_end;
 mod potions;
+mod signs;
 mod trees;
 
 use std::collections::{HashMap, HashSet};
@@ -118,6 +119,7 @@ pub struct Game {
     stands: HashMap<IVec3, Stand>,
     chests: HashMap<IVec3, Vec<Stack>>,
     boxes: Boxes,
+    signs: HashMap<IVec3, String>,
     /// The lowest corner of each one to the Nether.
     portals: Vec<IVec3>,
     dragon: Option<Dragon>,
@@ -197,6 +199,7 @@ impl Game {
             stands: save.load_stands(),
             chests: save.load_chests(),
             boxes: save.load_boxes(),
+            signs: save.load_signs(),
             portals: save.load_portals(),
             dragon: None,
             dragon_health: fight.health,
@@ -355,6 +358,7 @@ impl Game {
                 self.follow_rower(index, None);
             }
             ToServer::Steer { yaw } => self.follow_rower(index, Some(yaw)),
+            ToServer::Write { block, text } => self.write_sign(index, block, &text),
             ToServer::Leave {} => self.step_out(index),
             ToServer::Break { block } => {
                 let kind = self.world.block(block);
@@ -449,6 +453,8 @@ impl Game {
                     self.lie_down(index, block);
                 } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
                     self.switch(block);
+                } else if kind.is_sign() {
+                    self.ask_sign(index, block);
                 } else if kind == Block::EnchantingTable {
                     player.pockets.window = Window::Enchant(block);
                     self.show_enchantings(index, block);
@@ -972,6 +978,8 @@ impl Game {
             }
             if block == Block::ShulkerBox {
                 self.open_box(index, slot, position);
+            } else if block == Block::Sign {
+                self.ask_sign(index, position);
             }
             self.wake_golem(position);
             if block == Block::Fire {
@@ -1372,6 +1380,9 @@ impl Game {
             && let Some(stand) = self.stands.remove(&position)
         {
             self.empty(position, stand.slots.into());
+        }
+        if !block.is_sign() {
+            self.signs.remove(&position);
         }
         if before == Block::ShulkerBox && block != before {
             let boxed = self.close_box(position);
@@ -2782,7 +2793,8 @@ impl Game {
     }
 
     fn send_columns(&mut self) {
-        for player in &mut self.players {
+        let mut shown = Vec::new();
+        for (index, player) in self.players.iter_mut().enumerate() {
             let center = column_of(player.body.position);
             let far: Vec<IVec2> = player
                 .sent
@@ -2803,6 +2815,7 @@ impl Game {
                             position,
                             column: column.clone(),
                         });
+                        shown.push((index, position));
                     }
                 } else if !self.pool.is_full() && self.generating.insert(position) {
                     let generator = self.generator;
@@ -2810,6 +2823,9 @@ impl Game {
                         .run(move || (position, generator.column(position)));
                 }
             }
+        }
+        for (index, column) in shown {
+            self.show_signs(index, column);
         }
     }
 
@@ -2878,6 +2894,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_boxes(&self.boxes) {
             log::error!("cannot save the boxes: {error}");
+        }
+        if let Err(error) = self.save.save_signs(&self.signs) {
+            log::error!("cannot save the signs: {error}");
         }
         if let Err(error) = self.save.save_boats(&self.boats) {
             log::error!("cannot save the boats: {error}");

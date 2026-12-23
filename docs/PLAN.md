@@ -89,6 +89,7 @@ Part 6, a richer world:
 35. [x] Shulkers, and their boxes
 36. [x] Boats, for two
 37. [x] Fishing
+38. [x] Signs
 
 ## Rules
 

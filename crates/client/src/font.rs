@@ -50,6 +50,11 @@ pub fn cell(letter: char) -> u32 {
     }
 }
 
+/// Of the ones we can draw, in the order of cells.
+pub fn letters() -> impl Iterator<Item = &'static [u8; 5]> {
+    LETTERS.iter()
+}
+
 /// All cells side by side, one byte per pixel.
 pub fn image() -> Vec<u8> {
     let width = CELLS * LETTER_WIDTH;

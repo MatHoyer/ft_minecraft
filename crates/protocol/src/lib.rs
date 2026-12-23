@@ -91,6 +91,8 @@ wire! {
         Steer { yaw: f32 },
         /// Gets out of the boat.
         Leave { },
+        /// On a sign.
+        Write { block: IVec3, text: String },
         /// To everyone, or a command after a `/`.
         Say { text: String },
         /// Before joining, if the player typed one.
@@ -105,6 +107,10 @@ wire! {
         Column { position: IVec2, column: Column },
         Unload { position: IVec2 },
         Block { position: IVec3, block: Block },
+        /// What a sign says.
+        Sign { position: IVec3, text: String },
+        /// They may write on this one now.
+        AskSign { position: IVec3 },
         /// Everything that moves around the player.
         Entities { entities: Vec<Entity> },
         /// SHOWN_SLOTS of them.
@@ -265,6 +271,18 @@ wire! {
     }
 }
 
+pub const SIGN_LINES: usize = 4;
+pub const SIGN_LETTERS: usize = 15;
+
+/// What fits on a sign.
+pub fn sign_text(text: &str) -> String {
+    let lines = text.split('\n').take(SIGN_LINES).map(|line| {
+        let letters = line.chars().filter(|letter| (' '..='~').contains(letter));
+        letters.take(SIGN_LETTERS).collect::<String>()
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
 /// How far from the middle of a boat its first or second passenger sits.
 pub fn seat(yaw: f32, is_first: bool) -> DVec3 {
     let ahead = if is_first { 0.1 } else { -0.65 };
@@ -284,6 +302,13 @@ mod tests {
         let mut bytes = Vec::new();
         send(&mut bytes, message).unwrap();
         receive(&mut bytes.as_slice(), MAX_SERVER_MESSAGE).unwrap()
+    }
+
+    #[test]
+    fn signs_only_have_what_fits() {
+        assert_eq!(sign_text("Bob's\nhouse"), "Bob's\nhouse");
+        assert_eq!(sign_text("a line that is too long\n"), "a line that is \n");
+        assert_eq!(sign_text("1\n2\n\u{e9}\t3\n4\n5\n6"), "1\n2\n3\n4");
     }
 
     #[test]

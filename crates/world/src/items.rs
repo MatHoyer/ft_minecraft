@@ -44,7 +44,7 @@ impl Block {
             Self::Shears | Self::Bow | Self::Elytra | Self::ShulkerBox | Self::Boat => 1,
             Self::FishingRod => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
-            Self::EnderPearl | Self::Bucket => 16,
+            Self::EnderPearl | Self::Bucket | Self::Sign => 16,
             _ if self.is_bottled() => 1,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
@@ -95,7 +95,7 @@ impl Block {
             | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur | BrewingStand
             | EndStoneBrick | PurpurPillar | ShulkerBox => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
-            | Bookshelf | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
+            | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
