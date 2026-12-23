@@ -3,7 +3,10 @@ use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
 use world::{Block, Effect, Tool};
 
-use crate::gpu::{self, Resource};
+use crate::{
+    font,
+    gpu::{self, Resource},
+};
 
 const SIZE: u32 = 16;
 const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
@@ -191,10 +194,15 @@ pub fn block_layer(block: Block, out: IVec3) -> u16 {
     PAINTED.layers[block as usize][side as usize]
 }
 
+/// The layer of a letter: in the top left corner, `LETTER_WIDTH` pixels wide.
+pub fn letter_layer(letter: char) -> u16 {
+    (PAINTED.images.len() + Skin::ALL.len()) as u16 + font::cell(letter) as u16
+}
+
 /// What we ask of the graphics card: by default it only takes 256 images.
 pub fn limits() -> wgpu::Limits {
     let defaults = wgpu::Limits::default();
-    let images = (PAINTED.images.len() + Skin::ALL.len()) as u32;
+    let images = (PAINTED.images.len() + Skin::ALL.len() + font::letters().count()) as u32;
     wgpu::Limits {
         max_texture_array_layers: images.max(defaults.max_texture_array_layers),
         ..defaults
@@ -236,9 +244,17 @@ fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
                 Some(stage) => paint(&|x, y| paint_cracks(stage, x, y)),
                 None => paint(&|x, y| opaque(paint_skin(skin, x, y))),
             });
+    let letters = font::letters().map(|columns| {
+        paint(&|x, y| {
+            let is_ink = columns
+                .get(x as usize)
+                .is_some_and(|c| y < 8 && c >> y & 1 == 1);
+            [255, 255, 255, is_ink as u8 * 255]
+        })
+    });
     let mut pixels: Vec<u8> = Vec::new();
     let mut layers = 0;
-    for mut image in PAINTED.images.iter().cloned().chain(skins) {
+    for mut image in PAINTED.images.iter().cloned().chain(skins).chain(letters) {
         layers += 1;
         pixels.extend(image.as_flattened());
         // Smaller and smaller copies, used far away. Without them the ground flickers.
@@ -322,6 +338,19 @@ fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
 
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     use Block::*;
+    if block.is_sign() {
+        let is_board = (2..10).contains(&y) && (1..15).contains(&x);
+        let is_line = (y == 4 || y == 7) && (3..13).contains(&x);
+        let is_post = (7..9).contains(&x) && y >= 10;
+        let light = if is_line { 0.6 } else { 1.0 };
+        let color = rough(shade([178, 142, 92], light), x, y, 0.12);
+        return [
+            color[0],
+            color[1],
+            color[2],
+            (is_board || is_post) as u8 * 255,
+        ];
+    }
     if block == Anvil && side != Side::Around {
         return opaque(rough([74, 74, 80], x, y, 0.12));
     }

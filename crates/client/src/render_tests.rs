@@ -1209,6 +1209,10 @@ fn shapes_are_drawn() {
         (-3, 20, -4, Block::BrewingStand),
         (-3, 20, -5, Block::Melon),
         (2, 20, -1, Block::ShulkerBox),
+        (3, 20, -2, Block::Sign),
+        (4, 20, -2, Block::Sign.facing_to(IVec3::NEG_X)),
+        (0, 21, -5, Block::Air),
+        (-1, 21, -5, Block::WallSign),
         (1, 20, -1, Block::Pumpkin),
         (0, 20, -1, Block::CarvedPumpkin.facing_to(IVec3::Z)),
         (-1, 20, -1, Block::JackOLantern.facing_to(IVec3::Z)),
@@ -1228,6 +1232,11 @@ fn shapes_are_drawn() {
     let mut boxes = Boxes::default();
     let corner = camera.chunk_corner();
     for (place, block) in terrain.models() {
+        if block.is_sign() {
+            let text = "Alice's house\nabcgjpqy ABC 09\n!?&#+-=/\nmind the gap :)";
+            boxes.sign(block, place, text, corner, Light::DAY);
+            continue;
+        }
         let turn = block.turn().unwrap_or(0);
         boxes.furniture(block, turn, place, corner, Light::DAY);
     }
@@ -1245,9 +1254,10 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::FenceGate,
         Block::Ladder,
-        Block::BrewingStand,
+        Block::Sign,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
+    hud::sign(&mut ui, "Bob's house\nkeep o");
     render_with(
         &device,
         &queue,

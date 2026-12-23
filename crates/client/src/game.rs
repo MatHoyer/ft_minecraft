@@ -1,12 +1,12 @@
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     time::{Duration, Instant},
 };
 
-use glam::{DVec3, IVec3, Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat4, Vec3, Vec3Swizzles};
 use protocol::{
     Click, HAND_SLOTS, INVENTORY_SLOTS, LONGEST_TEXT, MAX_HEALTH, NO_TARGET, Noise, Offer, REACH,
-    Stack, ToClient, ToServer,
+    SIGN_LINES, Stack, ToClient, ToServer, sign_text,
 };
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, Body, DAY_SECONDS, Effects, Hit, MORNING, Power, Realm};
@@ -44,6 +44,8 @@ const TIME_OF_CHAT: Duration = Duration::from_secs(10);
 const MOST_LINES: usize = 50;
 /// Doors and beds are not drawn further than this.
 const MODEL_DISTANCE: f64 = 96.0;
+/// The letters of signs are too small further than this.
+const READING_DISTANCE: f64 = 32.0;
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
 
 /// The inventory screen.
@@ -92,6 +94,10 @@ pub struct Game {
     chat: VecDeque<(String, Instant)>,
     /// What we are writing to them.
     typed: Option<String>,
+    /// The sign we are writing on, and what we wrote.
+    writing: Option<(IVec3, String)>,
+    /// What they say.
+    signs: HashMap<IVec3, String>,
     health: u8,
     food: u8,
     /// Air left under water, out of 10.
@@ -151,6 +157,8 @@ impl Game {
             message: (String::new(), 0.0),
             chat: VecDeque::new(),
             typed: None,
+            writing: None,
+            signs: HashMap::new(),
             health: MAX_HEALTH,
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
@@ -320,13 +328,27 @@ impl Game {
         match message {
             ToClient::Welcome { .. } => {}
             ToClient::Goodbye { reason } => self.lost = Some(reason),
-            ToClient::Column { position, column } => self.terrain.insert(position, column),
+            ToClient::Column { position, column } => {
+                self.terrain.insert(position, column);
+                // What they say comes next.
+                self.signs
+                    .retain(|place, _| world::split(*place).0.xz() != position);
+            }
+            ToClient::Sign { position, text } => _ = self.signs.insert(position, text),
+            ToClient::AskSign { position } => {
+                self.release_everything();
+                let text = self.signs.get(&position).cloned().unwrap_or_default();
+                self.writing = Some((position, text));
+            }
             ToClient::Unload { position } => self.terrain.remove(chunks, position),
             ToClient::Block { position, block } => {
                 let before = self.terrain.world.block(position);
                 if before.is_breakable() && !block.is_breakable() {
                     self.particles
                         .burst(position, before, self.light_at(position.as_dvec3()));
+                }
+                if !block.is_sign() {
+                    self.signs.remove(&position);
                 }
                 self.terrain.set_block(position, block);
             }
@@ -700,7 +722,7 @@ impl Game {
     }
 
     pub fn mouse_button(&mut self, button: MouseButton, pressed: bool) {
-        if pressed && self.typed.is_none() {
+        if pressed && !self.is_typing() {
             self.held_button = Some(button);
             self.until_action = 0.0;
         } else if self.held_button == Some(button) {
@@ -876,7 +898,7 @@ impl Game {
     }
 
     pub fn is_typing(&self) -> bool {
-        self.typed.is_some()
+        self.typed.is_some() || self.writing.is_some()
     }
 
     pub fn start_typing(&mut self, text: &str) {
@@ -885,6 +907,24 @@ impl Game {
     }
 
     pub fn type_key(&mut self, key: KeyCode, text: Option<&str>) {
+        if let Some((block, sign)) = &mut self.writing {
+            let is_full = sign.split('\n').count() == SIGN_LINES;
+            match key {
+                KeyCode::Enter | KeyCode::NumpadEnter if !is_full => sign.push('\n'),
+                KeyCode::Escape | KeyCode::Enter | KeyCode::NumpadEnter => {
+                    let (block, text) = (*block, std::mem::take(sign));
+                    self.writing = None;
+                    self.connection.send(ToServer::Write { block, text });
+                }
+                KeyCode::Backspace => _ = sign.pop(),
+                _ => {
+                    let letters = text.unwrap_or("").chars().map(without_accent);
+                    sign.extend(letters.filter(|letter| (' '..='~').contains(letter)));
+                    *sign = sign_text(sign);
+                }
+            }
+            return;
+        }
         let Some(typed) = &mut self.typed else {
             return;
         };
@@ -955,6 +995,15 @@ impl Game {
                 let light = self.light_at(place.as_dvec3());
                 if block.is_circuit() {
                     boxes.circuit(&self.terrain.world, place, corner, light);
+                    continue;
+                }
+                if block.is_sign() {
+                    let text = self
+                        .signs
+                        .get(&place)
+                        .filter(|_| distance < READING_DISTANCE);
+                    let text = text.map_or("", String::as_str);
+                    boxes.sign(block, place, text, corner, light);
                     continue;
                 }
                 boxes.furniture(block, turn, place, corner, light);
@@ -1042,7 +1091,9 @@ impl Game {
             }
             _ => {}
         }
-        if let Some(pockets) = &self.pockets {
+        if let Some((_, text)) = &self.writing {
+            hud::sign(&mut ui, text);
+        } else if let Some(pockets) = &self.pockets {
             let mouse = ui.to_big_pixels(pockets.mouse);
             let window = match pockets.window {
                 hud::Window::Anvil { .. } if self.player.creative => {

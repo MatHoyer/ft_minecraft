@@ -181,6 +181,7 @@ impl Block {
             && matches!(
                 self.flat(),
                 Self::WallTorch
+                    | Self::WallSign
                     | Self::WallLever
                     | Self::OnWallLever
                     | Self::WallStoneButton
@@ -194,6 +195,7 @@ impl Block {
     pub fn hung(self) -> Option<Self> {
         Some(match self {
             Self::Torch => Self::WallTorch,
+            Self::Sign => Self::WallSign,
             Self::RedstoneTorch => Self::WallRedstoneTorch,
             Self::Lever => Self::WallLever,
             Self::StoneButton => Self::WallStoneButton,

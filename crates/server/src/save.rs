@@ -267,6 +267,21 @@ impl Save {
         Boxes { last, full }
     }
 
+    pub fn save_signs(&self, signs: &HashMap<IVec3, String>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for (position, text) in signs {
+            position.write(&mut bytes);
+            text.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("signs"), &bytes)
+    }
+
+    pub fn load_signs(&self) -> HashMap<IVec3, String> {
+        let bytes = fs::read(self.folder.join("signs")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
+    }
+
     pub fn save_boats(&self, boats: &[Boat]) -> io::Result<()> {
         let mut bytes = Vec::new();
         for boat in boats {

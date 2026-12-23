@@ -67,7 +67,7 @@ impl Block {
 
     /// Lies on the ground, and goes away with it.
     pub fn needs_floor(self) -> bool {
-        self.is_plant() || self.is_on_floor()
+        self.is_plant() || self.is_on_floor() || self.flat() == Self::Sign
     }
 
     /// The flat parts of a circuit.
@@ -93,7 +93,7 @@ impl Block {
     pub fn is_used_by_hand(self) -> bool {
         matches!(
             self.base(),
-            Self::Door | Self::Bed | Self::Lever | Self::StoneButton | Self::FenceGate
+            Self::Door | Self::Bed | Self::Lever | Self::StoneButton | Self::FenceGate | Self::Sign
         )
     }
 
@@ -341,6 +341,7 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
         block.base(),
         Block::Chest
             | Block::ShulkerBox
+            | Block::Sign
             | Block::Door
             | Block::Bed
             | Block::EnchantingTable
