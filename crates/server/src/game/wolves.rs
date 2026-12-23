@@ -1,4 +1,5 @@
 //! Wolves: a bone or a few make one a friend, who follows and defends its owner.
+//! And cats, who like fish, and only follow.
 
 use glam::DVec3;
 use protocol::Noise;
@@ -22,7 +23,7 @@ const FAR: f64 = 3.5;
 const TOO_FAR: f64 = 12.0;
 
 impl Game {
-    /// The right button on a wolf.
+    /// The right button on a wolf or a cat.
     pub(super) fn pet(&mut self, index: usize, wolf: usize) {
         const TRIES: u32 = 3;
         let luck = self.luck();
@@ -30,13 +31,13 @@ impl Game {
         let wolf = &mut self.animals[wolf];
         let held = player.in_hand();
         let noise = if wolf.owner.is_empty() {
-            if held != Block::Bone || wolf.enemy.is_some() {
+            if held != wolf.kind.food() || wolf.enemy.is_some() {
                 return;
             }
             player.take_from_hand();
             if luck.is_multiple_of(TRIES) {
                 wolf.tame(&player.name);
-                Noise::Bark {}
+                wolf.call()
             } else {
                 Noise::Eat {}
             }
@@ -87,6 +88,19 @@ impl Game {
                 wolf.enemy = Some(attacker);
             } else if is_owner(&attacker_name) && !is_owner(&owner) && !is_guarded {
                 wolf.enemy = Some(target);
+            }
+        }
+    }
+
+    /// Wild cats only let those with fish come close.
+    pub(super) fn scare_cats(&mut self, people: &[(DVec3, Block)]) {
+        const SHY: f64 = 5.0;
+        let cats = self.animals.iter_mut();
+        for cat in cats.filter(|cat| cat.kind == AnimalKind::Cat && !cat.is_tame()) {
+            let place = cat.body.position;
+            let mut feared = people.iter().filter(|(_, held)| *held != cat.kind.food());
+            if let Some((someone, _)) = feared.find(|(at, _)| at.distance(place) < SHY) {
+                cat.avoid(*someone);
             }
         }
     }
@@ -152,9 +166,9 @@ impl Game {
         }
     }
 
-    /// Where the owner of this wolf is, when it has to join them.
+    /// Where the owner of this wolf or cat is, when it has to join them.
     pub(super) fn owner_to_join(&self, wolf: &Animal) -> Option<DVec3> {
-        if wolf.kind != AnimalKind::Wolf || wolf.owner.is_empty() || wolf.is_sitting {
+        if !wolf.kind.is_pet() || wolf.owner.is_empty() || wolf.is_sitting {
             return None;
         }
         let is_owner = |player: &&Player| player.name == wolf.owner && player.travel.is_none();
@@ -165,10 +179,10 @@ impl Game {
     }
 
     /// Those left behind appear next to their owner.
-    pub(super) fn bring_wolves(&mut self) {
+    pub(super) fn bring_pets(&mut self) {
         for index in 0..self.animals.len() {
             let wolf = &self.animals[index];
-            if wolf.kind != AnimalKind::Wolf || wolf.prey.is_some() {
+            if !wolf.kind.is_pet() || wolf.prey.is_some() {
                 continue;
             }
             let position = wolf.body.position;
@@ -355,6 +369,70 @@ mod tests {
         let wolves = game.animals.iter().filter(is_wolf).count();
         println!("{wolves} wolves in {} columns", forest.len());
         assert!((2..100).contains(&wolves));
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_cat_is_shy_then_ours_and_scares_creepers() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_cat_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        for x in 0..4 {
+            let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+            column[0] = Arc::new(Chunk::filled(Block::Stone));
+            game.world.columns.insert(IVec2::new(x, 0), column);
+        }
+        let place = DVec3::new(40.5, 32.0, 16.5);
+        let (outbox, _messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: place,
+            health: MAX_HEALTH,
+            inventory: vec![Stack::new(Block::Bone, 1), Stack::new(Block::RawFish, 60)],
+            home: None,
+            food: (20, 0.0),
+            experience: (0, 0),
+            creative: false,
+            effects: Effects::default(),
+        };
+        let steve = Player::new(1, "Steve".into(), outbox, saved);
+        game.players.push(steve);
+        let cat = Animal::new(50, AnimalKind::Cat, place + DVec3::X * 2.0).with_luck(3);
+        game.animals.push(cat);
+        let apart = |game: &Game| game.animals[0].body.position.distance(place);
+        for _ in 0..20 * 3 {
+            game.move_animals(0.05);
+        }
+        assert!(apart(&game) > 4.5, "{}", apart(&game));
+        // Fish brings it back.
+        game.act(0, ToServer::Hold { slot: 1 });
+        game.animals[0].body.position = place + DVec3::X * 6.0;
+        for _ in 0..20 * 6 {
+            game.move_animals(0.05);
+        }
+        assert!(apart(&game) < 2.0, "{}", apart(&game));
+        for _ in 0..60 {
+            if !game.animals[0].is_tame() {
+                game.act(0, ToServer::Use { target: 50 });
+            }
+        }
+        assert!(game.animals[0].is_tame() && game.animals[0].is_sitting);
+        let mut bytes = Vec::new();
+        game.animals[0].write(&mut bytes);
+        let copy = Animal::read(51, &mut bytes.as_slice()).unwrap();
+        assert_eq!((copy.owner.as_str(), copy.coat), ("Steve", 3));
+
+        // At night, a creeper comes until it sees the cat.
+        game.time = world::DAY_SECONDS * 0.75;
+        let start = place - DVec3::X * 12.0;
+        game.monsters
+            .push(Monster::new(900, MonsterKind::Creeper, start));
+        let closest = (0..20 * 15).map(|_| {
+            game.move_monsters(0.05);
+            game.monsters[0].body.position.distance(place)
+        });
+        let closest = closest.fold(f64::MAX, f64::min);
+        assert!((3.5..8.0).contains(&closest), "{closest}");
+        assert_eq!(game.players[0].health, MAX_HEALTH);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

@@ -559,10 +559,10 @@ impl Game {
                     return;
                 }
                 let kind = animal.kind;
-                if matches!(kind, AnimalKind::Wolf | AnimalKind::Horse) {
+                if kind.is_pet() || kind == AnimalKind::Horse {
                     let place = self.animals.iter().position(|a| a.id == target);
                     match place {
-                        Some(wolf) if kind == AnimalKind::Wolf => self.pet(index, wolf),
+                        Some(pet) if kind.is_pet() => self.pet(index, pet),
                         Some(horse) => self.touch_horse(index, horse),
                         None => {}
                     }
@@ -1765,6 +1765,13 @@ impl Game {
         if let Some(place) = golem.and_then(|place| self.floor_near(place.as_dvec3())) {
             let id = self.new_id();
             self.animals.push(Animal::new(id, AnimalKind::Golem, place));
+            for i in 0..3 {
+                let id = self.new_id();
+                let place = place + DVec3::X * i as f64;
+                let cat = Animal::new(id, AnimalKind::Cat, self.floor_near(place).unwrap_or(place));
+                let cat = cat.with_luck(self.luck());
+                self.animals.push(cat);
+            }
         }
         if !has_herd {
             return;
@@ -1805,7 +1812,8 @@ impl Game {
             .collect();
         self.guard(seconds);
         self.hunt(seconds);
-        self.bring_wolves();
+        self.bring_pets();
+        self.scare_cats(&lures);
         let mut acts = Vec::new();
         for index in 0..self.animals.len() {
             let animal = &self.animals[index];
@@ -2052,10 +2060,13 @@ impl Game {
         targets.extend(wolves.iter().map(|(_, place)| *place));
         let is_night = world::is_night(self.time);
         self.mind_stares();
+        let cats = self.animals.iter().filter(|a| a.kind == AnimalKind::Cat);
+        let cats: Vec<DVec3> = cats.map(|cat| cat.body.position).collect();
         let mut deeds = Vec::new();
         self.monsters.retain_mut(|monster| {
             let place = monster.body.position.floor().as_ivec3();
             let is_sunny = !is_night && self.world.sees_sky(place);
+            monster.mind_cats(&cats);
             let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
             let is_lost = monster.body.position.y < Realm::VOID;
             let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode);

@@ -395,6 +395,15 @@ fn creatures_and_broken_blocks_are_drawn() {
         young,
         loving: young,
     };
+    let cat = |coat, sitting| {
+        let species = Species::Cat {
+            coat,
+            tame: sitting,
+            sitting,
+            collar: Block::RedWool.color().unwrap() as u8,
+        };
+        animal(species, false)
+    };
     let wolf = |tame, sitting| {
         let species = Species::Wolf {
             tame,
@@ -444,6 +453,11 @@ fn creatures_and_broken_blocks_are_drawn() {
             held: Block::HealingPotion,
         },
         EntityKind::Witch { held: Block::Air },
+        cat(0, true),
+        cat(1, false),
+        cat(3, true),
+        cat(5, false),
+        cat(4, false),
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
@@ -456,6 +470,9 @@ fn creatures_and_broken_blocks_are_drawn() {
                     (i / 8) as f64 * 0.01 + (i / 11) as f64,
                     -4.0 - (i / 8) as f64 * 2.5 + moved,
                 )
+            } else if i > 20 {
+                // The cats, closer than everyone.
+                DVec3::new((i - 21) as f64 * 0.55 - 1.1, 0.35, -1.2 + moved)
             } else {
                 // The wolves, closer.
                 DVec3::new((i - 16) as f64 * 0.9 - 2.0, 0.0, -2.0 + moved)

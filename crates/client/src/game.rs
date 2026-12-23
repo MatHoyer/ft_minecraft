@@ -480,6 +480,7 @@ impl Game {
                     Noise::Roar {} => Effect::Roar,
                     Noise::Hum {} => Effect::Hum,
                     Noise::Cackle {} => Effect::Cackle,
+                    Noise::Meow {} => Effect::Meow,
                     Noise::Chime {} => Effect::Chime,
                     Noise::Splash {} => Effect::Swim,
                 };
