@@ -15,6 +15,8 @@ use crate::synth::{self, Effect, RATE};
 /// Sounds can't be heard further than this, in blocks.
 const HEARING: f64 = 40.0;
 const MUSIC_VOLUME: f32 = 0.2;
+/// Under everything else.
+const RAIN_VOLUME: f32 = 0.055;
 const SECONDS_OF_FADE: f32 = 4.0;
 const MAX_VOICES: usize = 48;
 
@@ -37,6 +39,9 @@ struct Mixer {
     voices: Vec<Voice>,
     songs: Vec<Song>,
     biome: Option<u8>,
+    rain: Song,
+    /// How loud it should be, up to 1.
+    wanted_rain: f32,
 }
 
 struct Voice {
@@ -64,6 +69,8 @@ impl Audio {
             voices: Vec::new(),
             songs: Vec::new(),
             biome: None,
+            rain: no_rain(),
+            wanted_rain: 0.0,
         }));
         // Tests are silent.
         let stream = (!cfg!(test))
@@ -108,6 +115,21 @@ impl Audio {
         }
     }
 
+    /// How loud it is now, up to 1.
+    pub fn rain(&self, volume: f32) {
+        if self._stream.is_none() {
+            return;
+        }
+        let mut mixer = lock(&self.mixer);
+        mixer.wanted_rain = volume;
+        if volume > 0.0 && mixer.rain.samples.is_empty() {
+            // It takes a moment, and the sound card waits for the mixer.
+            drop(mixer);
+            let samples = Arc::new(synth::rain());
+            lock(&self.mixer).rain.samples = samples;
+        }
+    }
+
     pub fn listen_from(&self, ears: DVec3, look: Vec3) {
         let mut mixer = lock(&self.mixer);
         mixer.ears = ears;
@@ -136,6 +158,15 @@ impl Audio {
     }
 }
 
+fn no_rain() -> Song {
+    Song {
+        biome: 0,
+        samples: Samples::default(),
+        progress: 0.0,
+        volume: 0.0,
+    }
+}
+
 /// If a thread crashed while holding it, the sounds are still fine to use.
 fn lock(mixer: &Mutex<Mixer>) -> MutexGuard<'_, Mixer> {
     mixer.lock().unwrap_or_else(|error| error.into_inner())
@@ -156,6 +187,14 @@ impl Mixer {
             song.volume += (wanted - song.volume).clamp(-step, step);
             let sample = read(&song.samples, song.progress) * song.volume * MUSIC_VOLUME;
             song.progress = (song.progress + speed) % song.samples.len() as f32;
+            ears = ears.map(|ear| ear + sample);
+        }
+        let rain = &mut self.rain;
+        if !rain.samples.is_empty() {
+            let step = 1.0 / rate;
+            rain.volume += (self.wanted_rain - rain.volume).clamp(-step, step);
+            let sample = read(&rain.samples, rain.progress) * rain.volume * RAIN_VOLUME;
+            rain.progress = (rain.progress + speed) % rain.samples.len() as f32;
             ears = ears.map(|ear| ear + sample);
         }
         for voice in &mut self.voices {
@@ -273,6 +312,8 @@ mod tests {
             voices: Vec::new(),
             songs: vec![song(1, 1.0), song(2, 0.0)],
             biome: Some(2),
+            rain: no_rain(),
+            wanted_rain: 0.0,
         };
         let half = (SECONDS_OF_FADE * 0.5 * 1000.0) as u32;
         for _ in 0..half {

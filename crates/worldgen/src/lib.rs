@@ -13,7 +13,7 @@ mod village;
 use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
-pub use biome::{Biome, Surface};
+pub use biome::{Biome, Fall, Surface};
 pub use city::City;
 pub use dungeon::Dungeon;
 pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};

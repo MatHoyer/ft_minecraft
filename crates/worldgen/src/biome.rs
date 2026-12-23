@@ -19,6 +19,41 @@ pub enum Biome {
     End,
 }
 
+/// What comes from the clouds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fall {
+    Nothing,
+    Rain,
+    Snow,
+}
+
+impl Biome {
+    pub const ALL: [Self; 11] = [
+        Self::Islands,
+        Self::Plains,
+        Self::Desert,
+        Self::Canyon,
+        Self::Savanna,
+        Self::Jungle,
+        Self::Swamp,
+        Self::SequoiaForest,
+        Self::Mountains,
+        Self::Nether,
+        Self::End,
+    ];
+
+    /// When it rains somewhere.
+    pub fn fall(self, y: i32) -> Fall {
+        /// A bit under the snow on the ground.
+        const COLD: i32 = 125;
+        match self {
+            Self::Desert | Self::Canyon | Self::Savanna | Self::Nether | Self::End => Fall::Nothing,
+            Self::Mountains if y > COLD => Fall::Snow,
+            _ => Fall::Rain,
+        }
+    }
+}
+
 /// The climate each land biome likes: (biome, temperature, humidity).
 const CLIMATES: [(Biome, f32, f32); 8] = [
     (Biome::Plains, 0.0, 0.0),

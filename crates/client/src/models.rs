@@ -1,6 +1,6 @@
 //! Everything made of boxes that move: players, monsters, items, our own hand.
 
-use glam::{DVec3, IVec3, Mat4, Vec3};
+use glam::{DVec3, IVec3, Mat4, Quat, Vec3};
 use protocol::{Armor, EntityKind, Species};
 use world::{Block, COLORS, FACINGS, World};
 
@@ -37,6 +37,16 @@ pub struct Boxes {
     vertices: Vec<Vertex>,
     /// How many of the first ones throw no shadow: our hand, and lines.
     without_shadow: usize,
+}
+
+/// Without an image.
+fn white(light: Light) -> Look {
+    Look {
+        front: Skin::White.layer(),
+        rest: Skin::White.layer(),
+        tint: NO_TINT,
+        light,
+    }
 }
 
 impl Boxes {
@@ -547,6 +557,48 @@ impl Boxes {
         };
         let layer = |out| block_layer(particle.block, out);
         self.add(transform, -half, half, layer, look);
+    }
+
+    /// Of rain, or a flake of snow.
+    pub fn raindrop(&mut self, place: DVec3, is_snow: bool, camera_chunk_corner: DVec3) {
+        let place = Mat4::from_translation((place - camera_chunk_corner).as_vec3());
+        let (half, tint) = if is_snow {
+            (Vec3::splat(0.035), [250, 250, 252])
+        } else {
+            (Vec3::new(0.007, 0.3, 0.007), [150, 172, 206])
+        };
+        self.part(
+            place,
+            -half,
+            half,
+            Look {
+                tint,
+                ..white(Light::DAY)
+            },
+        );
+    }
+
+    /// Lightning, from the clouds to there.
+    pub fn bolt(&mut self, place: DVec3, camera_chunk_corner: DVec3) {
+        const HEIGHT: f32 = 12.0;
+        let mut from = (place - camera_chunk_corner).as_vec3();
+        let look = Look {
+            tint: [226, 232, 255],
+            ..white(Light::FULL)
+        };
+        // Always the same for one place, or it would shake.
+        let mut luck = (place.x * 31.0 + place.z * 17.0) as i64 as u32;
+        for _ in 0..10 {
+            luck = luck.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let side = |shift: u32| (luck >> shift & 15) as f32 / 15.0 - 0.5;
+            let to = from + Vec3::new(side(8) * 7.0, HEIGHT, side(16) * 7.0);
+            let line = to - from;
+            let turn = Quat::from_rotation_arc(Vec3::Y, line.normalize());
+            let half = Vec3::new(0.3, line.length() / 2.0, 0.3);
+            let middle = Mat4::from_rotation_translation(turn, (from + to) / 2.0);
+            self.part(middle, -half, half, look);
+            from = to;
+        }
     }
 
     /// Our own arm, or what it holds. `swing` goes from 0 to 1 during a hit.

@@ -37,6 +37,7 @@ pub enum Effect {
     Cackle,
     Meow,
     Chime,
+    Thunder,
 }
 
 struct Random(u32);
@@ -91,7 +92,7 @@ fn loudness(effect: Effect) -> f32 {
         | Effect::Bleat
         | Effect::Moo
         | Effect::Moan => 0.16,
-        Effect::Hurt | Effect::Groan | Effect::Hiss => 0.18,
+        Effect::Hurt | Effect::Groan | Effect::Hiss | Effect::Thunder => 0.18,
         Effect::Roar => 0.3,
         Effect::Explosion => 0.4,
     }
@@ -109,6 +110,31 @@ pub fn effect(effect: Effect) -> Vec<f32> {
     let peak = samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
     let gain = loudness(effect) / peak.max(1e-6);
     samples.iter_mut().for_each(|sample| *sample *= gain);
+    samples
+}
+
+/// Rain on the ground. It loops.
+pub fn rain() -> Vec<f32> {
+    const SECONDS: f32 = 5.0;
+    /// The end fades into the start.
+    const BLEND: usize = RATE as usize / 2;
+    let mut random = Random(77);
+    let (mut low, mut soft) = (Muffle(0.0), Muffle(0.0));
+    let count = (SECONDS * RATE) as usize;
+    let noise: Vec<f32> = (0..count + BLEND)
+        .map(|_| {
+            let noise = random.noise();
+            soft.pass(noise - low.pass(noise, 0.02), 0.22)
+        })
+        .collect();
+    let mut samples = noise[..count].to_vec();
+    for i in 0..BLEND {
+        let part = i as f32 / BLEND as f32;
+        // Two noises together are quieter in the middle, without the roots.
+        samples[i] = noise[i] * part.sqrt() + noise[count + i] * (1.0 - part).sqrt();
+    }
+    let peak = samples.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+    samples.iter_mut().for_each(|sample| *sample /= peak);
     samples
 }
 
@@ -242,6 +268,12 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
             let pitch = 330.0 - laugh * 28.0 - part * 60.0;
             let voice = tone(turn, pitch);
             (voice + voice.powi(3) * 0.4) * (part * std::f32::consts::PI).sin().powi(2)
+        }),
+        Effect::Thunder => play(3.6, &mut |t, part, _| {
+            // Far away, rolling in waves.
+            let rumble = muffle.pass(random.noise(), 0.025);
+            let waves = 0.6 + 0.4 * (t * 5.0 + 2.0 * (t * 2.3).sin()).sin();
+            rumble * waves * (part * 14.0).min(1.0) * (1.0 - part).powf(1.5)
         }),
         Effect::Meow => play(0.55, &mut |_, part, turn| {
             // The voice rises, then the mouth closes.
@@ -585,7 +617,7 @@ mod tests {
         for (i, kind) in [
             Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat, Moo,
             Oink, Cluck, Eat, Shoot, Thud, Rattle, Chirp, Warp, Moan, Snort, Squish, Roar, Hum,
-            Chime, Bark, Cackle, Meow,
+            Chime, Bark, Cackle, Meow, Thunder,
         ]
         .into_iter()
         .enumerate()

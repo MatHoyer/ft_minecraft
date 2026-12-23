@@ -23,10 +23,12 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
         let moon_direction = vec3(-view.sun.xy, view.sun.z);
         let moon = smoothstep(0.9992, 0.9995, dot(direction, moon_direction));
         let night = 1.0 - view.daylight;
-        color = sky_color(direction) + vec3(1.0, 0.95, 0.8) * sun;
-        color += vec3(0.7, 0.75, 0.85) * moon * night;
+        // The clouds hide them.
+        let visible = 1.0 - smoothstep(0.0, 0.6, view.gloom);
+        color = sky_color(direction) + vec3(1.0, 0.95, 0.8) * sun * visible;
+        color += vec3(0.7, 0.75, 0.85) * moon * night * visible;
         if night > 0.0 && direction.y > 0.0 {
-            color += star(direction) * pow(night, 4.0) * smoothstep(0.0, 0.25, direction.y);
+            color += star(direction) * pow(night, 4.0) * smoothstep(0.0, 0.25, direction.y) * visible;
         }
         if view.under_water != 0u {
             color = WATER_COLOR * day_or_night();
@@ -45,7 +47,8 @@ fn fragment(in: FullScreen) -> @location(0) vec4<f32> {
         }
         let open = textureLoad(occlusion, pixel, 0).r;
         var darkest = array(CAVE_COLOR, NETHER_COLOR, END_COLOR);
-        let above = mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * sky;
+        let above = (mix(NIGHT_COLOR, AMBIENT_COLOR, view.daylight) * (1.0 - 0.25 * view.gloom)
+            + vec3(0.2, 0.22, 0.28) * view.flash) * sky;
         let least = max(darkest[view.realm], NIGHT_VISION_COLOR * view.night_vision);
         let ambient = max(above, least) * open;
         let color_and_lamp = textureLoad(colors, pixel, 0);
@@ -96,7 +99,7 @@ fn is_cloud(cell: vec2<i32>) -> bool {
     let far = mix(
         cloud_random(corner + vec2(0, 1), period), cloud_random(corner + vec2(1, 1), period), part.x
     );
-    return mix(near, far, part.y) + cloud_random(cell, CLOUD_PERIOD) * 0.22 > 0.7;
+    return mix(near, far, part.y) + cloud_random(cell, CLOUD_PERIOD) * 0.22 > 0.7 - 0.4 * view.gloom;
 }
 
 /// Follows the ray through the layer of clouds, one cell at a time.

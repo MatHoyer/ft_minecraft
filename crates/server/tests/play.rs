@@ -103,6 +103,8 @@ impl Client {
                 ToClient::Teleport { position } => self.position = position,
                 ToClient::Push { .. } | ToClient::Sound { .. } | ToClient::Furnace { .. } => {}
                 ToClient::Time { .. }
+                | ToClient::Weather { .. }
+                | ToClient::Lightning { .. }
                 | ToClient::Hunger { .. }
                 | ToClient::Mode { .. }
                 | ToClient::Message { .. } => {}

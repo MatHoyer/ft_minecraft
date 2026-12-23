@@ -104,6 +104,7 @@ Part 6, a richer world:
 50. [x] Witches
 51. [x] Cats
 52. [x] Huts of witches
+53. [x] Rain, snow and storms
 
 ## Rules
 

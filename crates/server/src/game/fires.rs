@@ -50,7 +50,11 @@ impl Game {
     fn burn(&mut self, fire: IVec3) {
         let is_eternal = self.world.block(fire - IVec3::Y) == Block::Netherrack;
         let feeds = world::fuel_around(&self.world, fire);
-        let lasts = if feeds > 0 { 10 } else { 2 };
+        let lasts = if feeds > 0 && !self.is_rained_on(fire) {
+            10
+        } else {
+            2
+        };
         if !is_eternal && self.luck().is_multiple_of(lasts) {
             self.set_block(fire, Block::Air);
         }

@@ -32,6 +32,9 @@ struct View {
     sun: vec3<f32>,
     /// Nothing is dark with 1.
     night_vision: f32,
+    /// How bad the weather is, and the light of lightning, up to 1.
+    gloom: f32,
+    flash: f32,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -76,7 +79,10 @@ fn sky_color(direction: vec3<f32>) -> vec3<f32> {
     // The sky is orange around a low sun.
     let evening = view.glow * pow(toward_sun, 3.0) * exp(-max(direction.y, 0.0) * 5.0);
     let sky = mix(mix(horizon, zenith, height), vec3(0.95, 0.42, 0.16), evening * 0.8);
-    return sky + vec3(1.0, 0.8, 0.5) * pow(toward_sun, 32.0) * 0.25 * view.daylight;
+    let bright = sky + vec3(1.0, 0.8, 0.5) * pow(toward_sun, 32.0) * 0.25 * view.daylight;
+    let gray = mix(vec3(0.008, 0.01, 0.016), vec3(0.3, 0.34, 0.39), view.daylight);
+    let covered = gray * (1.0 - 0.45 * smoothstep(0.7, 1.0, view.gloom)) * (1.0 - 0.25 * height);
+    return mix(bright, covered, smoothstep(0.0, 0.7, view.gloom)) + vec3(0.2, 0.22, 0.28) * view.flash;
 }
 
 /// For colors that don't come from the sky.
@@ -84,7 +90,7 @@ fn day_or_night() -> f32 {
     if view.realm != 0u {
         return 0.6;
     }
-    return mix(0.06, 1.0, view.daylight);
+    return mix(0.06, 1.0, view.daylight) * (1.0 - 0.5 * view.gloom) + 0.2 * view.flash;
 }
 
 /// From 0, close, to 1.
@@ -92,7 +98,8 @@ fn fog_at(position: vec3<f32>) -> f32 {
     if view.realm == 1u {
         return smoothstep(NETHER_FOG_START, NETHER_FOG_END, length(position));
     }
-    return smoothstep(FOG_START, FOG_END, length(position.xz));
+    let closer = 1.0 - 0.4 * view.gloom;
+    return smoothstep(FOG_START * closer * closer, FOG_END * closer, length(position.xz));
 }
 
 /// Hides what is far, or everything soon when under water.

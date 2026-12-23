@@ -24,6 +24,7 @@ use crate::{
     synth::Effect,
     terrain::Terrain,
     ui::Ui,
+    weather::Weather,
 };
 
 /// Time between two hits, or placed blocks, while holding the button.
@@ -118,6 +119,7 @@ pub struct Game {
     eating: f64,
     /// Seconds since the sun rose.
     pub time: f64,
+    pub weather: Weather,
     /// Seconds left of the red flash after being hit.
     hurt: f64,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
@@ -174,6 +176,7 @@ impl Game {
             portal: 0.0,
             eating: 0.0,
             time: MORNING,
+            weather: Weather::default(),
             hurt: 0.0,
             held_keys: HashSet::new(),
             leans: false,
@@ -236,6 +239,10 @@ impl Game {
             .update(device, chunks, self.player.body.position);
 
         self.time = (self.time + seconds) % DAY_SECONDS;
+        let eyes = self.player.camera.position;
+        self.weather.update(eyes, seconds);
+        let rain = self.weather.loudness(&self.terrain.world, eyes);
+        self.audio.rain(rain);
         self.hurt -= seconds;
         self.effects.pass(seconds as f32);
         let feet = self.player.body.position.floor().as_ivec3();
@@ -452,7 +459,22 @@ impl Game {
             }
             ToClient::Experience { level, part } => self.experience = (level, part),
             ToClient::Boss { left } => self.boss = left,
-            ToClient::Biome { number } => self.audio.enter_biome(number),
+            ToClient::Biome { number } => {
+                self.weather.biome = number;
+                self.audio.enter_biome(number);
+            }
+            ToClient::Weather { rains, thunders } => {
+                (self.weather.rains, self.weather.thunders) = (rains, thunders);
+            }
+            ToClient::Lightning { position } => {
+                const FURTHEST: f64 = 200.0;
+                let away = position.distance(self.player.camera.position) / FURTHEST;
+                if away < 1.0 {
+                    self.weather.strike(position);
+                    let volume = 1.0 - away as f32 * 0.8;
+                    self.audio.play(Effect::Thunder, None, volume);
+                }
+            }
             ToClient::Sound { noise, position } => {
                 let effect = match noise {
                     Noise::Break {} => Effect::Break,
@@ -1076,6 +1098,12 @@ impl Game {
         );
         for particle in &self.particles.all {
             boxes.particle(particle, corner);
+        }
+        for (place, is_snow) in self.weather.drops(&self.terrain.world, camera.position) {
+            boxes.raindrop(place, is_snow, corner);
+        }
+        for bolt in self.weather.bolts() {
+            boxes.bolt(bolt, corner);
         }
         boxes.start_shadows();
         for (place, block) in self.terrain.models() {
