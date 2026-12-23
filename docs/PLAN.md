@@ -108,6 +108,7 @@ Part 6, a richer world:
 54. [x] Hoppers
 55. [x] Nether quartz, comparators and observers
 56. [x] Repeaters that wait longer
+57. [x] Detector rails
 
 ## Rules
 

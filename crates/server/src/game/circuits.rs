@@ -44,7 +44,11 @@ impl Game {
     /// What was pressed when a column was left comes back up.
     pub(super) fn wake_circuits(&mut self, column: IVec2) {
         let is_pressed = |block: Block| {
-            block.is_on() && matches!(block.base(), Block::StoneButton | Block::StonePressurePlate)
+            let is_released = matches!(
+                block.base(),
+                Block::StoneButton | Block::StonePressurePlate | Block::DetectorRail
+            );
+            block.is_on() && is_released
         };
         for place in self.save.placed(column, is_pressed) {
             self.circuits.pressed.insert(place, SECONDS_PRESSED);
@@ -79,6 +83,7 @@ impl Game {
         }
         let since = std::mem::take(&mut self.circuits.since_step);
         self.press_plates();
+        self.press_rails();
         let released = self.release(since);
         // What is in a chest changes without any block that does.
         for place in self.world.comparators.keys().copied().collect::<Vec<_>>() {
@@ -257,6 +262,22 @@ impl Game {
         }
     }
 
+    /// Rails that work while a minecart is on them.
+    fn press_rails(&mut self) {
+        let carts = self.boats.iter().filter(|boat| boat.is_cart);
+        let rails: HashSet<IVec3> = carts
+            .filter_map(|cart| world::rail_under(&self.world, cart.body.position))
+            .filter(|rail| self.world.block(*rail).base() == Block::DetectorRail)
+            .collect();
+        for rail in rails {
+            self.circuits.pressed.insert(rail, SECONDS_SEEN);
+            let block = self.world.block(rail);
+            if !block.is_on() {
+                self.set_block(rail, block.switched(true));
+            }
+        }
+    }
+
     fn release(&mut self, seconds: f64) -> Vec<IVec3> {
         let mut released = Vec::new();
         self.circuits.pressed.retain(|place, left| {
@@ -269,7 +290,7 @@ impl Game {
         for place in &released {
             let place = *place;
             let block = self.world.block(place);
-            if block.base() == Block::Observer {
+            if matches!(block.base(), Block::Observer | Block::DetectorRail) {
                 self.set_block(place, block.switched(false));
             } else if matches!(block.base(), Block::StoneButton | Block::StonePressurePlate) {
                 self.set_block(place, block.switched(false));

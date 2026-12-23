@@ -164,6 +164,17 @@ mod tests {
         assert!((cart.yaw.sin().abs() - 1.0).abs() < 0.01, "{}", cart.yaw);
 
         let there = cart.body.position;
+        // A rail that sees it, with a lamp beside it.
+        let under = world::rail_under(&game.world, there).unwrap();
+        let lamp = under + IVec3::Z;
+        game.set_block(under, Block::DetectorRailEast);
+        game.set_block(lamp, Block::RedstoneLamp);
+        for is_there in [true, false] {
+            game.boats[0].body.position = there + DVec3::X * if is_there { 0.0 } else { 3.0 };
+            (0..10).for_each(|_| game.tick_circuits(0.05));
+            assert_eq!(game.world.block(lamp).is_on(), is_there);
+        }
+        game.boats[0].body.position = there;
         game.save();
         let saved = Game::new(Save::open(&folder, 1).unwrap());
         assert!(saved.boats.len() == 1 && saved.boats[0].is_cart);

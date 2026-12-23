@@ -703,11 +703,23 @@ pub enum Block {
     OnRepeater4East,
     OnRepeater4North,
     OnRepeater4West,
+    DetectorRail,
+    DetectorRailEast,
+    OnDetectorRail,
+    OnDetectorRailEast,
+    DetectorRailUp,
+    DetectorRailUpEast,
+    DetectorRailUpNorth,
+    DetectorRailUpWest,
+    OnDetectorRailUp,
+    OnDetectorRailUpEast,
+    OnDetectorRailUpNorth,
+    OnDetectorRailUpWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 699] = {
+    pub const ALL: [Self; 711] = {
         use Block::*;
         [
             Air,
@@ -1409,6 +1421,18 @@ impl Block {
             OnRepeater4East,
             OnRepeater4North,
             OnRepeater4West,
+            DetectorRail,
+            DetectorRailEast,
+            OnDetectorRail,
+            OnDetectorRailEast,
+            DetectorRailUp,
+            DetectorRailUpEast,
+            DetectorRailUpNorth,
+            DetectorRailUpWest,
+            OnDetectorRailUp,
+            OnDetectorRailUpEast,
+            OnDetectorRailUpNorth,
+            OnDetectorRailUpWest,
         ]
     };
 
@@ -1580,7 +1604,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::OnRepeater4West),
+            Some(&Block::OnDetectorRailUpWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

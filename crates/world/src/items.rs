@@ -101,7 +101,9 @@ impl Block {
             | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | Purpur
             | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox | Rail | PoweredRail
-            | Hopper | NetherQuartzOre | QuartzBlock | Observer => Some(Tool::Pickaxe),
+            | DetectorRail | Hopper | NetherQuartzOre | QuartzBlock | Observer => {
+                Some(Tool::Pickaxe)
+            }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
             | JackOLantern => Some(Tool::Axe),

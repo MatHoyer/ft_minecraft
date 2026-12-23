@@ -982,8 +982,8 @@ fn minecarts_are_drawn() {
         (1, 21, -5, east(Block::OnPoweredRailUp)),
         (2, 22, -5, Block::RailEast),
         (3, 22, -5, Block::RailEast),
-        (-3, 20, -2, Block::RailEast),
-        (-2, 20, -2, Block::RailEast),
+        (-3, 20, -2, Block::DetectorRailEast),
+        (-2, 20, -2, Block::OnDetectorRailEast),
         (-1, 20, -2, Block::PoweredRailEast),
         (0, 20, -2, Block::PoweredRailEast),
         (1, 20, -2, Block::RailEast),
@@ -1037,7 +1037,12 @@ fn minecarts_are_drawn() {
         boxes.creature(creature, camera.chunk_corner(), Light::DAY);
     }
     let mut ui = Ui::new(WIDTH, HEIGHT);
-    let items = [Block::Rail, Block::PoweredRail, Block::Minecart];
+    let items = [
+        Block::Rail,
+        Block::PoweredRail,
+        Block::DetectorRail,
+        Block::Minecart,
+    ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 1)), 0);
     render_with(
         &device,

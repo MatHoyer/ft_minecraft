@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 82] = {
+const TURNED: [[Block; 4]; 84] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -359,6 +359,18 @@ const TURNED: [[Block; 4]; 82] = {
             OnRepeater4North,
             OnRepeater4West,
         ],
+        [
+            DetectorRailUp,
+            DetectorRailUpEast,
+            DetectorRailUpNorth,
+            DetectorRailUpWest,
+        ],
+        [
+            OnDetectorRailUp,
+            OnDetectorRailUpEast,
+            OnDetectorRailUpNorth,
+            OnDetectorRailUpWest,
+        ],
     ]
 };
 
@@ -459,6 +471,8 @@ impl Block {
             RailEast | RailUp | RailCurve => Rail,
             PoweredRailEast | PoweredRailUp | OnPoweredRail | OnPoweredRailEast
             | OnPoweredRailUp => PoweredRail,
+            DetectorRailEast | DetectorRailUp | OnDetectorRail | OnDetectorRailEast
+            | OnDetectorRailUp => DetectorRail,
             base => base.dyed_bed().unwrap_or(base),
         }
     }
