@@ -253,6 +253,7 @@ mod tests {
                 experience: (0, 0),
                 creative: false,
                 effects: Effects::default(),
+                awake: 0.0,
             };
             let id = i as u32 + 1;
             game.players
@@ -401,6 +402,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         let steve = Player::new(1, "Steve".into(), outbox, saved);
         game.players.push(steve);

@@ -14,6 +14,8 @@ const SECONDS_BETWEEN_FIREBALLS: f64 = 4.5;
 const SECONDS_BETWEEN_BULLETS: f64 = 3.5;
 /// Shulkers open this long before they shoot: the time to hit them.
 const SECONDS_OPEN: f64 = 1.6;
+/// Of phantoms.
+const SECONDS_BETWEEN_DIVES: f64 = 9.0;
 const SECONDS_BETWEEN_POTIONS: f64 = 3.0;
 const SECONDS_TO_DRINK: f64 = 1.6;
 /// Of a wither: while it grows, nothing hurts it.
@@ -57,6 +59,8 @@ pub enum MonsterKind {
     CaveSpider,
     /// A zombie of the sea, that swims after us.
     Drowned,
+    /// Dives on those who don't sleep. See `Game::send_phantoms`.
+    Phantom,
 }
 
 struct Traits {
@@ -86,6 +90,7 @@ impl MonsterKind {
             Self::WitherSkeleton => (0.35, 2.3, 20, 3.6, 1.7, 7),
             Self::Wither => (0.9, 3.5, 250, 4.5, 0.0, 0),
             Self::Silverfish => (0.2, 0.3, 8, 3.6, 1.1, 1),
+            Self::Phantom => (0.45, 0.5, 20, 7.0, 1.5, 4),
             Self::Slime(size) => {
                 let half = size as f64 * 0.255;
                 let damage = if size > 1 { size } else { 0 };
@@ -103,7 +108,10 @@ impl MonsterKind {
     }
 
     fn flies(self) -> bool {
-        matches!(self, Self::Ghast | Self::Blaze | Self::Wither)
+        matches!(
+            self,
+            Self::Ghast | Self::Blaze | Self::Wither | Self::Phantom
+        )
     }
 
     /// How far it sees, and stops coming closer when it shoots.
@@ -148,7 +156,7 @@ impl MonsterKind {
             Self::Spider | Self::CaveSpider | Self::Silverfish => Noise::Chirp {},
             Self::Enderman => Noise::Warp {},
             Self::Piglin => Noise::Snort {},
-            Self::Ghast => Noise::Moan {},
+            Self::Ghast | Self::Phantom => Noise::Moan {},
             Self::Blaze => Noise::Rattle {},
             Self::Shulker => Noise::Thud {},
             Self::Slime(_) => Noise::Squish {},
@@ -168,6 +176,7 @@ impl MonsterKind {
                 | Self::Piglin
                 | Self::WitherSkeleton
                 | Self::Wither
+                | Self::Phantom
         )
     }
 
@@ -202,6 +211,7 @@ impl MonsterKind {
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
+            Self::Phantom => [(Block::PhantomMembrane, luck % 2), (Block::Air, 0)],
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
             Self::Slime(_) | Self::Silverfish => [(Block::Air, 0); 2],
             Self::Shulker => [(Block::ShulkerShell, luck % 2), (Block::Air, 0)],
@@ -259,7 +269,7 @@ pub struct Monster {
     until_hit: f64,
     /// Seconds spent swelling.
     fuse: f64,
-    /// Of creepers: where the cat they run from is.
+    /// Of creepers and phantoms: where the cat they fear is.
     scare: Option<DVec3>,
     age: f64,
     /// Seconds spent in the sun, or in water for those who hate it.
@@ -304,7 +314,12 @@ impl Monster {
             health: kind.traits().health,
             swings: 0,
             hurts: 0,
-            until_hit: 0.0,
+            // They circle before their first dive.
+            until_hit: if kind == MonsterKind::Phantom {
+                4.0
+            } else {
+                0.0
+            },
             fuse: 0.0,
             scare: None,
             age: 0.0,
@@ -435,20 +450,25 @@ impl Monster {
         self.hurts = self.hurts.wrapping_add(1);
         self.is_angry = true;
         self.is_startled = matches!(self.kind, MonsterKind::Enderman | MonsterKind::Wither);
+        if self.kind == MonsterKind::Phantom {
+            self.until_hit = SECONDS_BETWEEN_DIVES;
+        }
         if self.kind != MonsterKind::Wither {
             let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
             self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
         }
     }
 
-    /// Creepers fear them.
+    /// Creepers and phantoms fear them.
     pub fn mind_cats(&mut self, cats: &[DVec3]) {
-        const FEAR: f64 = 6.0;
-        if self.kind != MonsterKind::Creeper {
-            return;
-        }
+        let fear = match self.kind {
+            MonsterKind::Creeper => 6.0,
+            // From high above.
+            MonsterKind::Phantom => 18.0,
+            _ => return,
+        };
         let place = self.body.position;
-        let is_near = |cat: &&DVec3| cat.distance(place) < FEAR;
+        let is_near = |cat: &&DVec3| cat.distance(place) < fear;
         self.scare = cats.iter().find(is_near).copied();
         if self.scare.is_some() {
             self.fuse = 0.0;
@@ -534,6 +554,12 @@ impl Monster {
         self.age += seconds;
         self.until_hit -= seconds;
         let passes = |every: f64, now: f64| (before / every) as u32 != (now / every) as u32;
+        if self.kind == MonsterKind::Phantom {
+            return match self.swoop(world, player, target, seconds) {
+                Deed::Nothing if passes(6.0, self.age) => Deed::Call,
+                deed => deed,
+            };
+        }
         if self.kind == MonsterKind::Witch {
             self.drink(passes(3.0, self.age), seconds);
         }
@@ -723,12 +749,56 @@ impl Monster {
         }
     }
 
+    /// Circles above its prey, and dives on it once in a while.
+    fn swoop(&mut self, world: &World, player: usize, target: DVec3, seconds: f64) -> Deed {
+        const HIGH: f64 = 11.0;
+        const FAR: f64 = 9.0;
+        const DIVE_SPEED: f64 = 11.0;
+        /// Then it gives up: we are under a roof.
+        const SECONDS_OF_DIVE: f64 = 5.0;
+        let traits = self.kind.traits();
+        if self.until_hit < -SECONDS_OF_DIVE {
+            self.until_hit = SECONDS_BETWEEN_DIVES;
+        }
+        let dives = self.until_hit <= 0.0 && self.scare.is_none();
+        let (goal, speed) = if dives {
+            (target + DVec3::Y, DIVE_SPEED)
+        } else {
+            let turn = self.age * 0.6 + self.id as f64;
+            let side = DVec3::new(turn.cos() * FAR, HIGH, turn.sin() * FAR);
+            (target + side, traits.speed)
+        };
+        let toward = goal - self.body.position;
+        let walk = toward.normalize_or_zero() * speed.min(toward.length() * 3.0);
+        self.yaw = (walk.x as f32).atan2(-walk.z as f32);
+        self.pitch = (walk.y as f32).atan2(walk.with_y(0.0).length() as f32);
+        let motion = Motion {
+            walk,
+            fly: true,
+            ..Default::default()
+        };
+        self.body.step(world, motion, seconds);
+        if !dives || goal.distance(self.body.position) > traits.reach {
+            return Deed::Nothing;
+        }
+        self.until_hit = SECONDS_BETWEEN_DIVES;
+        self.swings = self.swings.wrapping_add(1);
+        Deed::Hit {
+            player,
+            damage: self.effects.strike(traits.damage),
+        }
+    }
+
     /// A heart per second: everyone in lava, the undead in the sun, endermen
     /// in water.
     fn burn(&mut self, is_sunny: bool, seconds: f64) {
         let is_undead = matches!(
             self.kind,
-            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Stray | MonsterKind::Drowned
+            MonsterKind::Zombie
+                | MonsterKind::Skeleton
+                | MonsterKind::Stray
+                | MonsterKind::Drowned
+                | MonsterKind::Phantom
         );
         let resists = self.effects.level(Effect::FireResistance) > 0;
         if self.kind.is_fireproof() || resists {
@@ -794,6 +864,7 @@ impl Monster {
                     shooting: self.shots > 0 && self.until_hit > SECONDS_BETWEEN_FIREBALLS - 0.7,
                 },
                 MonsterKind::Blaze => EntityKind::Blaze {},
+                MonsterKind::Phantom => EntityKind::Phantom {},
                 MonsterKind::Shulker => EntityKind::Shulker { open: self.is_open },
                 MonsterKind::Slime(size) => EntityKind::Slime { size },
                 MonsterKind::Witch => EntityKind::Witch {
@@ -1049,6 +1120,26 @@ mod tests {
         assert_eq!(hits(&mut piglin), 0);
         piglin.is_angry = true;
         assert!(hits(&mut piglin) > 1);
+    }
+
+    #[test]
+    fn phantoms_circle_then_dive_but_not_near_cats() {
+        let world = world();
+        let target = [DVec3::new(8.5, 32.0, 16.5)];
+        let hits = |cats: &[DVec3], sunny: bool| {
+            let mut phantom = Monster::new(1, MonsterKind::Phantom, target[0] + DVec3::Y * 20.0);
+            let mut hits = 0;
+            for _ in 0..20 * 30 {
+                phantom.mind_cats(cats);
+                hits +=
+                    matches!(phantom.tick(&world, &target, sunny, 0.05), Deed::Hit { .. }) as u32;
+            }
+            (hits, phantom.health())
+        };
+        let (count, health) = hits(&[], false);
+        assert!((2..=4).contains(&count) && health == 20, "{count}");
+        assert_eq!(hits(&target, false).0, 0);
+        assert_eq!(hits(&[], true).1, 0, "the sun burns it");
     }
 
     #[test]

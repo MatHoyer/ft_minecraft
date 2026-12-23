@@ -60,6 +60,9 @@ impl Block {
                     | Self::DiscNight
                     | Self::EnchantedBook
                     | Self::Lead
+                    | Self::PhantomMembrane
+                    | Self::SlowFallingPotion
+                    | Self::SplashSlowFallingPotion
                     | Self::Crossbow
                     | Self::LoadedCrossbow
                     | Self::Trident

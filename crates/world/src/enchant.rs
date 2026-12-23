@@ -216,7 +216,7 @@ impl Block {
         const TOOLS: [Block; 4] = [Planks, Cobblestone, IronIngot, Diamond];
         const ARMOR: [Block; 4] = [Leather, IronIngot, GoldIngot, Diamond];
         if self == Elytra {
-            return Some(Leather);
+            return Some(PhantomMembrane);
         }
         if self == Shield {
             return Some(Planks);

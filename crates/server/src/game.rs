@@ -18,6 +18,7 @@ mod jukeboxes;
 mod leads;
 mod names;
 mod outer_end;
+mod phantoms;
 mod potions;
 mod powers;
 mod sea;
@@ -389,6 +390,7 @@ impl Game {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         });
         self.tell_all(&format!("{name} joined"));
         let mut player = Player::new(client, name, outbox, saved);
@@ -765,7 +767,8 @@ impl Game {
                 let hay = if is_hay { 0.2 } else { 1.0 };
                 let damage = world::fall_damage(blocks - spring) as f32 * (1.0 - softer) * hay;
                 let damage = damage.ceil() as u8;
-                if damage > 0 {
+                let floats = player.effects.level(Effect::SlowFalling) > 0;
+                if damage > 0 && !floats {
                     self.wound(index, damage);
                 }
             }
@@ -1557,6 +1560,7 @@ impl Game {
         }
         for player in &mut self.players {
             player.asleep = None;
+            player.awake = 0.0;
             player.tell("Good morning");
         }
     }
@@ -2344,6 +2348,7 @@ impl Game {
         player.effects = Effects::default();
         player.send_effects();
         player.asleep = None;
+        player.awake = 0.0;
         player.teleport(home);
         player.send_inventory();
         player.send_experience();
@@ -3446,6 +3451,7 @@ impl Game {
         self.tick_fires(seconds);
         self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
+        self.send_phantoms(seconds);
         self.fill_sea(seconds);
         self.tick_spawners(seconds);
         self.tick_huts(seconds);
@@ -3883,6 +3889,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3931,6 +3938,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -3982,6 +3990,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4058,6 +4067,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4137,6 +4147,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4203,6 +4214,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4342,6 +4354,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4526,6 +4539,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Alex".into(), outbox, saved));
@@ -4616,6 +4630,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4695,6 +4710,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -4743,6 +4759,7 @@ mod tests {
                 experience: (0, 0),
                 creative: false,
                 effects: Effects::default(),
+                awake: 0.0,
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -5138,6 +5155,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         let player = Player::new(1, "Steve".to_string(), outbox, saved);
         game.players.push(player);
@@ -5247,6 +5265,7 @@ mod tests {
                 experience: (0, 0),
                 creative: false,
                 effects: Effects::default(),
+                awake: 0.0,
             };
             let player = Player::new(id, format!("Steve{id}"), outbox, saved);
             game.players.push(player);
@@ -5344,6 +5363,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -5438,6 +5458,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -5491,6 +5512,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -5549,6 +5571,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         game.players
             .push(Player::new(1, "Steve".into(), outbox, saved));
@@ -5596,6 +5619,7 @@ mod tests {
             experience: (0, 0),
             creative: false,
             effects: Effects::default(),
+            awake: 0.0,
         };
         let mut player = Player::new(1, "Steve".into(), outbox, saved);
         player.sent.insert(IVec2::ZERO);

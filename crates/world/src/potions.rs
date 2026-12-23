@@ -28,6 +28,7 @@ pub enum Effect {
     Haste,
     Resistance,
     JumpBoost,
+    SlowFalling,
 }
 
 /// What was added to a potion.
@@ -36,7 +37,7 @@ pub const LONG: u8 = 1;
 pub const STRONG: u8 = 2;
 
 impl Effect {
-    pub const COUNT: usize = 17;
+    pub const COUNT: usize = 18;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Speed,
         Self::Strength,
@@ -55,6 +56,7 @@ impl Effect {
         Self::Haste,
         Self::Resistance,
         Self::JumpBoost,
+        Self::SlowFalling,
     ];
 
     /// The potion to drink, or something to show it.
@@ -66,6 +68,7 @@ impl Effect {
             Self::Haste => return Block::DiamondPickaxe,
             Self::Resistance => return Block::IronChestplate,
             Self::JumpBoost => return Block::Feather,
+            Self::SlowFalling => return Block::SlowFallingPotion,
             _ => {}
         }
         let number = Block::SpeedPotion as u16 + self as u16;
@@ -91,6 +94,7 @@ impl Effect {
             Self::Haste => "Haste",
             Self::Resistance => "Resistance",
             Self::JumpBoost => "Jump boost",
+            Self::SlowFalling => "Slow falling",
         }
     }
 
@@ -106,7 +110,7 @@ impl Effect {
             Self::Regeneration => [45.0, 90.0, 22.5],
             Self::Poison => [45.0, 90.0, 21.6],
             Self::Wither => [10.0; 3],
-            Self::Weakness => [90.0, 240.0, 90.0],
+            Self::Weakness | Self::SlowFalling => [90.0, 240.0, 90.0],
             Self::Slowness => [90.0, 240.0, 20.0],
             _ => [180.0, 480.0, 90.0],
         };
@@ -126,7 +130,11 @@ impl Effect {
             LONG => !self.is_instant(),
             STRONG => !matches!(
                 self,
-                Self::FireResistance | Self::NightVision | Self::Weakness | Self::Invisibility
+                Self::FireResistance
+                    | Self::NightVision
+                    | Self::Weakness
+                    | Self::Invisibility
+                    | Self::SlowFalling
             ),
             _ => true,
         }
@@ -138,6 +146,12 @@ impl Block {
     pub fn effect(self) -> Option<Effect> {
         if !self.is_bottled() {
             return None;
+        }
+        if matches!(
+            self,
+            Self::SlowFallingPotion | Self::SplashSlowFallingPotion
+        ) {
+            return Some(Effect::SlowFalling);
         }
         let first = match self.is_splash() {
             true => Self::SplashSpeedPotion,
@@ -151,11 +165,22 @@ impl Block {
     pub fn is_splash(self) -> bool {
         (Self::SplashSpeedPotion as u16..=Self::SplashInvisibilityPotion as u16)
             .contains(&(self as u16))
+            || self == Self::SplashSlowFallingPotion
+    }
+
+    /// Of a potion to drink: the one to throw.
+    fn splashed(self) -> Option<Self> {
+        if self == Self::SlowFallingPotion {
+            return Some(Self::SplashSlowFallingPotion);
+        }
+        let shift = Self::SplashSpeedPotion as u16 - Self::SpeedPotion as u16;
+        Self::from_number(self as u16 + shift)
     }
 
     /// Leaves an empty bottle.
     pub fn is_drink(self) -> bool {
         (Self::WaterBottle as u16..=Self::InvisibilityPotion as u16).contains(&(self as u16))
+            || self == Self::SlowFallingPotion
     }
 
     /// Goes at the bottom of a brewing stand.
@@ -180,6 +205,7 @@ impl Block {
                 | Redstone
                 | GlowstoneDust
                 | Gunpowder
+                | PhantomMembrane
         )
     }
 }
@@ -190,9 +216,8 @@ pub fn brew((potion, power): (Block, u8), ingredient: Block) -> Option<(Block, u
     let effect = potion.effect();
     let change = |effect: Effect| {
         let turned = effect.potion();
-        let shift = SplashSpeedPotion as u16 - SpeedPotion as u16;
         let turned = match potion.is_splash() {
-            true => Block::from_number(turned as u16 + shift)?,
+            true => turned.splashed()?,
             false => turned,
         };
         let power = if effect.can_be(power) { power } else { PLAIN };
@@ -208,6 +233,7 @@ pub fn brew((potion, power): (Block, u8), ingredient: Block) -> Option<(Block, u
         (AwkwardPotion, SpiderEye) => change(Effect::Poison),
         (AwkwardPotion, MagmaCream) => change(Effect::FireResistance),
         (AwkwardPotion, GoldenCarrot) => change(Effect::NightVision),
+        (AwkwardPotion, PhantomMembrane) => change(Effect::SlowFalling),
         (_, FermentedSpiderEye) => match effect? {
             Effect::Speed => change(Effect::Slowness),
             Effect::Healing | Effect::Poison => change(Effect::Harming),
@@ -217,9 +243,8 @@ pub fn brew((potion, power): (Block, u8), ingredient: Block) -> Option<(Block, u
         (_, Redstone) if power == PLAIN && effect?.can_be(LONG) => Some((potion, LONG)),
         (_, GlowstoneDust) if power == PLAIN && effect?.can_be(STRONG) => Some((potion, STRONG)),
         (_, Gunpowder) if !potion.is_splash() => {
-            let shift = SplashSpeedPotion as u16 - SpeedPotion as u16;
             effect?;
-            Some((Block::from_number(potion as u16 + shift)?, power))
+            Some((potion.splashed()?, power))
         }
         _ => None,
     }
@@ -330,6 +355,12 @@ mod tests {
         let long = |last| make(&[NetherWart, last, Redstone, FermentedSpiderEye]);
         assert_eq!(long(GoldenCarrot), Some((InvisibilityPotion, LONG)));
         assert_eq!(long(SpiderEye), Some((HarmingPotion, PLAIN)));
+        let slow = make(&[NetherWart, PhantomMembrane, Redstone, Gunpowder]);
+        assert_eq!(slow, Some((SplashSlowFallingPotion, LONG)));
+        for potion in [SlowFallingPotion, SplashSlowFallingPotion] {
+            assert_eq!(potion.effect(), Some(Effect::SlowFalling));
+            assert!(potion.is_item() && potion.is_splash() != potion.is_drink());
+        }
         let brewed = Effect::ALL
             .into_iter()
             .filter(|effect| (*effect as usize) < Effect::Levitation as usize);

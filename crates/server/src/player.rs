@@ -40,6 +40,8 @@ pub struct Player {
     pub home: Option<IVec3>,
     /// Where they lie, if they do.
     pub asleep: Option<DVec3>,
+    /// Seconds since they last slept.
+    pub awake: f32,
     /// The slot in hand.
     selected: u8,
     pub swings: u8,
@@ -105,6 +107,7 @@ impl Player {
             pockets: Pockets::new(saved.inventory),
             home: saved.home,
             asleep: None,
+            awake: saved.awake,
             selected: 0,
             swings: 0,
             hurts: 0,
@@ -414,6 +417,7 @@ impl Player {
             experience: self.experience,
             creative: self.creative,
             effects: self.effects.clone(),
+            awake: self.awake,
             food: (self.hunger.food, self.hunger.reserve),
         }
     }

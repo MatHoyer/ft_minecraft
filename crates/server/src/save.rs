@@ -48,6 +48,8 @@ pub struct SavedPlayer {
     pub experience: (u32, u32),
     pub creative: bool,
     pub effects: Effects,
+    /// Seconds since they slept.
+    pub awake: f32,
 }
 
 /// What is remembered of the dragon.
@@ -219,6 +221,7 @@ impl Save {
         player.experience.1.write(&mut bytes);
         player.creative.write(&mut bytes);
         affected(&player.effects).write(&mut bytes);
+        player.awake.write(&mut bytes);
         replace_file(&self.folder.join("players").join(name), &bytes)
     }
 
@@ -547,6 +550,7 @@ impl Save {
                 }
                 effects
             },
+            awake: Wire::read(&mut input).unwrap_or(0.0),
         })
     }
 }
