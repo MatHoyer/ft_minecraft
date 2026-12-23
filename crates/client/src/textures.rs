@@ -9,14 +9,14 @@ const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
 
 type Color = [u8; 3];
 
-const GREEN: Color = [92, 150, 60];
-const JUNGLE_GREEN: Color = [60, 150, 38];
-const SWAMP_GREEN: Color = [86, 104, 52];
-const SAVANNA_GREEN: Color = [172, 160, 78];
-const DIRT: Color = [126, 90, 60];
-const STONE: Color = [124, 124, 126];
-const SAND: Color = [218, 204, 152];
-const RED_SAND: Color = [196, 110, 54];
+const GREEN: Color = [108, 148, 82];
+const JUNGLE_GREEN: Color = [88, 142, 72];
+const SWAMP_GREEN: Color = [98, 112, 70];
+const SAVANNA_GREEN: Color = [168, 158, 98];
+const DIRT: Color = [134, 104, 78];
+const STONE: Color = [130, 130, 132];
+const SAND: Color = [216, 204, 164];
+const RED_SAND: Color = [190, 124, 82];
 
 /// Blocks have three images: top, side and bottom. Creatures come after.
 #[derive(Clone, Copy, PartialEq)]
@@ -180,11 +180,21 @@ fn shade(color: Color, factor: f32) -> Color {
     color.map(|channel| (channel as f32 * factor).clamp(0.0, 255.0) as u8)
 }
 
+/// Like `random`, but in soft patches of 4 pixels. The edges of the image match.
+fn soft(x: i32, y: i32, salt: u32) -> f32 {
+    let corner = |i: i32, j: i32| random((x / 4 + i) % 4, (y / 4 + j) % 4, salt);
+    let part = |v: i32| (v % 4) as f32 / 4.0;
+    let mix = |a: f32, b: f32, t: f32| a + (b - a) * t;
+    let above = mix(corner(0, 0), corner(1, 0), part(x));
+    let below = mix(corner(0, 1), corner(1, 1), part(x));
+    mix(above, below, part(y))
+}
+
 /// Uneven color: `amount` is how much the brightness changes.
 fn rough(color: Color, x: i32, y: i32, amount: f32) -> Color {
-    let fine = random(x, y, 1) - 0.5;
-    let patches = random(x / 3, y / 2, 2) - 0.5;
-    shade(color, 1.0 + (fine + patches * 0.6) * amount)
+    // Mostly patches: with a different brightness on every pixel, it looks like static.
+    let light = (soft(x, y, 2) - 0.5) * 0.7 + (random(x, y, 1) - 0.5) * 0.3;
+    shade(color, 1.0 + light * amount)
 }
 
 fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
@@ -204,7 +214,7 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             distance < 3 || distance < 6 && random(x, y, 4) > 0.6
         });
         if in_spot {
-            shade(color, 0.8 + 0.45 * random(x, y, 5))
+            shade(color, 0.9 + 0.2 * random(x, y, 5))
         } else {
             rough(STONE, x, y, 0.25)
         }
@@ -214,15 +224,17 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         match side {
             Side::Around => shade(
                 bark,
-                0.75 + 0.35 * random(x, y / 5, 6) + 0.1 * random(x, y, 7),
+                0.86 + 0.18 * random(x, y / 5, 6) + 0.06 * random(x, y, 7),
             ),
             _ if ring > 13 => rough(bark, x, y, 0.2),
-            _ => shade(wood, if ring % 4 == 1 { 0.82 } else { 1.0 }),
+            _ => shade(wood, if ring % 4 == 1 { 0.9 } else { 1.0 }),
         }
     };
     let leaves = |green: Color, holes: f32| {
-        let [r, g, b] = shade(green, 0.65 + 0.6 * random(x, y, 8));
-        [r, g, b, if random(x, y, 9) < holes { 0 } else { 255 }]
+        let [r, g, b] = shade(green, 0.72 + 0.3 * soft(x, y, 8) + 0.22 * random(x, y, 7));
+        // Holes of a few pixels: alone, they look like dots.
+        let hole = soft(x, y, 9) * 0.7 + random(x, y, 10) * 0.3 < holes;
+        [r, g, b, if hole { 0 } else { 255 }]
     };
     match block {
         Air => [0; 4],
@@ -233,43 +245,43 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         JungleGrass => opaque(grass(JUNGLE_GREEN)),
         SwampGrass => opaque(grass(SWAMP_GREEN)),
         SavannaGrass => opaque(grass(SAVANNA_GREEN)),
-        Mud => opaque(rough([78, 66, 54], x, y, 0.3)),
+        Mud => opaque(rough([92, 80, 68], x, y, 0.3)),
         Sand => opaque(rough(SAND, x, y, 0.12)),
         Sandstone => opaque(rough(
-            shade(SAND, if y % 5 == 4 { 0.8 } else { 0.95 }),
+            shade(SAND, if y % 5 == 4 { 0.88 } else { 0.96 }),
             x,
             y,
             0.08,
         )),
         RedSand => opaque(rough(RED_SAND, x, y, 0.15)),
-        RedClay => opaque(rough([150, 66, 44], x, y, 0.12)),
-        OrangeClay => opaque(rough([184, 98, 46], x, y, 0.12)),
-        PaleClay => opaque(rough([212, 176, 148], x, y, 0.1)),
+        RedClay => opaque(rough([152, 88, 68], x, y, 0.12)),
+        OrangeClay => opaque(rough([182, 118, 78], x, y, 0.12)),
+        PaleClay => opaque(rough([208, 182, 160], x, y, 0.1)),
         Snow => opaque(rough([240, 244, 250], x, y, 0.05)),
-        CoalOre => opaque(ore([42, 42, 44])),
-        IronOre => opaque(ore([214, 170, 140])),
-        GoldOre => opaque(ore([250, 214, 70])),
-        DiamondOre => opaque(ore([90, 226, 226])),
-        OakLog => opaque(log([112, 86, 54], [182, 146, 92])),
-        JungleLog => opaque(log([92, 76, 40], [170, 126, 90])),
-        SequoiaLog => opaque(log([124, 62, 40], [190, 112, 78])),
-        AcaciaLog => opaque(log([118, 110, 100], [190, 104, 58])),
-        OakLeaves => leaves([74, 128, 44], 0.2),
-        JungleLeaves => leaves([46, 132, 30], 0.12),
-        SequoiaLeaves => leaves([48, 92, 58], 0.22),
-        AcaciaLeaves => leaves([116, 136, 48], 0.3),
+        CoalOre => opaque(ore([62, 62, 66])),
+        IronOre => opaque(ore([204, 172, 148])),
+        GoldOre => opaque(ore([232, 204, 104])),
+        DiamondOre => opaque(ore([126, 208, 208])),
+        OakLog => opaque(log([118, 96, 70], [180, 150, 106])),
+        JungleLog => opaque(log([104, 90, 62], [168, 132, 102])),
+        SequoiaLog => opaque(log([122, 82, 64], [182, 126, 100])),
+        AcaciaLog => opaque(log([122, 114, 104], [184, 122, 84])),
+        OakLeaves => leaves([96, 134, 72], 0.36),
+        JungleLeaves => leaves([76, 128, 62], 0.32),
+        SequoiaLeaves => leaves([72, 106, 78], 0.36),
+        AcaciaLeaves => leaves([126, 140, 78], 0.4),
         Cactus => opaque(match side {
-            Side::Around if x % 4 == 1 => [40, 84, 30],
-            Side::Around if x % 4 == 3 && y % 4 == 2 => [220, 220, 180],
-            _ => rough([70, 130, 50], x, y, 0.15),
+            Side::Around if x % 4 == 1 => [72, 108, 60],
+            Side::Around if x % 4 == 3 && y % 4 == 2 => [196, 200, 164],
+            _ => rough([92, 134, 76], x, y, 0.15),
         }),
         TallGrass => blades(shade(GREEN, 1.05), x, y, 13),
         DryGrass => blades(SAVANNA_GREEN, x, y, 14),
-        Fern => blades([58, 128, 52], x, y, 11),
-        RedFlower => flower([214, 48, 40], x, y),
-        YellowFlower => flower([246, 214, 56], x, y),
-        BlueFlower => flower([88, 120, 226], x, y),
-        RedMushroom => mushroom([200, 44, 36], x, y),
+        Fern => blades([82, 128, 74], x, y, 11),
+        RedFlower => flower([200, 82, 72], x, y),
+        YellowFlower => flower([232, 206, 100], x, y),
+        BlueFlower => flower([116, 138, 208], x, y),
+        RedMushroom => mushroom([188, 74, 64], x, y),
         BrownMushroom => mushroom([150, 112, 80], x, y),
         DeadBush => {
             // Branches going up and outward from the root.
@@ -294,8 +306,8 @@ fn flower(petals: Color, x: i32, y: i32) -> [u8; 4] {
     match (x, y) {
         _ if distance < 2 => [250, 226, 120, 255],
         _ if distance < 9 && (x - 7).abs() != (y - 5).abs() + 1 => opaque(petals),
-        (7, 6..) | (8 | 9, 11) | (5 | 6, 13) => [60, 120, 40, 255],
-        _ => [60, 120, 40, 0],
+        (7, 6..) | (8 | 9, 11) | (5 | 6, 13) => [84, 124, 68, 255],
+        _ => [84, 124, 68, 0],
     }
 }
 
@@ -320,17 +332,17 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
         Skin::Face => face([224, 172, 136], [255; 3], [60, 70, 160], [160, 96, 76]),
         Skin::Hair => rough([70, 44, 24], x, y, 0.3),
         Skin::Arm => rough([224, 172, 136], x, y, 0.08),
-        Skin::Shirt => rough([30, 150, 160], x, y, 0.12),
+        Skin::Shirt => rough([70, 146, 152], x, y, 0.12),
         Skin::Trousers if y > 12 => [70, 70, 74],
-        Skin::Trousers => rough([58, 60, 150], x, y, 0.12),
+        Skin::Trousers => rough([78, 82, 138], x, y, 0.12),
         Skin::ZombieFace => face([84, 134, 70], [20; 3], [10; 3], [50, 80, 44]),
         Skin::ZombieArm => rough([84, 134, 70], x, y, 0.2),
-        Skin::ZombieShirt => rough([34, 100, 110], x, y, 0.35),
+        Skin::ZombieShirt => rough([58, 102, 108], x, y, 0.25),
         Skin::CreeperFace => match (x, y) {
             (3..=5 | 10..=12, 4..=6) | (6..=9, 7..=11) | (5 | 10, 9..=13) => [14, 20, 14],
-            _ => rough([88, 176, 76], x, y, 0.4),
+            _ => rough([108, 164, 96], x, y, 0.3),
         },
-        Skin::CreeperBody => rough([88, 176, 76], x, y, 0.4),
+        Skin::CreeperBody => rough([108, 164, 96], x, y, 0.3),
         Skin::White => [255; 3],
     }
 }
