@@ -64,10 +64,12 @@ pub enum AnimalKind {
     Horse,
     /// Wild, or with an owner, like wolves. Creepers fear them.
     Cat,
+    /// Throws snowballs at monsters: see `game::golems`.
+    SnowGolem,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -81,6 +83,7 @@ impl AnimalKind {
         Self::Wolf,
         Self::Horse,
         Self::Cat,
+        Self::SnowGolem,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
@@ -110,7 +113,7 @@ impl AnimalKind {
         match self {
             Self::Sheep | Self::Wolf => 8,
             Self::Cow | Self::Pig | Self::Cat => 10,
-            Self::Chicken => 4,
+            Self::Chicken | Self::SnowGolem => 4,
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
             Self::Golem => 100,
             Self::Horse => 24,
@@ -131,6 +134,8 @@ impl AnimalKind {
             Self::Wolf => Block::Bone,
             Self::Horse => Block::GoldenCarrot,
             Self::Cat => Block::RawFish,
+            // Only follows it. See `feed`.
+            Self::SnowGolem => Block::Snowball,
         }
     }
 
@@ -148,6 +153,7 @@ impl AnimalKind {
             Self::Golem => (0.6, 2.7),
             Self::Horse => (0.65, 1.6),
             Self::Cat => (0.25, 0.65),
+            Self::SnowGolem => (0.35, 1.9),
         }
     }
 }
@@ -317,7 +323,7 @@ impl Animal {
             return;
         }
         self.is_sitting = false;
-        if self.kind != AnimalKind::Wolf {
+        if !matches!(self.kind, AnimalKind::Wolf | AnimalKind::SnowGolem) {
             self.fear = SECONDS_OF_FEAR;
             self.danger = from;
         }
@@ -379,7 +385,10 @@ impl Animal {
                 self.health = (self.health + food.points).min(HEALTH_OF_TAME_WOLVES);
                 return true;
             }
-        } else if food != self.kind.food() || self.kind.job().is_some() {
+        } else if food != self.kind.food()
+            || self.kind.job().is_some()
+            || self.kind == AnimalKind::SnowGolem
+        {
             return false;
         }
         if self.kind == AnimalKind::Golem {
@@ -467,6 +476,7 @@ impl Animal {
             AnimalKind::Pig => [(Block::RawPork, many), (Block::Air, 0)],
             AnimalKind::Chicken => [(Block::RawChicken, 1), (Block::Feather, few)],
             AnimalKind::Cat => [(Block::String, few), (Block::Air, 0)],
+            AnimalKind::SnowGolem => [(Block::Snowball, luck % 16), (Block::Air, 0)],
             AnimalKind::Golem => [(Block::IronIngot, 2 + many), (Block::RedFlower, few)],
             AnimalKind::Horse => [
                 (Block::Leather, few),
@@ -482,7 +492,7 @@ impl Animal {
             AnimalKind::Cow => Noise::Moo {},
             AnimalKind::Pig => Noise::Oink {},
             AnimalKind::Chicken => Noise::Cluck {},
-            AnimalKind::Golem => Noise::Thud {},
+            AnimalKind::Golem | AnimalKind::SnowGolem => Noise::Thud {},
             AnimalKind::Wolf => Noise::Bark {},
             AnimalKind::Cat => Noise::Meow {},
             AnimalKind::Horse => Noise::Snort {},
@@ -513,7 +523,12 @@ impl Animal {
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
             let is_wolf = self.kind == AnimalKind::Wolf;
             let speed = if is_wolf { WOLF_SPEED } else { GUARD_SPEED };
-            match toward.length() > 1.4 {
+            // Close enough to throw something.
+            let is_near = match self.kind {
+                AnimalKind::SnowGolem => 7.0,
+                _ => 1.4,
+            };
+            match toward.length() > is_near {
                 true => toward.normalize() * speed,
                 false => DVec3::ZERO,
             }
@@ -596,6 +611,7 @@ impl Animal {
                     AnimalKind::Pig => Species::Pig {},
                     AnimalKind::Chicken => Species::Chicken {},
                     AnimalKind::Golem => Species::Golem {},
+                    AnimalKind::SnowGolem => Species::SnowGolem {},
                     AnimalKind::Wolf => Species::Wolf {
                         tame: !self.owner.is_empty(),
                         sitting: self.is_sitting,

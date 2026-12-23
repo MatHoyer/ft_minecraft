@@ -136,6 +136,10 @@ impl Creature {
                 ..
             } => (0.4, 1.95),
             EntityKind::Animal {
+                species: Species::SnowGolem {},
+                ..
+            } => (0.45, 1.95),
+            EntityKind::Animal {
                 species: Species::Golem {},
                 ..
             } => (0.75, 2.75),

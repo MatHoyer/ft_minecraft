@@ -1,42 +1,111 @@
-//! Iron golems: they guard villages, or whoever builds them.
+//! Golems: those of iron guard villages, or whoever builds them. Those of snow
+//! throw some at monsters.
 
 use glam::{DVec3, IVec3};
 use protocol::Noise;
-use world::{Block, FACINGS};
+use world::{Block, FACINGS, Realm};
+use worldgen::Fall;
 
 use super::Game;
 use crate::{
     animals::{Animal, AnimalKind},
     monsters::MonsterKind,
+    shots::{ShotKind, aim},
 };
 
 /// How far golems see.
 const SIGHT: f64 = 16.0;
 const REACH: f64 = 2.8;
+/// How far those of snow throw.
+const THROW_REACH: f64 = 10.0;
+const THROW_SPEED: f64 = 24.0;
 
 impl Game {
-    /// A head on a body of iron wakes up.
+    /// A head on a body of iron or snow wakes up.
     pub(super) fn wake_golem(&mut self, head: IVec3) {
         let head_block = self.world.block(head).base();
         if !matches!(head_block, Block::CarvedPumpkin | Block::JackOLantern) {
             return;
         }
-        let is_iron = |place: &IVec3| self.world.block(*place) == Block::IronBlock;
         let chest = head - IVec3::Y;
+        let snowman = [chest, chest - IVec3::Y];
+        if snowman
+            .iter()
+            .all(|place| self.world.block(*place) == Block::Snow)
+        {
+            return self.build_golem(AnimalKind::SnowGolem, head, &snowman);
+        }
+        let is_iron = |place: &IVec3| self.world.block(*place) == Block::IronBlock;
         let body = FACINGS[..2]
             .iter()
             .map(|side| [chest, chest - IVec3::Y, chest + side, chest - side])
             .find(|body| body.iter().all(is_iron));
-        let Some(body) = body else {
-            return;
-        };
-        for place in body.into_iter().chain([head]) {
-            self.set_block(place, Block::Air);
+        if let Some(body) = body {
+            self.build_golem(AnimalKind::Golem, head, &body);
+        }
+    }
+
+    fn build_golem(&mut self, kind: AnimalKind, head: IVec3, body: &[IVec3]) {
+        for place in body.iter().chain([&head]) {
+            self.set_block(*place, Block::Air);
         }
         self.make_noise(Noise::Thud {}, head.as_dvec3());
-        let feet = (chest - IVec3::Y).as_dvec3() + DVec3::new(0.5, 0.01, 0.5);
+        let feet = (head - IVec3::Y * 2).as_dvec3() + DVec3::new(0.5, 0.01, 0.5);
         let id = self.new_id();
-        self.animals.push(Animal::new(id, AnimalKind::Golem, feet));
+        self.animals.push(Animal::new(id, kind, feet));
+    }
+
+    /// What golems of snow do: they aim at monsters, leave snow behind them, and
+    /// melt where it is hot or wet.
+    pub(super) fn throw_snow(&mut self, seconds: f64) {
+        for index in 0..self.animals.len() {
+            let golem = &self.animals[index];
+            if golem.kind != AnimalKind::SnowGolem {
+                continue;
+            }
+            let (id, body) = (golem.id, golem.body);
+            let place = body.position.floor().as_ivec3();
+            let is_hot = Realm::at(place.x) == Realm::Nether || {
+                let biome = self.generator.surface(place.x, place.z).biome;
+                Realm::at(place.x) == Realm::Overworld && biome.fall(place.y) == Fall::Nothing
+            };
+            let from = body.position + DVec3::Y * 1.6;
+            let target = self
+                .monsters
+                .iter()
+                .map(|monster| monster.body.position + DVec3::Y)
+                .filter(|there| there.distance(from) < THROW_REACH)
+                .filter(|there| {
+                    let line = *there - from;
+                    let wall = self
+                        .world
+                        .raycast(from, line.normalize_or_zero(), line.length());
+                    wall.is_none()
+                })
+                .min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
+            let is_melting = is_hot || body.in_water || self.is_rained_on(place);
+
+            let golem = &mut self.animals[index];
+            golem.prey = target;
+            golem.until_hit -= seconds;
+            let is_ready = golem.until_hit <= 0.0;
+            if is_ready {
+                golem.until_hit = 1.0;
+                if is_melting {
+                    golem.hurt(1, body.position);
+                }
+            }
+            if is_ready && let Some(there) = target {
+                golem.swings = golem.swings.wrapping_add(1);
+                self.shoot(ShotKind::Snowball, from, aim(from, there, THROW_SPEED), id);
+            }
+            if !is_hot
+                && self.world.block(place) == Block::Air
+                && self.world.block(place - IVec3::Y).is_ground()
+            {
+                self.set_block(place, Block::SnowLayer);
+            }
+        }
     }
 
     /// Someone hurt a villager or a golem: the golems around saw it.
@@ -156,6 +225,69 @@ mod tests {
         assert!(!golem.feed(Block::IronIngot), "nothing to repair");
         golem.hurt(30, DVec3::ZERO);
         assert!(golem.feed(Block::IronIngot) && golem.health == 95);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_golem_of_snow_throws_some_and_melts() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_snowman_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        // Somewhere it rains, and somewhere it never does.
+        let find = |falls: Fall| {
+            let columns = (0..90_000).map(|i| IVec2::new(i % 300, i / 300));
+            let middle = |column: &IVec2| *column * 32 + 16;
+            columns
+                .into_iter()
+                .find(|column| {
+                    let sides = [IVec2::ZERO, IVec2::X, IVec2::Y].map(|s| middle(column) + s * 12);
+                    sides
+                        .iter()
+                        .all(|at| game.generator.surface(at.x, at.y).biome.fall(33) == falls)
+                })
+                .unwrap()
+        };
+        let (wet, dry) = (find(Fall::Rain), find(Fall::Nothing));
+        for column in [wet, dry] {
+            let mut chunks: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+            chunks[0] = Arc::new(Chunk::filled(Block::Stone));
+            game.world.columns.insert(column, chunks);
+        }
+        let build = |game: &mut Game, column: IVec2| {
+            let feet = IVec3::new(column.x * 32 + 16, 32, column.y * 32 + 16);
+            game.set_block(feet, Block::Snow);
+            game.set_block(feet + IVec3::Y, Block::Snow);
+            game.set_block(feet + IVec3::Y * 2, Block::CarvedPumpkin);
+            game.wake_golem(feet + IVec3::Y * 2);
+            feet
+        };
+        let feet = build(&mut game, wet);
+        assert_eq!(game.animals[0].kind, AnimalKind::SnowGolem);
+        assert_eq!(game.world.block(feet + IVec3::Y), Block::Air);
+
+        let there = feet.as_dvec3() + DVec3::new(6.5, 0.1, 0.5);
+        game.monsters
+            .push(Monster::new(900, MonsterKind::Zombie, there));
+        for _ in 0..30 {
+            game.throw_snow(0.05);
+            game.move_shots(0.05);
+        }
+        assert!(game.monsters[0].body.velocity.x > 0.0, "pushed away");
+        assert_eq!(game.world.block(feet), Block::SnowLayer);
+        assert_eq!(game.animals[0].health, 4, "the weather is clear");
+        game.monsters.clear();
+        game.set_weather(true, false);
+        for _ in 0..90 {
+            game.throw_snow(0.05);
+        }
+        assert_eq!(game.animals[0].health, 0, "melted");
+
+        game.animals.clear();
+        let feet = build(&mut game, dry);
+        game.throw_snow(0.05);
+        assert_eq!(game.animals[0].health, 3);
+        assert_eq!(game.world.block(feet), Block::Air);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }
