@@ -608,6 +608,10 @@ mod tests {
         for chest in city.chests().into_iter().chain(city.ship_chest()) {
             assert_eq!(world.block(chest).base(), Block::Chest, "{chest}");
         }
+        for guard in city.guards() {
+            assert_eq!(world.block(guard), Block::Air, "{guard}");
+            assert!(world.is_solid(guard - IVec3::Y), "{guard}");
+        }
         // From inside the door to the chests, on foot and up the ladder.
         let start = city.center + IVec3::Y;
         let mut seen = std::collections::HashSet::from([start]);

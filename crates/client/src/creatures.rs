@@ -103,6 +103,9 @@ impl Creature {
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),
             EntityKind::Slime { size } => (size as f64 * 0.26, size as f64 * 0.52),
+            EntityKind::Shulker { .. } => (0.5, 1.0),
+            // Hitting it breaks it.
+            EntityKind::Bullet {} => (0.35, 0.7),
             // Hitting it sends it back.
             EntityKind::Fireball { big: true } => (0.7, 1.4),
             EntityKind::Enderman { .. } => (0.4, 2.8),
@@ -208,6 +211,8 @@ impl Creatures {
                         | EntityKind::Orb {}
                         | EntityKind::Breath {}
                         | EntityKind::Cloud {}
+                        | EntityKind::Shulker { .. }
+                        | EntityKind::Bullet {}
                 );
                 let stepped = std::mem::take(&mut creature.stepped);
                 (stepped && has_feet).then_some(creature.position)

@@ -1561,7 +1561,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
             Effect::Weakness => [92, 98, 92],
             Effect::Slowness => [104, 122, 146],
             Effect::Harming => [88, 28, 44],
-            Effect::Invisibility => [172, 182, 196],
+            Effect::Invisibility | Effect::Levitation => [172, 182, 196],
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],

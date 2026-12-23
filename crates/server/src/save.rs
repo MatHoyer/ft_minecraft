@@ -54,6 +54,8 @@ pub struct Fight {
     pub kills: u8,
     /// Under the crystals that players put.
     pub placed: Vec<IVec3>,
+    /// Where the shulkers that died were.
+    pub dead_guards: Vec<IVec3>,
 }
 
 impl Save {
@@ -263,6 +265,7 @@ impl Save {
         fight.standing.write(&mut bytes);
         fight.kills.write(&mut bytes);
         fight.placed.write(&mut bytes);
+        fight.dead_guards.write(&mut bytes);
         replace_file(&self.folder.join("dragon"), &bytes)
     }
 
@@ -276,6 +279,8 @@ impl Save {
             // Worlds of before 0.4 stop here.
             kills: Wire::read(input).unwrap_or((health == 0) as u8),
             placed: Wire::read(input).unwrap_or_default(),
+            // Those of 0.4 here.
+            dead_guards: Wire::read(input).unwrap_or_default(),
         })
     }
 

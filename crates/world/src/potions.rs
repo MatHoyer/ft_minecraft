@@ -17,6 +17,8 @@ pub enum Effect {
     Slowness,
     Harming,
     Invisibility,
+    /// Goes up. No potion does it.
+    Levitation,
 }
 
 /// What was added to a potion.
@@ -25,7 +27,7 @@ pub const LONG: u8 = 1;
 pub const STRONG: u8 = 2;
 
 impl Effect {
-    pub const COUNT: usize = 11;
+    pub const COUNT: usize = 12;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Speed,
         Self::Strength,
@@ -38,10 +40,14 @@ impl Effect {
         Self::Slowness,
         Self::Harming,
         Self::Invisibility,
+        Self::Levitation,
     ];
 
-    /// The potion to drink.
+    /// The potion to drink, or something to show it.
     pub fn potion(self) -> Block {
+        if self == Self::Levitation {
+            return Block::PoppedChorusFruit;
+        }
         let number = Block::SpeedPotion as u16 + self as u16;
         Block::from_number(number).unwrap_or(Block::WaterBottle)
     }
@@ -257,7 +263,8 @@ mod tests {
         let long = |last| make(&[NetherWart, last, Redstone, FermentedSpiderEye]);
         assert_eq!(long(GoldenCarrot), Some((InvisibilityPotion, LONG)));
         assert_eq!(long(SpiderEye), Some((HarmingPotion, PLAIN)));
-        for (i, effect) in Effect::ALL.into_iter().enumerate() {
+        let brewed = Effect::ALL.into_iter().filter(|e| *e != Effect::Levitation);
+        for (i, effect) in brewed.enumerate() {
             assert_eq!(
                 (effect as usize, effect.potion().effect()),
                 (i, Some(effect))
