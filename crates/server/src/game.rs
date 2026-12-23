@@ -161,8 +161,9 @@ impl Game {
             ToServer::Swing { target } => {
                 player.swings = player.swings.wrapping_add(1);
                 let position = player.eyes();
-                self.make_noise(Noise::Attack {}, position);
+                // Not while digging: it would repeat all the time.
                 if target != NO_TARGET {
+                    self.make_noise(Noise::Attack {}, position);
                     self.attack(index, target);
                 }
             }

@@ -3,9 +3,9 @@ use protocol::{Entity, EntityKind};
 use world::{Body, Motion, World};
 
 const SIGHT: f64 = 16.0;
-/// Faster than a walking player, slower than a sprinting one.
-const CHASE_SPEED: f64 = 1.5;
-const WANDER_SPEED: f64 = 0.7;
+/// Slower than a walking player: they are only dangerous to those who stop.
+const CHASE_SPEED: f64 = 3.0;
+const WANDER_SPEED: f64 = 1.0;
 const HEALTH: u8 = 20;
 const ZOMBIE_REACH: f64 = 1.3;
 const ZOMBIE_DAMAGE: u8 = 3;
@@ -210,7 +210,7 @@ mod tests {
             .map(|_| zombie.tick(&world, &[DVec3::splat(500.0), target], 0.05))
             .filter(|deed| matches!(deed, Deed::Hit { player: 1, .. }))
             .count();
-        assert!((3..10).contains(&hits), "{hits}");
+        assert!((8..=11).contains(&hits), "{hits}");
         assert!(zombie.body.position.distance(target) < 1.5);
     }
 

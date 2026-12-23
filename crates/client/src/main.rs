@@ -12,6 +12,7 @@ mod hud;
 mod menu;
 mod mesh;
 mod models;
+mod particles;
 mod player;
 #[cfg(test)]
 mod render_tests;

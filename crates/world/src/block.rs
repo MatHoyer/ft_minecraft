@@ -116,6 +116,22 @@ impl Block {
         !self.is_solid()
     }
 
+    /// Seconds of hitting it takes to break.
+    pub fn hardness(self) -> f64 {
+        use Block::*;
+        match self {
+            Stone | Sandstone => 1.1,
+            CoalOre | IronOre | GoldOre | DiamondOre => 1.6,
+            OakLog | JungleLog | SequoiaLog | AcaciaLog => 0.9,
+            RedClay | OrangeClay | PaleClay => 0.7,
+            Cactus => 0.4,
+            Snow => 0.25,
+            _ if self.is_leaves() => 0.25,
+            _ if self.is_solid() => 0.5,
+            _ => 0.0,
+        }
+    }
+
     /// Can be pointed at and broken.
     pub fn is_breakable(self) -> bool {
         !matches!(self, Self::Air | Self::Water)

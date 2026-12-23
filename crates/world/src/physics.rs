@@ -2,11 +2,11 @@ use glam::{DVec3, IVec3};
 
 use crate::{Block, World};
 
-const GRAVITY: f64 = 22.0;
+const GRAVITY: f64 = 30.0;
 /// High enough to climb one block, not two.
-const JUMP_SPEED: f64 = 7.4;
+const JUMP_SPEED: f64 = 8.6;
 const MAX_FALL_SPEED: f64 = 50.0;
-const SWIM_SPEED: f64 = 2.2;
+const SWIM_SPEED: f64 = 3.0;
 const SINK_SPEED: f64 = 0.7;
 /// Water slows walking down.
 const WATER_SLOWDOWN: f64 = 0.7;
@@ -63,10 +63,17 @@ impl Body {
         } else {
             1.0
         };
-        let grip = 1.0 - (-12.0 * seconds).exp();
+        // In the air there is less to push on: jumps keep their speed.
+        let hold = if self.on_ground || self.in_water || motion.fly {
+            12.0
+        } else {
+            5.0
+        };
+        let grip = 1.0 - (-hold * seconds).exp();
         self.velocity.x += (motion.walk.x * slowdown - self.velocity.x) * grip;
         self.velocity.z += (motion.walk.z * slowdown - self.velocity.z) * grip;
 
+        let mut travel_y = None;
         if motion.fly {
             self.velocity.y += (motion.walk.y - self.velocity.y) * grip;
         } else if self.in_water {
@@ -82,10 +89,14 @@ impl Body {
             if motion.jump && self.on_ground {
                 self.velocity.y = JUMP_SPEED;
             }
-            self.velocity.y = (self.velocity.y - GRAVITY * seconds).max(-MAX_FALL_SPEED);
+            let before = self.velocity.y;
+            self.velocity.y = (before - GRAVITY * seconds).max(-MAX_FALL_SPEED);
+            // The average speed, or slow computers would jump lower.
+            travel_y = Some((before + self.velocity.y) / 2.0 * seconds);
         }
 
-        let travel = self.velocity * seconds;
+        let mut travel = self.velocity * seconds;
+        travel.y = travel_y.unwrap_or(travel.y);
         let pieces = (travel.abs().max_element() / MAX_STEP).ceil().max(1.0);
         self.on_ground = false;
         self.blocked = false;
@@ -289,6 +300,25 @@ mod tests {
         let mut body = Body::new(DVec3::new(7.0, 10.1, 5.5), 0.3, 1.8);
         simulate(&mut body, &world, jump, 5.0);
         assert!(body.position.x < 8.0, "{}", body.position);
+    }
+
+    #[test]
+    fn jumps_as_high_on_slow_computers() {
+        let world = flat_world();
+        for seconds in [0.005, 0.05, 0.1] {
+            let mut body = Body::new(DVec3::new(5.5, 10.0, 5.5), 0.3, 1.8);
+            body.step(&world, Motion::default(), seconds);
+            let mut top: f64 = 0.0;
+            for _ in 0..(1.0 / seconds) as u32 {
+                let jump = Motion {
+                    jump: true,
+                    ..Default::default()
+                };
+                body.step(&world, jump, seconds);
+                top = top.max(body.position.y - 10.0);
+            }
+            assert!((1.15..1.3).contains(&top), "{top} at {seconds}");
+        }
     }
 
     #[test]
