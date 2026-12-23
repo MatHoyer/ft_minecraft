@@ -1,3 +1,5 @@
+mod circuits;
+
 use std::collections::{HashMap, HashSet};
 
 use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
@@ -27,6 +29,8 @@ use crate::{
     save::{Save, SavedPlayer},
     shots::{End, FULL_SPEED, SECONDS_OF_EYE, Shot, ShotKind, aim},
 };
+
+use circuits::Circuits;
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
 const MAX_WAITING_COLUMNS: usize = 24;
@@ -77,6 +81,7 @@ pub struct Game {
     /// Places where something changed nearby, and for how many seconds: water
     /// or sand may move there.
     stirred: HashMap<IVec3, f64>,
+    circuits: Circuits,
     animals: Vec<Animal>,
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
@@ -132,6 +137,7 @@ impl Game {
             orbs: Vec::new(),
             falling: Vec::new(),
             stirred: HashMap::new(),
+            circuits: Circuits::default(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
             portals: save.load_portals(),
@@ -289,6 +295,8 @@ impl Game {
                     self.toggle_door(block);
                 } else if kind.base() == Block::Bed {
                     self.lie_down(index, block);
+                } else if matches!(kind.base(), Block::Lever | Block::StoneButton) {
+                    self.switch(block);
                 } else if kind == Block::EnchantingTable {
                     player.pockets.window = Window::Enchant(block);
                     self.show_enchantings(index, block);
@@ -520,7 +528,7 @@ impl Game {
         let above = self.world.block(position + IVec3::Y);
         if held.is_hoe() && block.can_be_tilled() && !above.is_opaque() {
             // The grass on it goes away.
-            if above.is_plant() {
+            if above.needs_floor() {
                 self.break_block(position + IVec3::Y, &EMPTY);
             }
             self.set_block(position, Block::Farmland);
@@ -611,6 +619,9 @@ impl Game {
     fn break_block(&mut self, position: IVec3, tool: &Stack) {
         let held = tool.block;
         let block = self.world.block(position);
+        if block.is_piston_head() {
+            return self.break_block(position - block.facing(), tool);
+        }
         if block.base() == Block::Chest {
             // Nobody opened it yet: what is in it falls.
             self.fill_chest(position);
@@ -641,7 +652,7 @@ impl Game {
         }
         // Plants and doors can't float.
         let above = self.world.block(position + IVec3::Y);
-        if above.is_plant() || above.other_half() == Some(IVec3::Y) {
+        if above.needs_floor() || above.other_half() == Some(IVec3::Y) {
             self.break_block(position + IVec3::Y, tool);
         }
     }
@@ -695,6 +706,8 @@ impl Game {
                 (position, Block::BedFoot.facing_to(-side)),
                 (position - side, Block::BedHead.facing_to(-side)),
             ],
+            Block::RedstoneRepeater => vec![(position, block.facing_to(-side))],
+            Block::Piston => vec![(position, block.facing_to(player.closest_side()))],
             _ => vec![(position, block.facing_to(side))],
         };
         let has_room = parts.iter().all(|(place, block)| {
@@ -705,7 +718,7 @@ impl Game {
         if block == Block::SugarCane && !world::can_hold_cane(&self.world, position) {
             return;
         }
-        let needs_floor = block.is_plant() && block != Block::SugarCane || block == Block::Door;
+        let needs_floor = block.needs_floor() && block != Block::SugarCane || block == Block::Door;
         if player.can_reach(position) && has_room && (!needs_floor || below.is_opaque()) {
             for (place, block) in parts {
                 self.set_block(place, block);
@@ -1065,6 +1078,12 @@ impl Game {
         if before.is_portal() && !block.is_portal() {
             self.portals.retain(|portal| *portal != position);
         }
+        if before.is_piston() && !block.is_piston() {
+            let head = position + before.facing();
+            if self.world.block(head) == Block::PistonHead.facing_to(before.facing()) {
+                self.set_block(head, Block::Air);
+            }
+        }
         // Half a door or half a bed can't stay alone.
         if let Some(half) = before.other_half().map(|half| position + half)
             && block.base() != before.base()
@@ -1082,9 +1101,12 @@ impl Game {
         {
             self.empty(position, stacks);
         }
-        if let Err(error) = self.save.record(position, block) {
+        if before.is_switch_of(block) {
+            self.save.record_late(position, block);
+        } else if let Err(error) = self.save.record(position, block) {
             log::error!("cannot save a block: {error}");
         }
+        self.circuits.changed.insert(position);
         self.stirred.entry(position).or_insert(0.0);
         for side in [IVec3::X, IVec3::Y, IVec3::Z] {
             self.stirred.entry(position + side).or_insert(0.0);
@@ -1130,7 +1152,7 @@ impl Game {
                 continue;
             }
             // Washed away.
-            if before.is_plant() && next.is_water() {
+            if before.needs_floor() && next.is_water() {
                 self.break_block(position, &EMPTY);
             }
             self.set_block(position, next);
@@ -1172,7 +1194,7 @@ impl Game {
                 falling::End::Landed(place) => {
                     let there = self.world.block(place);
                     if there.is_passable() {
-                        if there.is_plant() {
+                        if there.needs_floor() {
                             self.break_block(place, &EMPTY);
                         }
                         self.set_block(place, block);
@@ -2175,6 +2197,7 @@ impl Game {
             self.save.apply(position, &mut column);
             self.world.columns.insert(position, column);
             self.settle(position);
+            self.wake_circuits(position);
         }
         self.sleep();
         self.pass_time(seconds);
@@ -2189,6 +2212,7 @@ impl Game {
         self.move_shots(seconds);
         self.move_orbs(seconds);
         self.flow(seconds);
+        self.tick_circuits(seconds);
         self.move_falling(seconds);
         self.endure(seconds);
         self.move_animals(seconds);
@@ -2348,6 +2372,9 @@ impl Game {
         self.players
             .iter()
             .for_each(|player| self.save_player(player));
+        if let Err(error) = self.save.write_late() {
+            log::error!("cannot save the circuits: {error}");
+        }
         if let Err(error) = self.save.save_time(self.time) {
             log::error!("cannot save the time: {error}");
         }
@@ -2859,6 +2886,92 @@ mod tests {
         let (_, animals) = game.save.load_animals(1);
         assert_eq!(animals[0].kind, farmer);
         assert_eq!(animals[0].home, place + DVec3::X);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn redstone_opens_doors_pushes_and_explodes() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_redstone_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let at = |x, z| IVec3::new(x, 32, z);
+        let wait = |game: &mut Game, seconds: f64| {
+            for _ in 0..(seconds * 20.0).round() as u32 {
+                game.tick_circuits(0.05);
+            }
+        };
+        // A lever, dust, then a door and a piston that pushes a flower's ground.
+        game.set_block(at(5, 5), Block::Lever);
+        for x in 6..9 {
+            game.set_block(at(x, 5), Block::Redstone);
+        }
+        let door = at(9, 5);
+        game.set_block(door, Block::ClosedDoor);
+        game.set_block(door + IVec3::Y, Block::ClosedDoorTop);
+        game.set_block(at(7, 4), Block::Redstone);
+        let piston = at(7, 3);
+        game.set_block(piston, Block::Piston.facing_to(IVec3::NEG_Z));
+        game.set_block(at(7, 2), Block::Dirt);
+        game.set_block(at(7, 2) + IVec3::Y, Block::RedFlower);
+        game.set_block(at(7, 1), Block::StonePressurePlate);
+        let (outbox, _messages) = Outbox::for_tests();
+        let saved = SavedPlayer {
+            position: at(7, 1).as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+            health: MAX_HEALTH,
+            inventory: Vec::new(),
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+        };
+        game.players
+            .push(Player::new(1, "Alex".into(), outbox, saved));
+        wait(&mut game, 0.5);
+        assert_eq!(game.world.block(at(7, 1)), Block::OnStonePressurePlate);
+        assert!(!game.world.block(door).is_open_door());
+        game.switch(at(5, 5));
+        wait(&mut game, 0.5);
+        assert!(game.world.block(door).is_open_door());
+        assert_eq!(game.world.block(at(7, 1)), Block::Dirt);
+        assert!(game.world.block(at(7, 2)).is_piston_head());
+        assert_eq!(game.world.block(at(7, 2) + IVec3::Y), Block::Air);
+        assert_eq!(game.players[0].body.position.z, 0.5, "pushed");
+        assert_eq!(game.items.len(), 2, "the flower and the plate");
+        // By hand, a door stays as it is.
+        game.switch(at(5, 5));
+        wait(&mut game, 0.5);
+        assert!(!game.world.block(door).is_open_door());
+        assert_eq!(game.world.block(at(7, 2)), Block::Air);
+        game.toggle_door(door);
+        wait(&mut game, 0.5);
+        assert!(game.world.block(door).is_open_door());
+        // The two parts of a piston go together.
+        game.switch(at(5, 5));
+        wait(&mut game, 0.5);
+        game.break_block(at(7, 2), &EMPTY);
+        assert_eq!(game.world.block(piston), Block::Air);
+        assert_eq!(game.world.block(at(7, 2)), Block::Air);
+        // A button comes back up, even when the world was closed meanwhile.
+        let button = at(20, 20);
+        game.set_block(button, Block::StoneButton);
+        game.set_block(button + IVec3::X, Block::Tnt);
+        game.switch(button);
+        game.save();
+        drop(game);
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        game.save.apply(IVec2::ZERO, &mut column);
+        game.world.columns.insert(IVec2::ZERO, column);
+        assert_eq!(game.world.block(button), Block::OnStoneButton);
+        assert_eq!(game.world.block(at(8, 5)), Block::LitRedstone);
+        game.wake_circuits(IVec2::ZERO);
+        wait(&mut game, 0.5);
+        assert_eq!(game.falling.len(), 1, "TNT");
+        wait(&mut game, 1.0);
+        assert_eq!(game.world.block(button), Block::StoneButton);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

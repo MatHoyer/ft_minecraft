@@ -90,6 +90,7 @@ impl Block {
             TallGrass | DryGrass | Fern => [(Seeds, luck.is_multiple_of(8) as u32), (Air, 0)],
             Gravel if luck.is_multiple_of(10) => [(Flint, 1), (Air, 0)],
             LapisOre if self.drops_with(held) => [(Lapis, 4 + luck % 5), (Air, 0)],
+            RedstoneOre if self.drops_with(held) => [(Redstone, 4 + luck % 2), (Air, 0)],
             Bookshelf => [(Book, 3), (Air, 0)],
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],

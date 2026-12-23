@@ -45,7 +45,14 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             images.len() - 1
         }) as u8
     };
-    let layers = Block::ALL.map(|block| SIDES.map(|side| paint_side(block.base(), side)));
+    let layers = Block::ALL.map(|block| {
+        // The other states only differ by their shape.
+        let shown = match block {
+            Block::OffRedstoneTorch | Block::LitRedstoneLamp => block,
+            _ => block.base(),
+        };
+        SIDES.map(|side| paint_side(shown, side))
+    });
     Painted {
         images,
         layers: layers.to_vec(),
@@ -508,6 +515,79 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
         GoldOre => opaque(ore([232, 204, 104])),
         DiamondOre => opaque(ore([126, 208, 208])),
         LapisOre => opaque(ore([58, 88, 190])),
+        RedstoneOre => opaque(ore([196, 48, 44])),
+        // The line on the ground, then what is in hand.
+        Redstone if side != Side::Around => {
+            opaque(shade([226, 52, 44], 0.8 + 0.3 * random(x, y, 41)))
+        }
+        Redstone => heap([196, 40, 36], x, y),
+        RedstoneTorch | OffRedstoneTorch => match (x, y) {
+            (7 | 8, 5 | 6) if block == RedstoneTorch => [255, 92, 72, 255],
+            (7 | 8, 5 | 6) => [96, 36, 32, 255],
+            (7, 7..) => [150, 116, 76, 255],
+            (8, 7..) => [124, 94, 62, 255],
+            _ => [150, 116, 76, 0],
+        },
+        RedstoneLamp | LitRedstoneLamp => {
+            let is_frame = x == 0 || y == 0 || x == 15 || y == 15;
+            let is_bar = (x - y).abs() < 2 || (x + y - 15).abs() < 2;
+            let glass = match (block == LitRedstoneLamp, is_bar) {
+                (true, true) => [238, 176, 104],
+                (true, false) => [255, 224, 160],
+                (false, true) => [92, 58, 40],
+                (false, false) => [132, 88, 58],
+            };
+            opaque(rough(
+                if is_frame { [84, 62, 50] } else { glass },
+                x,
+                y,
+                0.12,
+            ))
+        }
+        Lever => match (x + y, x - y) {
+            _ if (4..12).contains(&x) && y > 11 => opaque(rough([126, 126, 128], x, y, 0.2)),
+            (12..=22, 1..=2) => [150, 116, 76, 255],
+            (12..=22, 0) => [124, 94, 62, 255],
+            _ => [0; 4],
+        },
+        StoneButton if (4..12).contains(&x) && (6..11).contains(&y) => {
+            let is_edge = y == 10 || x == 11;
+            opaque(if is_edge {
+                [74, 74, 78]
+            } else {
+                [186, 186, 190]
+            })
+        }
+        StonePressurePlate if (1..15).contains(&x) && (9..12).contains(&y) => {
+            let is_edge = y == 11 || x == 14;
+            opaque(if is_edge {
+                [74, 74, 78]
+            } else {
+                [186, 186, 190]
+            })
+        }
+        StoneButton | StonePressurePlate => [0; 4],
+        RedstoneRepeater => match (x, y) {
+            (4 | 11, 5 | 6) => [255, 92, 72, 255],
+            (4 | 11, 7..=9) => [150, 116, 76, 255],
+            (5..=10, 10) => [196, 48, 44, 255],
+            (1..=14, 10..=12) => opaque(rough([158, 158, 158], x, y, 0.15)),
+            _ => [0; 4],
+        },
+        // The front, the sides and the back.
+        Piston => match side {
+            Side::Bottom => paint_block(Cobblestone, side, x, y),
+            Side::Top if y > 3 => paint_block(Cobblestone, side, x, y),
+            _ => {
+                let is_corner = !(2..14).contains(&x) && !(2..14).contains(&y);
+                let wood = rough([176, 142, 98], x, y / 4, 0.14);
+                opaque(match (side, is_corner) {
+                    (Side::Around, true) => [150, 150, 152],
+                    _ if y == 0 || y == 15 || y == 3 && side == Side::Top => shade(wood, 0.8),
+                    _ => wood,
+                })
+            }
+        },
         SugarCane => {
             // Three stalks with joints.
             let stalk = [(3, 0), (8, 5), (12, 2)]

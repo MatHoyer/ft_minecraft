@@ -208,11 +208,44 @@ pub enum Block {
     Lapis,
     Paper,
     Book,
+    RedstoneOre,
+    Redstone,
+    LitRedstone,
+    RedstoneTorch,
+    OffRedstoneTorch,
+    Lever,
+    OnLever,
+    StoneButton,
+    OnStoneButton,
+    StonePressurePlate,
+    OnStonePressurePlate,
+    RedstoneLamp,
+    LitRedstoneLamp,
+    RedstoneRepeater,
+    RepeaterEast,
+    RepeaterNorth,
+    RepeaterWest,
+    OnRepeater,
+    OnRepeaterEast,
+    OnRepeaterNorth,
+    OnRepeaterWest,
+    Piston,
+    PistonEast,
+    PistonNorth,
+    PistonWest,
+    PistonUp,
+    PistonDown,
+    PistonHead,
+    PistonHeadEast,
+    PistonHeadNorth,
+    PistonHeadWest,
+    PistonHeadUp,
+    PistonHeadDown,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 204] = {
+    pub const ALL: [Self; 237] = {
         use Block::*;
         [
             Air,
@@ -419,6 +452,39 @@ impl Block {
             Lapis,
             Paper,
             Book,
+            RedstoneOre,
+            Redstone,
+            LitRedstone,
+            RedstoneTorch,
+            OffRedstoneTorch,
+            Lever,
+            OnLever,
+            StoneButton,
+            OnStoneButton,
+            StonePressurePlate,
+            OnStonePressurePlate,
+            RedstoneLamp,
+            LitRedstoneLamp,
+            RedstoneRepeater,
+            RepeaterEast,
+            RepeaterNorth,
+            RepeaterWest,
+            OnRepeater,
+            OnRepeaterEast,
+            OnRepeaterNorth,
+            OnRepeaterWest,
+            Piston,
+            PistonEast,
+            PistonNorth,
+            PistonWest,
+            PistonUp,
+            PistonDown,
+            PistonHead,
+            PistonHeadEast,
+            PistonHeadNorth,
+            PistonHeadWest,
+            PistonHeadUp,
+            PistonHeadDown,
         ]
     };
 
@@ -431,12 +497,13 @@ impl Block {
     pub fn is_plant(self) -> bool {
         (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
             || matches!(self, Self::Torch | Self::Fire | Self::SugarCane)
+            || matches!(self, Self::RedstoneTorch | Self::OffRedstoneTorch)
             || self.is_crop()
     }
 
     /// Looks like an image in hands, not like a cube.
     pub fn is_flat(self) -> bool {
-        self.is_item() || self.is_plant() || matches!(self, Self::Door | Self::Bed)
+        self.is_item() || self.needs_floor() || matches!(self, Self::Door | Self::Bed)
     }
 
     pub fn is_grass(self) -> bool {
@@ -461,7 +528,7 @@ impl Block {
                 | Self::OpenDoorNorth
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
-        ) && !self.is_plant()
+        ) && !self.needs_floor()
             && !self.is_liquid()
             && !self.is_portal()
             && self != Self::EndPortal
@@ -479,6 +546,7 @@ impl Block {
     pub fn is_replaceable(self) -> bool {
         !self.is_solid()
             && !matches!(self, Self::Torch | Self::SugarCane)
+            && self.base() != Self::RedstoneTorch
             && !self.is_crop()
             && !self.is_model()
     }
@@ -486,7 +554,10 @@ impl Block {
     /// Found in new worlds, not only made by players.
     pub fn is_natural(self) -> bool {
         self.is_breakable() && (self as u8) < Self::Planks as u8
-            || matches!(self, Self::Gravel | Self::LapisOre | Self::SugarCane)
+            || matches!(
+                self,
+                Self::Gravel | Self::LapisOre | Self::RedstoneOre | Self::SugarCane
+            )
     }
 
     /// See `seconds_to_break`.
@@ -499,10 +570,11 @@ impl Block {
             Spawner => 5.0,
             NetherBrick => 2.0,
             Netherrack => 0.4,
-            Glowstone => 0.3,
+            Glowstone | RedstoneLamp => 0.3,
+            Lever | StoneButton | StonePressurePlate => 0.5,
             EnchantingTable => 5.0,
-            Bookshelf => 1.5,
-            LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
+            Bookshelf | Piston => 1.5,
+            RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
             Door => 3.0,
@@ -544,7 +616,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Book), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::PistonHeadDown),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(255), None);
     }
 }

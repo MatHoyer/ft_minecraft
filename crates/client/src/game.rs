@@ -473,7 +473,7 @@ impl Game {
         }
         if button == MouseButton::Right
             && let Some(hit) = self.pointed_block()
-            && self.terrain.world.block(hit.block).is_model()
+            && self.terrain.world.block(hit.block).is_used_by_hand()
         {
             self.swing = SWING_SECONDS;
             // Once per press.
@@ -737,6 +737,10 @@ impl Game {
                 let bottom = self.terrain.world.block(place - IVec3::Y);
                 let turn = block.turn().or(bottom.turn()).unwrap_or(0);
                 let light = self.light_at(place.as_dvec3());
+                if block.is_circuit() {
+                    boxes.circuit(&self.terrain.world, place, corner, light);
+                    continue;
+                }
                 boxes.furniture(block, turn, place, corner, light);
             }
         }

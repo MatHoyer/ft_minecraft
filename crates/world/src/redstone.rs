@@ -1,0 +1,483 @@
+//! Redstone: what gives power, what carries it, and what it moves.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use glam::IVec3;
+
+use crate::{Block, FACINGS, World};
+
+/// How many blocks a line of dust can be from what powers it.
+const REACH: u32 = 15;
+/// How many blocks a piston can push.
+const MOST_PUSHED: usize = 12;
+
+const AROUND: [IVec3; 6] = [
+    IVec3::X,
+    IVec3::NEG_X,
+    IVec3::Y,
+    IVec3::NEG_Y,
+    IVec3::Z,
+    IVec3::NEG_Z,
+];
+
+/// Off, then on.
+const STATES: [[Block; 2]; 10] = {
+    use Block::*;
+    [
+        [Redstone, LitRedstone],
+        [OffRedstoneTorch, RedstoneTorch],
+        [Lever, OnLever],
+        [StoneButton, OnStoneButton],
+        [StonePressurePlate, OnStonePressurePlate],
+        [RedstoneLamp, LitRedstoneLamp],
+        [RedstoneRepeater, OnRepeater],
+        [RepeaterEast, OnRepeaterEast],
+        [RepeaterNorth, OnRepeaterNorth],
+        [RepeaterWest, OnRepeaterWest],
+    ]
+};
+
+impl Block {
+    /// The same thing with or without power, if that changes how it is.
+    pub fn switched(self, is_on: bool) -> Self {
+        let states = STATES.iter().find(|states| states.contains(&self));
+        states.map_or(self, |states| states[is_on as usize])
+    }
+
+    /// Between on and off, not to something else.
+    pub fn is_switch_of(self, other: Self) -> bool {
+        self != other && self.switched(false) == other.switched(false)
+    }
+
+    pub fn is_on(self) -> bool {
+        STATES.iter().any(|[_, on]| *on == self)
+    }
+
+    /// Lies on the ground, and goes away with it.
+    pub fn needs_floor(self) -> bool {
+        self.is_plant() || self.is_on_floor()
+    }
+
+    /// The flat parts of a circuit.
+    pub(crate) fn is_on_floor(self) -> bool {
+        matches!(
+            self.base(),
+            Self::Redstone
+                | Self::Lever
+                | Self::StoneButton
+                | Self::StonePressurePlate
+                | Self::RedstoneRepeater
+        )
+    }
+
+    /// Drawn together with what is around it.
+    pub fn is_circuit(self) -> bool {
+        self.is_on_floor() || self.base() == Self::Piston
+    }
+
+    /// Something happens when clicking on it with anything in hand.
+    pub fn is_used_by_hand(self) -> bool {
+        matches!(
+            self.base(),
+            Self::Door | Self::Bed | Self::Lever | Self::StoneButton
+        )
+    }
+
+    fn is_dust(self) -> bool {
+        self.base() == Self::Redstone
+    }
+
+    /// Without what comes out of it.
+    pub fn is_piston(self) -> bool {
+        self.base() == Self::Piston && !self.is_piston_head()
+    }
+
+    pub fn is_piston_head(self) -> bool {
+        Self::PistonHead.facing_to(self.facing()) == self
+    }
+}
+
+/// Whether what is at `from` powers what is at `to`, beside it. Not for dust.
+fn sends(world: &World, from: IVec3, to: IVec3) -> bool {
+    match world.block(from) {
+        Block::RedstoneTorch => to != from - IVec3::Y,
+        Block::OnLever | Block::OnStoneButton | Block::OnStonePressurePlate => true,
+        block if block.base() == Block::RedstoneRepeater => {
+            block.is_on() && to == from + block.facing()
+        }
+        _ => false,
+    }
+}
+
+/// The same, into a whole block, which then powers all that touches it.
+fn fills(world: &World, from: IVec3, to: IVec3) -> bool {
+    match world.block(from) {
+        Block::RedstoneTorch => to == from + IVec3::Y,
+        Block::OnLever | Block::OnStoneButton | Block::OnStonePressurePlate => {
+            to == from - IVec3::Y
+        }
+        _ => sends(world, from, to),
+    }
+}
+
+fn is_filled(world: &World, place: IVec3) -> bool {
+    world.block(place).is_opaque() && AROUND.iter().any(|side| fills(world, place + side, place))
+}
+
+/// Dust also powers whole blocks, but not enough for other dust.
+fn is_charged(world: &World, place: IVec3) -> bool {
+    is_filled(world, place)
+        || world.block(place).is_opaque()
+            && AROUND
+                .iter()
+                .any(|side| dust_reaches(world, place + side, place))
+}
+
+fn dust_reaches(world: &World, dust: IVec3, to: IVec3) -> bool {
+    if world.block(dust) != Block::LitRedstone {
+        return false;
+    }
+    let side = FACINGS.iter().position(|side| dust + side == to);
+    to == dust - IVec3::Y || side.is_some_and(|side| dust_arms(world, dust)[side])
+}
+
+fn gives(world: &World, from: IVec3, to: IVec3) -> bool {
+    sends(world, from, to) || dust_reaches(world, from, to) || is_charged(world, from)
+}
+
+/// Whether a door, a lamp, TNT or a piston works there. Pistons don't look in
+/// front of them.
+pub fn is_powered(world: &World, place: IVec3) -> bool {
+    let block = world.block(place);
+    let front = block.is_piston().then(|| block.facing());
+    AROUND
+        .into_iter()
+        .filter(|side| Some(*side) != front)
+        .any(|side| gives(world, place + side, place))
+}
+
+/// The dust that this one continues to, up and down steps too.
+fn next_dust(world: &World, dust: IVec3) -> impl Iterator<Item = (usize, IVec3)> {
+    let is_dust = |place: IVec3| world.block(place).is_dust();
+    let is_covered = world.block(dust + IVec3::Y).is_opaque();
+    FACINGS
+        .into_iter()
+        .enumerate()
+        .filter_map(move |(turn, side)| {
+            let beside = dust + side;
+            let is_wall = world.block(beside).is_opaque();
+            let (up, down) = (beside + IVec3::Y, beside - IVec3::Y);
+            let next = if is_dust(beside) {
+                beside
+            } else if is_wall && !is_covered && is_dust(up) {
+                up
+            } else if !is_wall && is_dust(down) {
+                down
+            } else {
+                return None;
+            };
+            Some((turn, next))
+        })
+}
+
+/// Where dust goes, in the order of `FACINGS`: toward more dust and what works
+/// with it. Alone, it goes everywhere.
+pub fn dust_arms(world: &World, dust: IVec3) -> [bool; 4] {
+    let mut arms = FACINGS.map(|side| {
+        let block = world.block(dust + side);
+        match block.base() {
+            Block::RedstoneTorch
+            | Block::Lever
+            | Block::StoneButton
+            | Block::StonePressurePlate => true,
+            Block::RedstoneRepeater => block.facing().abs() == side.abs(),
+            _ => false,
+        }
+    });
+    for (turn, _) in next_dust(world, dust) {
+        arms[turn] = true;
+    }
+    let mut goes = (0..4).filter(|turn| arms[*turn]);
+    match (goes.next(), goes.next()) {
+        (None, _) => [true; 4],
+        // A line has two ends.
+        (Some(only), None) => {
+            arms[(only + 2) % 4] = true;
+            arms
+        }
+        _ => arms,
+    }
+}
+
+/// All the dust joined to this one, with how much power it gets.
+fn network(world: &World, start: IVec3) -> HashMap<IVec3, u32> {
+    let mut levels = HashMap::from([(start, 0)]);
+    let mut waiting = vec![start];
+    let mut fed = VecDeque::new();
+    while let Some(dust) = waiting.pop() {
+        let is_fed = AROUND.iter().any(|side| {
+            let from = dust + side;
+            sends(world, from, dust) || is_filled(world, from)
+        });
+        if is_fed {
+            levels.insert(dust, REACH + 1);
+            fed.push_back(dust);
+        }
+        for (_, next) in next_dust(world, dust) {
+            levels.entry(next).or_insert_with(|| {
+                waiting.push(next);
+                0
+            });
+        }
+    }
+    // Nearest first: the first time is the strongest.
+    while let Some(dust) = fed.pop_front() {
+        let left = levels[&dust] - 1;
+        for (_, next) in next_dust(world, dust) {
+            if left > levels[&next] {
+                levels.insert(next, left);
+                fed.push_back(next);
+            }
+        }
+    }
+    levels
+}
+
+/// What a change there can reach: power goes through one block.
+pub fn near(changes: &HashSet<IVec3>) -> HashSet<IVec3> {
+    let mut all = HashSet::new();
+    for change in changes {
+        for side in AROUND {
+            all.extend(AROUND.map(|next| change + side + next));
+            all.insert(change + side);
+        }
+    }
+    all
+}
+
+/// The dust that lights up or goes out, all at once, after some changes.
+pub fn settle_dust(world: &World, near: &HashSet<IVec3>) -> Vec<(IVec3, Block)> {
+    let mut seen = HashSet::new();
+    let mut changes = Vec::new();
+    for place in near {
+        if !world.block(*place).is_dust() || seen.contains(place) {
+            continue;
+        }
+        for (dust, level) in network(world, *place) {
+            let before = world.block(dust);
+            let after = before.switched(level > 0);
+            if seen.insert(dust) && before != after {
+                changes.push((dust, after));
+            }
+        }
+    }
+    changes
+}
+
+/// What a torch, a repeater or a lamp becomes. None if it stays.
+pub fn react(world: &World, place: IVec3) -> Option<Block> {
+    let block = world.block(place);
+    let is_on = match block.base() {
+        Block::RedstoneTorch => !is_charged(world, place - IVec3::Y),
+        Block::RedstoneRepeater => gives(world, place - block.facing(), place),
+        Block::RedstoneLamp => is_powered(world, place),
+        _ => return None,
+    };
+    let after = block.switched(is_on);
+    (after != block).then_some(after)
+}
+
+pub fn is_extended(world: &World, piston: IVec3) -> bool {
+    let facing = world.block(piston).facing();
+    world.block(piston + facing) == Block::PistonHead.facing_to(facing)
+}
+
+/// What a piston pushes, nearest first. None when it is too much.
+pub fn pushed(world: &World, piston: IVec3) -> Option<Vec<IVec3>> {
+    let facing = world.block(piston).facing();
+    let mut line = Vec::new();
+    loop {
+        let place = piston + facing * (line.len() as i32 + 1);
+        world.chunk(crate::split(place).0)?;
+        let block = world.block(place);
+        if block.is_passable() {
+            return Some(line);
+        }
+        if line.len() == MOST_PUSHED || !can_be_pushed(world, place) {
+            return None;
+        }
+        line.push(place);
+    }
+}
+
+fn can_be_pushed(world: &World, place: IVec3) -> bool {
+    let block = world.block(place);
+    let is_stuck = matches!(
+        block.base(),
+        Block::Chest | Block::Door | Block::Bed | Block::EnchantingTable | Block::Spawner
+    );
+    !is_stuck
+        && !block.is_furnace()
+        && !block.is_blast_proof()
+        && !block.is_portal()
+        && block != Block::EndPortal
+        && !block.is_piston_head()
+        && !(block.is_piston() && is_extended(world, place))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Chunk, Column};
+    use glam::IVec2;
+    use std::sync::Arc;
+
+    /// Stone up to y = 9.
+    fn floor() -> World {
+        let mut world = World::default();
+        let air: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        world.columns.insert(IVec2::ZERO, air);
+        for i in 0..32 * 32 {
+            world.set_block(IVec3::new(i % 32, 9, i / 32), Block::Stone);
+        }
+        world
+    }
+
+    fn at(x: i32, z: i32) -> IVec3 {
+        IVec3::new(x, 10, z)
+    }
+
+    /// One step for everything. Returns how many things changed.
+    fn step(world: &mut World) -> usize {
+        let all: HashSet<IVec3> = (0..32 * 32 * 6)
+            .map(|i| IVec3::new(i % 32, 8 + i / 1024, i / 32 % 32))
+            .collect();
+        let dust = settle_dust(world, &all);
+        for (place, block) in &dust {
+            world.set_block(*place, *block);
+        }
+        let changes: Vec<_> = all
+            .iter()
+            .filter_map(|p| Some((*p, react(world, *p)?)))
+            .collect();
+        for (place, block) in &changes {
+            world.set_block(*place, *block);
+        }
+        dust.len() + changes.len()
+    }
+
+    fn wait(world: &mut World) {
+        assert!((0..60).any(|_| step(world) == 0), "it never settles");
+    }
+
+    #[test]
+    fn dust_carries_power_15_blocks_and_repeaters_make_it_last() {
+        let mut world = floor();
+        for x in 2..30 {
+            world.set_block(at(x, 5), Block::Redstone);
+        }
+        world.set_block(at(1, 5), Block::OnLever);
+        wait(&mut world);
+        let is_lit = |world: &World, x: i32| world.block(at(x, 5)) == Block::LitRedstone;
+        assert!((2..=17).all(|x| is_lit(&world, x)));
+        assert!((18..30).all(|x| !is_lit(&world, x)));
+        let repeater = Block::RedstoneRepeater.facing_to(IVec3::X);
+        world.set_block(at(15, 5), repeater);
+        wait(&mut world);
+        assert!((2..30).all(|x| x == 15 || is_lit(&world, x)));
+        // Not the other way.
+        world.set_block(at(15, 5), repeater.facing_to(IVec3::NEG_X));
+        wait(&mut world);
+        assert!(!is_lit(&world, 16) && is_lit(&world, 14));
+        world.set_block(at(1, 5), Block::Lever);
+        wait(&mut world);
+        assert!((2..30).all(|x| !is_lit(&world, x)));
+    }
+
+    #[test]
+    fn dust_climbs_steps_and_lights_what_it_points_at() {
+        let mut world = floor();
+        world.set_block(at(1, 5), Block::OnLever);
+        world.set_block(at(2, 5), Block::Redstone);
+        world.set_block(at(3, 5), Block::Stone);
+        world.set_block(at(3, 5) + IVec3::Y, Block::Redstone);
+        world.set_block(at(4, 5), Block::Stone);
+        world.set_block(at(4, 5) + IVec3::Y, Block::Redstone);
+        world.set_block(at(5, 5) + IVec3::Y, Block::RedstoneLamp);
+        // Beside the line, not at its end.
+        world.set_block(at(4, 6) + IVec3::Y, Block::RedstoneLamp);
+        wait(&mut world);
+        let lamp = |world: &World, x, z| world.block(at(x, z) + IVec3::Y).is_on();
+        assert!(lamp(&world, 5, 5) && !lamp(&world, 4, 6));
+        // Cut by a block over the step.
+        world.set_block(at(2, 5) + IVec3::Y, Block::Stone);
+        wait(&mut world);
+        assert!(!lamp(&world, 5, 5));
+    }
+
+    #[test]
+    fn torches_are_the_opposite_of_what_holds_them() {
+        let mut world = floor();
+        world.set_block(at(5, 5), Block::Stone);
+        world.set_block(at(5, 5) + IVec3::Y, Block::RedstoneTorch);
+        world.set_block(at(5, 5) + IVec3::Y * 2, Block::RedstoneLamp);
+        world.set_block(at(4, 5), Block::Redstone);
+        world.set_block(at(3, 5), Block::Lever);
+        wait(&mut world);
+        let lamp = at(5, 5) + IVec3::Y * 2;
+        assert!(world.block(lamp).is_on());
+        world.set_block(at(3, 5), Block::OnLever);
+        wait(&mut world);
+        assert!(!world.block(lamp).is_on());
+        assert_eq!(world.block(lamp - IVec3::Y), Block::OffRedstoneTorch);
+    }
+
+    #[test]
+    fn a_torch_that_turns_itself_off_is_a_clock() {
+        let mut world = floor();
+        world.set_block(at(5, 5), Block::Stone);
+        world.set_block(at(5, 5) + IVec3::Y, Block::RedstoneTorch);
+        // Down from beside the torch, and around to the block it stands on.
+        world.set_block(at(6, 5), Block::Stone);
+        world.set_block(at(6, 5) + IVec3::Y, Block::Redstone);
+        for (x, z) in [(7, 5), (7, 6), (7, 7), (6, 7), (5, 7), (5, 6)] {
+            world.set_block(at(x, z), Block::Redstone);
+        }
+        let torch = at(5, 5) + IVec3::Y;
+        let mut seen = Vec::new();
+        for _ in 0..8 {
+            step(&mut world);
+            seen.push(world.block(torch).is_on());
+        }
+        assert!(
+            seen.windows(2).filter(|pair| pair[0] != pair[1]).count() > 4,
+            "{seen:?}"
+        );
+    }
+
+    #[test]
+    fn pistons_push_12_blocks_but_not_obsidian() {
+        let mut world = floor();
+        let piston = at(2, 5);
+        world.set_block(piston, Block::Piston.facing_to(IVec3::X));
+        world.set_block(at(3, 5), Block::Lever.switched(true));
+        assert!(!is_powered(&world, piston), "nothing from the front");
+        world.set_block(at(2, 6), Block::OnLever);
+        assert!(is_powered(&world, piston));
+        for x in 3..15 {
+            world.set_block(at(x, 5), Block::Stone);
+        }
+        assert_eq!(pushed(&world, piston).map(|line| line.len()), Some(12));
+        world.set_block(at(15, 5), Block::Stone);
+        assert_eq!(pushed(&world, piston), None);
+        world.set_block(at(5, 5), Block::Air);
+        assert_eq!(pushed(&world, piston).map(|line| line.len()), Some(2));
+        world.set_block(at(4, 5), Block::Obsidian);
+        assert_eq!(pushed(&world, piston), None);
+        let up = Block::Piston.facing_to(IVec3::Y);
+        assert!(up.is_piston() && up.facing() == IVec3::Y);
+        assert!(!is_extended(&world, piston));
+        world.set_block(at(3, 5), Block::PistonHead.facing_to(IVec3::X));
+        assert!(is_extended(&world, piston));
+    }
+}

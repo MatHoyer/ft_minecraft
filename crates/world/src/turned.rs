@@ -7,7 +7,7 @@ use crate::Block;
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 7] = {
+const TURNED: [[Block; 4]; 11] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -18,6 +18,20 @@ const TURNED: [[Block; 4]; 7] = {
         // Beds face their pillow.
         [BedFoot, BedFootEast, BedFootNorth, BedFootWest],
         [BedHead, BedHeadEast, BedHeadNorth, BedHeadWest],
+        // Toward where the power goes.
+        [RedstoneRepeater, RepeaterEast, RepeaterNorth, RepeaterWest],
+        [OnRepeater, OnRepeaterEast, OnRepeaterNorth, OnRepeaterWest],
+        [Piston, PistonEast, PistonNorth, PistonWest],
+        [PistonHead, PistonHeadEast, PistonHeadNorth, PistonHeadWest],
+    ]
+};
+
+/// Those that can also face up and down.
+const UPRIGHT: [[Block; 3]; 2] = {
+    use Block::*;
+    [
+        [Piston, PistonUp, PistonDown],
+        [PistonHead, PistonHeadUp, PistonHeadDown],
     ]
 };
 
@@ -35,14 +49,22 @@ impl Block {
     }
 
     pub fn facing(self) -> IVec3 {
-        FACINGS[self.turn().unwrap_or(0)]
+        match self {
+            Self::PistonUp | Self::PistonHeadUp => IVec3::Y,
+            Self::PistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
+            _ => FACINGS[self.turn().unwrap_or(0)],
+        }
     }
 
     /// The same block, facing another direction if it can.
     pub fn facing_to(self, direction: IVec3) -> Self {
         let turn = FACINGS.iter().position(|facing| *facing == direction);
-        match (self.row(), turn) {
-            (Some((row, _)), Some(turn)) => row[turn],
+        let flat = self.row().map_or(self, |(row, _)| row[0]);
+        let upright = UPRIGHT.iter().find(|row| row.contains(&flat));
+        let flat = upright.map_or(flat, |row| row[0]);
+        match (flat.row(), turn, upright) {
+            (Some((row, _)), Some(turn), _) => row[turn],
+            (_, None, Some(row)) => row[if direction.y > 0 { 1 } else { 2 }],
             _ => self,
         }
     }
@@ -53,6 +75,14 @@ impl Block {
         match self.row().map_or(self, |(row, _)| row[0]) {
             ClosedDoor | OpenDoor | ClosedDoorTop | OpenDoorTop => Door,
             BedFoot | BedHead => Bed,
+            LitRedstone => Redstone,
+            OffRedstoneTorch => RedstoneTorch,
+            OnLever => Lever,
+            OnStoneButton => StoneButton,
+            OnStonePressurePlate => StonePressurePlate,
+            LitRedstoneLamp => RedstoneLamp,
+            OnRepeater => RedstoneRepeater,
+            PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,
             base => base,
         }
     }
@@ -87,7 +117,12 @@ impl Block {
 
     /// Drawn with a few boxes, not as a cube.
     pub fn is_model(self) -> bool {
-        matches!(self.base(), Self::Door | Self::Bed | Self::EndPortal) || self.is_portal()
+        self.is_on_floor()
+            || self.is_portal()
+            || matches!(
+                self.base(),
+                Self::Door | Self::Bed | Self::EndPortal | Self::Piston
+            )
     }
 }
 
@@ -108,6 +143,12 @@ mod tests {
         }
         assert!(Block::ClosedDoorWest.is_solid() && Block::OpenDoorWest.is_open_door());
         assert_eq!(Block::ChestWest.name(), "Chest");
+        for facing in [IVec3::Y, IVec3::NEG_Y] {
+            let head = Block::PistonHeadWest.facing_to(facing);
+            assert!(head.is_piston_head() && head.facing() == facing);
+            assert_eq!(head.facing_to(IVec3::X), Block::PistonHeadEast);
+            assert_eq!(Block::ChestWest.facing_to(facing), Block::ChestWest);
+        }
         assert_eq!(Block::OpenDoorTop.drop(), Block::Door);
         assert_eq!(Block::LitFurnaceEast.drop(), Block::Furnace);
         assert_eq!(Block::LitFurnaceEast.light(), Block::LitFurnace.light());

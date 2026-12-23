@@ -98,7 +98,12 @@ impl Terrain {
     pub fn set_block(&mut self, position: IVec3, block: Block) {
         let column = split(position).0.xz();
         let mut changes_light = !self.lamps_around(column).is_empty();
+        let before = self.world.block(position);
         self.world.set_block(position, block);
+        if before.is_switch_of(block) && block.is_model() {
+            // Not in the meshes, and it doesn't shine: circuits can be fast.
+            return;
+        }
         if self.world.block(position) == block {
             let models = self.models.entry(column).or_default();
             models.retain(|model| *model != position);

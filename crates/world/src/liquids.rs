@@ -98,7 +98,7 @@ impl Block {
 
     /// Doesn't stop liquids nor what falls.
     pub fn is_passable(self) -> bool {
-        self == Self::Air || self.is_liquid() || self.is_plant()
+        self == Self::Air || self.is_liquid() || self.needs_floor()
     }
 }
 

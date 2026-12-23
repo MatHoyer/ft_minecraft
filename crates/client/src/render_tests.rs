@@ -757,3 +757,82 @@ fn new_screens_are_drawn() {
         "screens",
     );
 }
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn redstone_is_drawn() {
+    use crate::hud;
+    use protocol::Stack;
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let mut terrain = Terrain::new();
+    let mut camera = Camera::new(DVec3::new(0.5, 25.5, 1.5));
+    camera.turn(0.0, -0.75);
+    for offset in columns_around(world::VIEW_COLUMNS + 1) {
+        let air: world::Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        terrain.insert(offset, air);
+    }
+    for i in 0..60 * 60 {
+        terrain.set_block(IVec3::new(i % 60 - 30, 19, i / 60 - 40), Block::StoneBrick);
+    }
+    let side = Block::Piston.facing_to(IVec3::NEG_X);
+    for (x, y, z, block) in [
+        (-5, 20, -2, Block::OnLever),
+        (-4, 20, -2, Block::LitRedstone),
+        (-3, 20, -2, Block::OnRepeaterEast),
+        (-2, 20, -2, Block::LitRedstone),
+        (-1, 20, -2, Block::LitRedstone),
+        (-1, 20, -3, Block::LitRedstone),
+        (0, 20, -2, Block::Stone),
+        (0, 21, -2, Block::LitRedstone),
+        (1, 21, -2, Block::LitRedstoneLamp),
+        (4, 20, -2, Block::Lever),
+        (4, 20, -3, Block::Redstone),
+        (3, 20, -3, Block::Redstone),
+        (5, 20, -3, Block::RepeaterEast),
+        (6, 20, -3, Block::RedstoneLamp),
+        (-5, 20, -5, Block::StonePressurePlate),
+        (-4, 20, -5, Block::OnStonePressurePlate),
+        (-3, 20, -5, Block::StoneButton),
+        (-2, 20, -5, Block::OnStoneButton),
+        (0, 20, -5, Block::RedstoneTorch),
+        (1, 20, -5, Block::OffRedstoneTorch),
+        (3, 20, -5, Block::PistonUp),
+        (5, 20, -6, side),
+        (4, 20, -6, Block::PistonHead.facing_to(IVec3::NEG_X)),
+        (7, 20, -6, Block::Piston),
+        (0, 20, -7, Block::RedstoneOre),
+        (-3, 20, -8, Block::PistonUp),
+        (-3, 21, -8, Block::PistonHeadUp),
+    ] {
+        terrain.set_block(IVec3::new(x, y, z), block);
+    }
+    build(&mut terrain, &device, &mut renderer, camera.position);
+    let mut boxes = Boxes::default();
+    for (place, block) in terrain.models() {
+        assert!(block.is_circuit());
+        boxes.circuit(&terrain.world, place, camera.chunk_corner(), Light::DAY);
+    }
+    let mut ui = Ui::new(WIDTH, HEIGHT);
+    let items = [
+        Block::Redstone,
+        Block::RedstoneTorch,
+        Block::Lever,
+        Block::StoneButton,
+        Block::StonePressurePlate,
+        Block::RedstoneRepeater,
+        Block::RedstoneLamp,
+        Block::Piston,
+        Block::RedstoneOre,
+    ];
+    hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
+    render_with(
+        &device,
+        &queue,
+        &mut renderer,
+        &camera,
+        &boxes,
+        &ui,
+        "redstone",
+    );
+}

@@ -46,6 +46,11 @@ impl Block {
 
     /// How far its light goes, in blocks. 0 for most.
     pub fn light(self) -> u8 {
+        match self {
+            Self::RedstoneTorch => return 7,
+            Self::LitRedstoneLamp => return 14,
+            _ => {}
+        }
         match self.base() {
             Self::Torch | Self::Fire => 14,
             Self::Glowstone | Self::EndPortal => 14,
