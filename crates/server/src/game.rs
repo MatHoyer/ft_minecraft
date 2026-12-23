@@ -26,6 +26,7 @@ mod signs;
 mod trees;
 mod tridents;
 mod weather;
+mod wild;
 mod withers;
 mod wolves;
 
@@ -2078,7 +2079,11 @@ impl Game {
         let middle = corner + world::CHUNK_SIZE / 2;
         let biome = self.generator.surface(middle.x, middle.y).biome;
         let kind = match (luck >> 16) as usize {
-            // Half of the herds there.
+            luck if biome == Biome::SnowyForest && luck.is_multiple_of(4) => AnimalKind::PolarBear,
+            luck if matches!(biome, Biome::SequoiaForest | Biome::SnowyForest) && luck % 4 == 1 => {
+                AnimalKind::Fox
+            }
+            // Half of the other herds there.
             luck if matches!(biome, Biome::SequoiaForest | Biome::SnowyForest)
                 && luck & 16 == 0 =>
             {
@@ -2100,7 +2105,14 @@ impl Game {
                     .is_grass()
             {
                 let id = self.new_id();
-                let animal = Animal::new(id, kind, place).with_luck(self.luck());
+                let mut animal = Animal::new(id, kind, place).with_luck(self.luck());
+                if kind == AnimalKind::Fox && biome == Biome::SnowyForest {
+                    animal.coat = 1;
+                }
+                // The last one of a family.
+                if kind == AnimalKind::PolarBear && i > 1 {
+                    animal = animal.when_young();
+                }
                 self.animals.push(animal);
             }
         }
@@ -2114,6 +2126,7 @@ impl Game {
             .collect();
         self.guard(seconds);
         self.throw_snow(seconds);
+        self.prowl(&lures);
         self.hunt(seconds);
         self.bring_pets();
         self.pull_leads();
@@ -2168,7 +2181,10 @@ impl Game {
         if animal.is_sitting || animal.kind == AnimalKind::Wolf && !animal.is_loving() {
             return None;
         }
-        let food = lures.iter().filter(|(_, held)| *held == animal.kind.food());
+        let food = lures.iter().filter(|(_, held)| {
+            // Some eat nothing: empty hands are not food.
+            *held == animal.kind.food() && *held != Block::Air
+        });
         // Only those in love have to look at all the others.
         let others = if animal.is_loving() {
             &self.animals[..]

@@ -237,6 +237,9 @@ wire! {
         /// `coat` is a number up to 5.
         Fish { coat: u8 },
         Squid { },
+        PolarBear { angry: bool },
+        /// White ones live in the snow.
+        Fox { white: bool },
     }
 
     pub enum EntityKind {

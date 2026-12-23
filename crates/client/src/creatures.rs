@@ -141,9 +141,13 @@ impl Creature {
                 ..
             } => (0.5, 0.9),
             EntityKind::Animal {
-                species: Species::Cat { .. },
+                species: Species::Cat { .. } | Species::Fox { .. },
                 ..
             } => (0.35, 0.7),
+            EntityKind::Animal {
+                species: Species::PolarBear { .. },
+                ..
+            } => (0.75, 1.45),
             EntityKind::Animal {
                 species: Species::Villager { .. },
                 ..

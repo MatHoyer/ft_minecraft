@@ -70,14 +70,16 @@ impl Game {
         let owner = victim.map(|animal| animal.owner.clone());
         let is_guarded = victim.is_some_and(|animal| animal.kind.has_home());
         let pack = victim
-            .filter(|animal| animal.kind == AnimalKind::Wolf && animal.owner.is_empty())
-            .map(|animal| animal.body.position);
+            .filter(|animal| animal.kind.fights() && animal.owner.is_empty())
+            .map(|animal| (animal.kind, animal.body.position));
         for wolf in &mut self.animals {
-            if wolf.kind != AnimalKind::Wolf || wolf.is_sitting || wolf.is_young() {
+            if !wolf.kind.fights() || wolf.is_sitting || wolf.is_young() {
                 continue;
             }
             if wolf.owner.is_empty() {
-                let is_near = pack.is_some_and(|at| at.distance(wolf.body.position) < SIGHT);
+                let is_near = pack.is_some_and(|(kind, at)| {
+                    kind == wolf.kind && at.distance(wolf.body.position) < SIGHT
+                });
                 if is_near && wolf.id != attacker {
                     wolf.enemy = Some(attacker);
                 }
@@ -134,7 +136,7 @@ impl Game {
         let mut bites = Vec::new();
         for index in 0..self.animals.len() {
             let wolf = &self.animals[index];
-            if wolf.kind != AnimalKind::Wolf {
+            if !wolf.kind.fights() && wolf.kind != AnimalKind::Fox {
                 continue;
             }
             let place = wolf.body.position;
@@ -151,17 +153,23 @@ impl Game {
                 && there.distance(place) < REACH
             {
                 wolf.until_hit = 1.0;
-                bites.push((wolf.id, id, place, !wolf.owner.is_empty()));
+                let bite = match wolf.kind {
+                    AnimalKind::PolarBear => 6,
+                    AnimalKind::Fox => 2,
+                    _ if wolf.owner.is_empty() => WILD_BITE,
+                    _ => BITE,
+                };
+                bites.push((wolf.id, id, place, bite, !wolf.owner.is_empty()));
             }
         }
-        for (wolf, target, from, is_tame) in bites {
+        for (wolf, target, from, bite, is_tame) in bites {
             self.make_noise(Noise::Attack {}, from);
             let monster = self.monsters.iter_mut().find(|m| m.id == target);
             if let Some(monster) = monster.filter(|_| is_tame) {
                 // What it leaves is for the owner.
                 monster.hunter = monster.hunter.or(Some(0));
             }
-            self.strike(target, if is_tame { BITE } else { WILD_BITE }, from);
+            self.strike(target, bite, from);
             self.rouse(wolf, target);
         }
     }

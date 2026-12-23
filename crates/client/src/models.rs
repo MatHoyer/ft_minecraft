@@ -1388,6 +1388,83 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
+                species: Species::PolarBear { angry },
+                ..
+            } => {
+                let (hide, muzzle) = (plain([238, 238, 234]), plain([222, 216, 204]));
+                let dark = plain([34, 32, 36]);
+                for (x, z) in [(-0.26, -0.5), (0.26, -0.5), (-0.26, 0.5), (0.26, 0.5)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.65, z, angle * 0.7, 0.15, 0.65, hide);
+                }
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(feet, [-0.44, 0.55, -0.2], [0.44, 1.28, 0.75], hide);
+                bit(feet, [-0.36, 0.6, -0.7], [0.36, 1.2, -0.2], hide);
+                bit(feet, [-0.07, 0.95, 0.75], [0.07, 1.12, 0.84], hide);
+                // Low when it is about to bite.
+                let height = if *angry { 0.86 } else { 1.02 };
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, height, -0.68)) * head;
+                bit(neck, [-0.23, -0.18, -0.4], [0.23, 0.22, 0.04], hide);
+                bit(neck, [-0.13, -0.17, -0.62], [0.13, 0.04, -0.4], muzzle);
+                bit(neck, [-0.06, -0.01, -0.64], [0.06, 0.05, -0.56], dark);
+                for x in [-0.15, 0.09] {
+                    bit(neck, [x, 0.04, -0.41], [x + 0.06, 0.1, -0.39], dark);
+                }
+                for x in [-0.23, 0.11] {
+                    bit(neck, [x, 0.2, -0.14], [x + 0.12, 0.3, -0.06], hide);
+                }
+            }
+            EntityKind::Animal {
+                species: Species::Fox { white },
+                ..
+            } => {
+                let painted = |color: Tint| Look {
+                    tint: if creature.is_hurt() { HURT_TINT } else { color },
+                    ..look(Skin::WolfHide, Skin::WolfHide)
+                };
+                // The fur, the chest with the end of the tail, and the paws.
+                let (fur, ends, paws): (Tint, Tint, Tint) = match white {
+                    true => ([232, 236, 242], [246; 3], [196, 200, 212]),
+                    false => ([232, 142, 74], [252, 246, 236], [84, 62, 56]),
+                };
+                let fur = if *white { plain(fur) } else { painted(fur) };
+                let (ends, paws) = (plain(ends), plain(paws));
+                for (x, z) in [(-0.09, -0.2), (0.09, -0.2), (-0.09, 0.2), (0.09, 0.2)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    limb(x, 0.28, z, angle, 0.05, 0.28, paws);
+                }
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(feet, [-0.15, 0.24, -0.3], [0.15, 0.52, 0.3], fur);
+                let sway = (creature.age * 1.9).sin() * 0.12;
+                let tail = feet
+                    * Mat4::from_translation(Vec3::new(0.0, 0.42, 0.28))
+                    * Mat4::from_rotation_y(sway)
+                    * Mat4::from_rotation_x(0.3);
+                bit(tail, [-0.1, -0.1, 0.0], [0.1, 0.1, 0.34], fur);
+                bit(tail, [-0.09, -0.09, 0.34], [0.09, 0.09, 0.48], ends);
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 0.5, -0.28)) * head;
+                bit(neck, [-0.19, -0.12, -0.28], [0.19, 0.18, 0.04], fur);
+                bit(neck, [-0.09, -0.12, -0.44], [0.09, 0.0, -0.28], ends);
+                let dark = plain([36, 30, 34]);
+                bit(neck, [-0.03, -0.03, -0.46], [0.03, 0.01, -0.43], dark);
+                for x in [-0.15, 0.09] {
+                    bit(neck, [x, 0.02, -0.29], [x + 0.06, 0.07, -0.27], dark);
+                }
+                for x in [-0.18, 0.07] {
+                    bit(neck, [x, 0.18, -0.12], [x + 0.11, 0.32, -0.06], fur);
+                    bit(
+                        neck,
+                        [x + 0.02, 0.26, -0.125],
+                        [x + 0.09, 0.33, -0.055],
+                        paws,
+                    );
+                }
+            }
+            EntityKind::Animal {
                 species: Species::Horse { coat, saddled },
                 ..
             } => {

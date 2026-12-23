@@ -17,6 +17,8 @@ const FLEE_SPEED: f64 = 3.6;
 const GUARD_SPEED: f64 = 3.8;
 /// Of wolves: as fast as someone who runs.
 const WOLF_SPEED: f64 = 6.0;
+/// One can run away from them.
+const BEAR_SPEED: f64 = 5.0;
 const HEALTH_OF_TAME_WOLVES: u8 = 20;
 /// Of cats.
 pub const CAT_COATS: u8 = 6;
@@ -81,10 +83,13 @@ pub enum AnimalKind {
     Squid,
     /// A villager too.
     Librarian,
+    /// See `game::wild`.
+    PolarBear,
+    Fox,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -102,6 +107,8 @@ impl AnimalKind {
         Self::Fish,
         Self::Squid,
         Self::Librarian,
+        Self::PolarBear,
+        Self::Fox,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
@@ -134,6 +141,11 @@ impl AnimalKind {
         matches!(self, Self::Wolf | Self::Cat)
     }
 
+    /// Goes after who hurt it.
+    pub fn fights(self) -> bool {
+        matches!(self, Self::Wolf | Self::PolarBear)
+    }
+
     pub fn swims(self) -> bool {
         matches!(self, Self::Fish | Self::Squid)
     }
@@ -150,6 +162,8 @@ impl AnimalKind {
             | Self::Fletcher
             | Self::Cleric
             | Self::Librarian => 20,
+            Self::PolarBear => 30,
+            Self::Fox => 10,
             Self::Golem => 100,
             Self::Horse => 24,
         }
@@ -175,7 +189,7 @@ impl AnimalKind {
             // Only follows it. See `feed`.
             Self::SnowGolem => Block::Snowball,
             // Nothing: nobody can feed them.
-            Self::Fish | Self::Squid => Block::Air,
+            Self::Fish | Self::Squid | Self::PolarBear | Self::Fox => Block::Air,
         }
     }
 
@@ -186,6 +200,8 @@ impl AnimalKind {
             Self::Cow => (0.45, 1.4),
             Self::Pig => (0.45, 0.9),
             Self::Wolf => (0.3, 0.85),
+            Self::PolarBear => (0.7, 1.4),
+            Self::Fox => (0.3, 0.7),
             Self::Chicken => (0.2, 0.7),
             Self::Farmer
             | Self::Smith
@@ -239,7 +255,7 @@ pub struct Animal {
     /// Of the wool or the collar, in `world::COLORS`. Of horses: their coat, and
     /// how fast they are, see `gallop`.
     color: u8,
-    /// Of cats.
+    /// Of cats. Of foxes: 1 for white ones.
     pub coat: u8,
     until_meal: f64,
     /// Seconds left.
@@ -388,7 +404,11 @@ impl Animal {
             return;
         }
         self.is_sitting = false;
-        if !matches!(self.kind, AnimalKind::Wolf | AnimalKind::SnowGolem) {
+        let is_brave = matches!(
+            self.kind,
+            AnimalKind::Wolf | AnimalKind::SnowGolem | AnimalKind::PolarBear
+        );
+        if !is_brave || self.is_young() {
             self.fear = SECONDS_OF_FEAR;
             self.danger = from;
         }
@@ -458,7 +478,7 @@ impl Animal {
         } else if food != self.kind.food()
             || self.kind.job().is_some()
             || self.kind == AnimalKind::SnowGolem
-            || self.kind.swims()
+            || food == Block::Air
         {
             return false;
         }
@@ -556,6 +576,7 @@ impl Animal {
                 (Block::Bone, luck.is_multiple_of(20) as u32),
             ],
             AnimalKind::Squid => [(Block::InkSac, many), (Block::Air, 0)],
+            AnimalKind::PolarBear => [(Block::RawFish, few), (Block::Air, 0)],
             AnimalKind::Golem => [(Block::IronIngot, 2 + many), (Block::RedFlower, few)],
             AnimalKind::Horse => [
                 (Block::Leather, few),
@@ -572,9 +593,9 @@ impl Animal {
             AnimalKind::Pig => Noise::Oink {},
             AnimalKind::Chicken => Noise::Cluck {},
             AnimalKind::Golem | AnimalKind::SnowGolem => Noise::Thud {},
-            AnimalKind::Wolf => Noise::Bark {},
+            AnimalKind::Wolf | AnimalKind::Fox => Noise::Bark {},
             AnimalKind::Cat => Noise::Meow {},
-            AnimalKind::Horse => Noise::Snort {},
+            AnimalKind::Horse | AnimalKind::PolarBear => Noise::Snort {},
             AnimalKind::Fish | AnimalKind::Squid => Noise::Splash {},
             _ => Noise::Hum {},
         }
@@ -634,8 +655,11 @@ impl Animal {
         } else if let Some(prey) = self.prey {
             let toward = (prey - self.body.position).with_y(0.0);
             self.yaw = (toward.x as f32).atan2(-toward.z as f32);
-            let is_wolf = self.kind == AnimalKind::Wolf;
-            let speed = if is_wolf { WOLF_SPEED } else { GUARD_SPEED };
+            let speed = match self.kind {
+                AnimalKind::Wolf | AnimalKind::Fox => WOLF_SPEED,
+                AnimalKind::PolarBear => BEAR_SPEED,
+                _ => GUARD_SPEED,
+            };
             // Close enough to throw something.
             let is_near = match self.kind {
                 AnimalKind::SnowGolem => 7.0,
@@ -743,6 +767,12 @@ impl Animal {
                     AnimalKind::SnowGolem => Species::SnowGolem {},
                     AnimalKind::Fish => Species::Fish { coat: self.coat },
                     AnimalKind::Squid => Species::Squid {},
+                    AnimalKind::PolarBear => Species::PolarBear {
+                        angry: self.enemy.is_some(),
+                    },
+                    AnimalKind::Fox => Species::Fox {
+                        white: self.coat > 0,
+                    },
                     AnimalKind::Wolf => Species::Wolf {
                         tame: !self.owner.is_empty(),
                         sitting: self.is_sitting,
@@ -795,7 +825,7 @@ impl Animal {
             self.owner.write(out);
             self.is_sitting.write(out);
         }
-        if self.kind == AnimalKind::Cat {
+        if matches!(self.kind, AnimalKind::Cat | AnimalKind::Fox) {
             self.coat.write(out);
         }
         if self.kind == AnimalKind::Horse {
@@ -828,7 +858,7 @@ impl Animal {
             animal.owner = Wire::read(input)?;
             animal.is_sitting = Wire::read(input)?;
         }
-        if kind == AnimalKind::Cat {
+        if matches!(kind, AnimalKind::Cat | AnimalKind::Fox) {
             animal.coat = Wire::read(input)?;
         }
         if kind == AnimalKind::Horse {
