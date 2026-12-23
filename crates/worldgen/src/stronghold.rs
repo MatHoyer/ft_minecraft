@@ -61,6 +61,11 @@ impl Stronghold {
             .map(|(x, z)| self.center + IVec3::new(x, 0, z) * APART + IVec3::new(3, 1, 3))
     }
 
+    /// Of silverfish, beside the portal.
+    pub fn spawner(&self) -> IVec3 {
+        self.center + IVec3::new(3, 1, 5)
+    }
+
     pub fn draw(&self, draft: &mut Draft) {
         let lines = [-1, 0, 1];
         let rooms = || {
@@ -112,6 +117,18 @@ impl Stronghold {
         }
         for chest in self.chests() {
             draft.fill(chest, chest, Block::Chest);
+        }
+        draft.fill(self.spawner(), self.spawner(), Block::Spawner);
+        // Something lives in a few of the bricks.
+        for i in 0..CHUNK_SIZE * CHUNK_SIZE * 8 {
+            let place = corner + IVec3::new(i % CHUNK_SIZE, i / 1024, i / CHUNK_SIZE % CHUNK_SIZE);
+            let luck = hash(self.seed ^ 0x33, place.x, place.y, place.z);
+            if luck.is_multiple_of(20)
+                && let Some(block) = draft.at(place)
+                && *block == Block::StoneBrick
+            {
+                *block = Block::InfestedStoneBrick;
+            }
         }
         let side = IVec3::new(1, 0, 1);
         draft.fill(self.center - side, self.center + side, Block::Lava);

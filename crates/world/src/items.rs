@@ -85,8 +85,8 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
-            Cake | Glass | Fire | Spawner | Bedrock | Portal | PortalAlongZ | EndFrame
-            | FullEndFrame | EndPortal | EndGateway => Air,
+            Cake | Glass | InfestedStoneBrick | Fire | Spawner | Bedrock | Portal
+            | PortalAlongZ | EndFrame | FullEndFrame | EndPortal | EndGateway => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }

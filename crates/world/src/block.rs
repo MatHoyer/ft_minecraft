@@ -746,11 +746,12 @@ pub enum Block {
     QuartzStairsTopEast,
     QuartzStairsTopNorth,
     QuartzStairsTopWest,
+    InfestedStoneBrick,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 742] = {
+    pub const ALL: [Self; 743] = {
         use Block::*;
         [
             Air,
@@ -1495,6 +1496,7 @@ impl Block {
             QuartzStairsTopEast,
             QuartzStairsTopNorth,
             QuartzStairsTopWest,
+            InfestedStoneBrick,
         ]
     };
 
@@ -1623,6 +1625,7 @@ impl Block {
             Spawner | IronBlock | DiamondBlock | Anvil => 5.0,
             Beacon | GoldBlock | Hopper | NetherQuartzOre | Observer => 3.0,
             QuartzBlock => 0.8,
+            InfestedStoneBrick => 0.75,
             NetherBrick => 2.0,
             Netherrack => 0.4,
             Glowstone | RedstoneLamp => 0.3,
@@ -1676,7 +1679,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::QuartzStairsTopWest),
+            Some(&Block::InfestedStoneBrick),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

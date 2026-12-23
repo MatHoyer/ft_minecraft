@@ -170,6 +170,10 @@ impl Game {
             }
         }
         let is_near = |position: DVec3| position.distance(place) < REACH;
+        for monster in &mut self.monsters {
+            monster.is_charged |=
+                monster.kind == MonsterKind::Creeper && is_near(monster.body.position);
+        }
         let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
         let animals = self.animals.iter().map(|a| (a.id, a.body.position));
         let hurt: Vec<u32> = monsters
@@ -347,9 +351,13 @@ mod tests {
         for (id, kind) in [(50, AnimalKind::Farmer), (51, AnimalKind::Pig)] {
             game.animals.push(Animal::new(id, kind, place));
         }
+        game.monsters
+            .push(Monster::new(52, MonsterKind::Creeper, place));
         game.strike_lightning(ground.x + 6, ground.z);
         assert_eq!(game.world.block(ground + up + IVec3::X * 6), Block::Fire);
-        assert!(game.animals.is_empty() && game.monsters.len() == 2);
+        assert!(game.animals.is_empty() && game.monsters.len() == 3);
+        let charged = game.monsters.iter().filter(|m| m.is_charged);
+        assert_eq!(charged.map(|m| m.id).collect::<Vec<_>>(), [52]);
 
         // It is kept, ends by itself, and sleeping ends it too.
         game.save();

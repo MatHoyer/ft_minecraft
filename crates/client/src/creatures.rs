@@ -104,6 +104,7 @@ impl Creature {
             EntityKind::WitherSkeleton {} => (0.45, 2.35),
             EntityKind::Wither { .. } => (0.95, 3.5),
             EntityKind::Spider {} => (0.7, 0.9),
+            EntityKind::Silverfish {} => (0.3, 0.35),
             EntityKind::Piglin { .. } | EntityKind::Blaze {} => (0.4, 1.8),
             EntityKind::Ghast { .. } => (2.0, 4.0),
             EntityKind::Slime { size } => (size as f64 * 0.26, size as f64 * 0.52),

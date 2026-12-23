@@ -46,6 +46,8 @@ pub enum MonsterKind {
     /// In fortresses.
     WitherSkeleton,
     Wither,
+    /// Lives in bricks. See `Game::call_silverfish`.
+    Silverfish,
 }
 
 struct Traits {
@@ -73,6 +75,7 @@ impl MonsterKind {
             Self::Witch => (0.3, 1.95, 26, 3.2, 0.0, 0),
             Self::WitherSkeleton => (0.35, 2.3, 20, 3.6, 1.7, 7),
             Self::Wither => (0.9, 3.5, 250, 4.5, 0.0, 0),
+            Self::Silverfish => (0.2, 0.3, 8, 3.6, 1.1, 1),
             Self::Slime(size) => {
                 let half = size as f64 * 0.255;
                 let damage = if size > 1 { size } else { 0 };
@@ -119,7 +122,7 @@ impl MonsterKind {
             Self::Creeper => Noise::Hiss {},
             Self::Skeleton | Self::WitherSkeleton => Noise::Rattle {},
             Self::Wither => Noise::Moan {},
-            Self::Spider => Noise::Chirp {},
+            Self::Spider | Self::Silverfish => Noise::Chirp {},
             Self::Enderman => Noise::Warp {},
             Self::Piglin => Noise::Snort {},
             Self::Ghast => Noise::Moan {},
@@ -160,7 +163,7 @@ impl MonsterKind {
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
-            Self::Slime(_) => [(Block::Air, 0); 2],
+            Self::Slime(_) | Self::Silverfish => [(Block::Air, 0); 2],
             Self::Shulker => [(Block::ShulkerShell, luck % 2), (Block::Air, 0)],
             Self::Witch => {
                 let pick = |luck: u32| match luck % 8 {
@@ -190,7 +193,9 @@ pub enum Deed {
     },
     /// An arrow, at this place in the list of targets.
     Shoot(usize),
-    Explode,
+    Explode {
+        big: bool,
+    },
     /// The same, and it stays.
     Wake,
     /// Breaks what is around it.
@@ -221,6 +226,8 @@ pub struct Monster {
     burnt: f64,
     /// Hunts, even when it usually leaves us alone.
     pub is_angry: bool,
+    /// Of creepers: lightning fell on it.
+    pub is_charged: bool,
     /// Wants to be somewhere else.
     is_startled: bool,
     is_burning: bool,
@@ -252,6 +259,7 @@ impl Monster {
             age: 0.0,
             burnt: 0.0,
             is_angry: false,
+            is_charged: false,
             is_startled: false,
             is_burning: false,
             is_open: false,
@@ -549,6 +557,7 @@ impl Monster {
             | MonsterKind::Enderman
             | MonsterKind::Piglin
             | MonsterKind::WitherSkeleton
+            | MonsterKind::Silverfish
             | MonsterKind::Slime(2..)
                 if is_ready && distance < traits.reach =>
             {
@@ -566,7 +575,9 @@ impl Monster {
                     self.fuse = 0.0;
                     Deed::Nothing
                 } else if self.fuse > FUSE_SECONDS {
-                    Deed::Explode
+                    Deed::Explode {
+                        big: self.is_charged,
+                    }
                 } else if starts {
                     Deed::Call
                 } else {
@@ -609,6 +620,7 @@ impl Monster {
                 MonsterKind::Zombie => EntityKind::Zombie {},
                 MonsterKind::Creeper => EntityKind::Creeper {
                     swelling: self.fuse > 0.0,
+                    charged: self.is_charged,
                 },
                 MonsterKind::Skeleton => EntityKind::Skeleton {},
                 MonsterKind::WitherSkeleton => EntityKind::WitherSkeleton {},
@@ -616,6 +628,7 @@ impl Monster {
                     growing: self.is_growing(),
                 },
                 MonsterKind::Spider => EntityKind::Spider {},
+                MonsterKind::Silverfish => EntityKind::Silverfish {},
                 MonsterKind::Piglin => EntityKind::Piglin {
                     angry: self.is_angry,
                 },
