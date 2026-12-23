@@ -1002,7 +1002,11 @@ impl Game {
             // Nobody opened it yet: what is in it falls.
             self.fill_chest(position);
         }
-        self.set_block(position, Block::Air);
+        let has_silk = tool.level(Power::SilkTouch) > 0;
+        let melts =
+            block == Block::Ice && !has_silk && self.world.block(position - IVec3::Y) != Block::Air;
+        let left = if melts { Block::Water } else { Block::Air };
+        self.set_block(position, left);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         let luck = self.luck();
         let is_box = block == Block::ShulkerBox;
@@ -1943,7 +1947,11 @@ impl Game {
         let biome = self.generator.surface(middle.x, middle.y).biome;
         let kind = match (luck >> 16) as usize {
             // Half of the herds there.
-            luck if biome == Biome::SequoiaForest && luck & 16 == 0 => AnimalKind::Wolf,
+            luck if matches!(biome, Biome::SequoiaForest | Biome::SnowyForest)
+                && luck & 16 == 0 =>
+            {
+                AnimalKind::Wolf
+            }
             luck if matches!(biome, Biome::Plains | Biome::Savanna) && luck % 3 == 0 => {
                 AnimalKind::Horse
             }

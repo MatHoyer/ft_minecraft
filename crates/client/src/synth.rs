@@ -354,7 +354,7 @@ const DREAMY: &[i32] = &[0, 2, 4, 6, 7, 9, 11];
 const STRANGE: &[i32] = &[0, 2, 3, 6, 7, 8];
 
 /// In the same order as the biomes of the generator.
-const STYLES: [Style; 11] = [
+const STYLES: [Style; 12] = [
     // Islands
     Style {
         root: 196.0,
@@ -474,6 +474,17 @@ const STYLES: [Style; 11] = [
         density: 0.16,
         ring: 5.0,
         richness: 0.6,
+        nature: Nature::Wind,
+    },
+    // Snowy forest
+    Style {
+        root: 146.8,
+        scale: DREAMY,
+        chords: [0, 2, 4, 1],
+        seconds_per_beat: 1.2,
+        density: 0.26,
+        ring: 3.8,
+        richness: 0.15,
         nature: Nature::Wind,
     },
 ];

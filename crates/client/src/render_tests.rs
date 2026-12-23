@@ -330,6 +330,7 @@ fn every_biome_is_drawn() {
         Jungle,
         Swamp,
         SequoiaForest,
+        SnowyForest,
         Mountains,
     ] {
         // A place with the same biome all around.

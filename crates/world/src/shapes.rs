@@ -450,6 +450,8 @@ impl World {
         match block {
             Block::Fire if fuel_around(self, place) > 0 => true,
             Block::SugarCane => crate::can_hold_cane(self, place),
+            // Trees are white in the snow.
+            _ if block.layers() > 0 && self.block(place - IVec3::Y).is_leaves() => true,
             _ if block.is_chorus() => crate::farming::can_hold_chorus(self, place),
             _ => !block.needs_floor() || self.block(place - IVec3::Y).is_ground(),
         }

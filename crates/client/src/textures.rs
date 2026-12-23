@@ -746,6 +746,17 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             opaque(rough(shade(color, edge * (0.88 + cell * 0.2)), x, y, 0.2))
         }
         Snow => opaque(rough([240, 244, 250], x, y, 0.05)),
+        Ice | PackedIce => {
+            // A few pale cracks across.
+            let is_crack = (x * 2 + y).rem_euclid(16) == 3 && soft(x, y, 64) > 0.5
+                || (x - y * 2).rem_euclid(16) == 9 && soft(x, y, 65) > 0.55;
+            let color = match (block, is_crack) {
+                (_, true) => [184, 212, 240],
+                (Ice, _) => [164, 198, 234],
+                _ => [136, 176, 224],
+            };
+            opaque(rough(color, x, y, 0.08))
+        }
         CoalOre => opaque(ore([62, 62, 66])),
         IronOre => opaque(ore([204, 172, 148])),
         GoldOre => opaque(ore([232, 204, 104])),

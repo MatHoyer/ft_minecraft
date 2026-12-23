@@ -151,6 +151,9 @@ pub fn chunk_mesh(
                 }
                 let (is_water, is_liquid) = (block.is_water(), block.is_liquid());
                 let mut exposed = false;
+                // No green under the snow.
+                let is_snowy = block.is_grass() && block_at(local + IVec3::Y).layers() > 0;
+                let shown = if is_snowy { Block::Dirt } else { block };
                 for (index, face) in FACES.iter().enumerate() {
                     let neighbour = block_at(local + face.out);
                     if neighbour.is_opaque() && !(is_liquid && face.out == IVec3::Y)
@@ -160,7 +163,7 @@ pub fn chunk_mesh(
                         continue;
                     }
                     exposed = true;
-                    let (texture, face_and_layer) = pack(block_layer(block, face.out), index as u8);
+                    let (texture, face_and_layer) = pack(block_layer(shown, face.out), index as u8);
                     let vertices = if is_water {
                         &mut mesh.water
                     } else {
