@@ -95,6 +95,7 @@ Part 6, a richer world:
 41. [x] Rails, powered or not, and minecarts
 42. [x] Golden apples, milk, eggs and cakes
 43. [x] Dungeons
+44. [x] Carpets
 
 ## Rules
 

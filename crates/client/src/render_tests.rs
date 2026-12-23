@@ -1386,6 +1386,8 @@ fn shapes_are_drawn() {
     for (i, color) in world::COLORS.iter().enumerate() {
         let i = i as i32;
         terrain.set_block(IVec3::new(8 + i % 8, 20 + i / 8, -14), color.wool);
+        let carpet = IVec3::new(9 + i % 4, 20, -6 - i / 4);
+        terrain.set_block(carpet, color.carpet);
     }
     build(&mut terrain, &device, &mut renderer, camera.position);
     let mut boxes = Boxes::default();
@@ -1413,7 +1415,7 @@ fn shapes_are_drawn() {
         Block::Fence,
         Block::FenceGate,
         Block::Ladder,
-        Block::Sign,
+        Block::CyanCarpet,
     ];
     hud::inventory(&mut ui, &items.map(|block| Stack::new(block, 5)), 0);
     hud::sign(&mut ui, "Bob's house\nkeep o");
