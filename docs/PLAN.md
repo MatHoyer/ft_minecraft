@@ -146,6 +146,7 @@ Part 6, a richer world:
 92. [x] Stained glass panes
 93. [x] Phantoms, and potions of slow falling
 94. [x] Sweet berries for people and foxes, and thorns that hurt
+95. [x] Bees, hives and honey
 
 ## Rules
 

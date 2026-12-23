@@ -136,7 +136,7 @@ impl Body {
             motion.walk *= LAVA_SLOWDOWN;
         } else if self.on_ground {
             let ground = (self.position - DVec3::Y * 0.1).floor().as_ivec3();
-            if world.block(ground) == Block::SoulSand {
+            if matches!(world.block(ground), Block::SoulSand | Block::HoneyBlock) {
                 motion.walk *= SAND_SLOWDOWN;
             }
         }

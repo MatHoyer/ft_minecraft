@@ -87,6 +87,7 @@ pub fn map_color(block: Block) -> [u8; 3] {
         RedstoneBlock => [178, 48, 40],
         CoalBlock => [38, 38, 42],
         HayBale => [204, 172, 72],
+        BeeNest | FullBeeNest | Beehive | FullBeehive | HoneyBlock => [216, 160, 70],
         Snow => [240, 244, 246],
         Ice | PackedIce => [168, 200, 232],
         Cactus => [86, 126, 70],

@@ -268,6 +268,10 @@ impl Effects {
         }
     }
 
+    pub fn end(&mut self, effect: Effect) {
+        self.0[effect as usize] = (0, 0.0);
+    }
+
     /// What is left of some damage after `Effect::Absorption`.
     pub fn absorb(&mut self, damage: u8) -> u8 {
         let shield = &mut self.0[Effect::Absorption as usize];

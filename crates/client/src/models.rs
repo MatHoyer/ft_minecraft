@@ -1465,6 +1465,61 @@ impl Boxes {
                 }
             }
             EntityKind::Animal {
+                species: Species::Bee { angry, pollen },
+                ..
+            } => {
+                let (fur, dark) = (plain([244, 190, 74]), plain([84, 58, 50]));
+                let middle = feet * Mat4::from_translation(Vec3::Y * 0.25);
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                // Stripes, from the face to the sting.
+                for (i, look) in [fur, dark, fur, dark, fur].into_iter().enumerate() {
+                    let z = -0.3 + i as f32 * 0.12;
+                    bit(middle, [-0.19, -0.17, z], [0.19, 0.19, z + 0.12], look);
+                }
+                bit(middle, [-0.02, -0.03, 0.3], [0.02, 0.01, 0.38], dark);
+                let eyes = match angry {
+                    true => plain([206, 62, 54]),
+                    false => plain([70, 92, 128]),
+                };
+                for side in [-1.0f32, 1.0] {
+                    let (near, far) = (0.09 * side, 0.195 * side);
+                    let (low, high) = (near.min(far), near.max(far));
+                    bit(middle, [low, -0.03, -0.31], [high, 0.09, -0.22], eyes);
+                    let feeler = side * 0.08;
+                    bit(
+                        middle,
+                        [feeler - 0.015, 0.15, -0.42],
+                        [feeler + 0.015, 0.18, -0.28],
+                        dark,
+                    );
+                    for z in [-0.14, 0.0, 0.14] {
+                        let leg = side * 0.1;
+                        let look = if *pollen && z == 0.0 { fur } else { dark };
+                        bit(
+                            middle,
+                            [leg - 0.02, -0.25, z - 0.02],
+                            [leg + 0.02, -0.17, z + 0.02],
+                            look,
+                        );
+                    }
+                    let beat = (creature.age * 45.0).sin() * 0.45 + 0.25;
+                    let wing = middle
+                        * Mat4::from_translation(Vec3::new(side * 0.06, 0.2, -0.05))
+                        * Mat4::from_rotation_z(side * beat);
+                    let (start, end) = ((0.36 * side).min(0.0), (0.36 * side).max(0.0));
+                    let veil = plain([222, 234, 244]);
+                    bit(wing, [start, 0.0, -0.1], [end, 0.012, 0.16], veil);
+                }
+                if *pollen {
+                    let dust = plain([255, 226, 128]);
+                    for (x, z) in [(-0.21, 0.02), (0.19, 0.08), (-0.21, 0.2), (0.19, -0.1)] {
+                        bit(middle, [x, -0.1, z], [x + 0.02, -0.03, z + 0.07], dust);
+                    }
+                }
+            }
+            EntityKind::Animal {
                 species: Species::Horse { coat, saddled },
                 ..
             } => {

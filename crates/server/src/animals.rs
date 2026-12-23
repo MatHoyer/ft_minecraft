@@ -86,10 +86,12 @@ pub enum AnimalKind {
     /// See `game::wild`.
     PolarBear,
     Fox,
+    /// See `game::bees`.
+    Bee,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -109,6 +111,7 @@ impl AnimalKind {
         Self::Librarian,
         Self::PolarBear,
         Self::Fox,
+        Self::Bee,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
@@ -133,7 +136,7 @@ impl AnimalKind {
 
     /// Stays around its home.
     pub fn has_home(self) -> bool {
-        self.job().is_some() || self == Self::Golem
+        self.job().is_some() || matches!(self, Self::Golem | Self::Bee)
     }
 
     /// Follows its owner, or sits.
@@ -143,7 +146,13 @@ impl AnimalKind {
 
     /// Goes after who hurt it.
     pub fn fights(self) -> bool {
-        matches!(self, Self::Wolf | Self::PolarBear)
+        matches!(self, Self::Wolf | Self::PolarBear | Self::Bee)
+    }
+
+    /// Follows who holds it, and breeds with it.
+    pub fn eats(self, food: Block) -> bool {
+        // Some eat nothing: empty hands are not food.
+        food != Block::Air && (food == self.food() || self == Self::Bee && food.is_flower())
     }
 
     pub fn swims(self) -> bool {
@@ -163,7 +172,7 @@ impl AnimalKind {
             | Self::Cleric
             | Self::Librarian => 20,
             Self::PolarBear => 30,
-            Self::Fox => 10,
+            Self::Fox | Self::Bee => 10,
             Self::Golem => 100,
             Self::Horse => 24,
         }
@@ -190,6 +199,8 @@ impl AnimalKind {
             Self::SnowGolem => Block::Snowball,
             // Nothing: nobody can feed them.
             Self::Fox => Block::SweetBerries,
+            // Or any other flower, see `eats`.
+            Self::Bee => Block::RedFlower,
             Self::Fish | Self::Squid | Self::PolarBear => Block::Air,
         }
     }
@@ -203,6 +214,7 @@ impl AnimalKind {
             Self::Wolf => (0.3, 0.85),
             Self::PolarBear => (0.7, 1.4),
             Self::Fox => (0.3, 0.7),
+            Self::Bee => (0.3, 0.5),
             Self::Chicken => (0.2, 0.7),
             Self::Farmer
             | Self::Smith
@@ -267,8 +279,8 @@ pub struct Animal {
     /// Seconds left running away, and from where.
     fear: f64,
     danger: DVec3,
-    /// Of what swims: where it goes.
-    way: DVec3,
+    /// Of what swims: where it goes. Of bees: the place they want to be at.
+    pub way: DVec3,
     age: f64,
     /// Villagers never go far from it.
     pub home: DVec3,
@@ -285,7 +297,8 @@ pub struct Animal {
     pub owner: String,
     pub is_sitting: bool,
     /// Of horses: the number of who is on it, how much it is used to people, and
-    /// the seconds before it decides.
+    /// the seconds before it decides. Of bees: the seconds on their flower, or
+    /// before the next one when negative.
     pub rider: Option<u32>,
     pub is_saddled: bool,
     pub temper: u8,
@@ -293,6 +306,11 @@ pub struct Animal {
     /// From a name tag, or empty.
     pub name: String,
     pub lead: Option<Lead>,
+    /// Of bees: what they carry, the flower they go to, and whether they are in
+    /// their hive, where nobody sees them.
+    pub has_pollen: bool,
+    pub flower: Option<IVec3>,
+    pub is_inside: bool,
 }
 
 /// Added to the kind of those who have a name, which comes last: older worlds have none.
@@ -336,6 +354,9 @@ impl Animal {
             doubt: 0.0,
             name: String::new(),
             lead: None,
+            has_pollen: false,
+            flower: None,
+            is_inside: false,
         }
     }
 
@@ -407,7 +428,7 @@ impl Animal {
         self.is_sitting = false;
         let is_brave = matches!(
             self.kind,
-            AnimalKind::Wolf | AnimalKind::SnowGolem | AnimalKind::PolarBear
+            AnimalKind::Wolf | AnimalKind::SnowGolem | AnimalKind::PolarBear | AnimalKind::Bee
         );
         if !is_brave || self.is_young() {
             self.fear = SECONDS_OF_FEAR;
@@ -421,6 +442,11 @@ impl Animal {
     pub fn avoid(&mut self, someone: DVec3) {
         self.fear = 1.0;
         self.danger = someone;
+    }
+
+    /// Once every few seconds of its life, `seconds` being the length of a tick.
+    pub fn is_time(&self, every: f64, seconds: f64) -> bool {
+        (self.age / every) as u64 != ((self.age + seconds) / every) as u64
     }
 
     pub fn is_young(&self) -> bool {
@@ -476,10 +502,9 @@ impl Animal {
                 self.health = (self.health + food.points).min(HEALTH_OF_TAME_WOLVES);
                 return true;
             }
-        } else if food != self.kind.food()
+        } else if !self.kind.eats(food)
             || self.kind.job().is_some()
             || self.kind == AnimalKind::SnowGolem
-            || food == Block::Air
         {
             return false;
         }
@@ -635,6 +660,22 @@ impl Animal {
         DVec3::Y * up
     }
 
+    /// Of bees: toward someone, a flower or their hive, or around it.
+    fn hover(&self, goal: Option<DVec3>) -> DVec3 {
+        let is_angry = self.prey.is_some();
+        let turn = self.age * 0.5 + self.id as f64;
+        let around = self.home + DVec3::new(turn.cos() * 3.0, 1.0, turn.sin() * 3.0);
+        let wanted = Some(self.way).filter(|way| *way != DVec3::ZERO);
+        let above = |place: DVec3| place + DVec3::Y;
+        let goal = self.prey.or(goal).map(above).or(wanted).unwrap_or(around);
+        let toward = goal - self.body.position;
+        let speed: f64 = if is_angry { 6.0 } else { 2.5 };
+        let bob = DVec3::Y * (self.age * 3.0 + self.id as f64).sin() * 0.25;
+        // Over what is in the way.
+        let climb = if self.body.blocked { 2.5 } else { 0.0 };
+        toward.normalize_or_zero() * speed.min(toward.length() * 3.0) + bob + DVec3::Y * climb
+    }
+
     /// `goal` is another animal to join, or food in someone's hand.
     pub fn tick(&mut self, world: &World, goal: Option<DVec3>, seconds: f64) -> Act {
         let before = self.age;
@@ -701,6 +742,7 @@ impl Animal {
         let walk = match self.kind.swims() {
             true if swims => self.swim(world, turns),
             true => DVec3::ZERO,
+            false if self.kind == AnimalKind::Bee => self.hover(goal),
             false => walk,
         };
         if self.kind.swims() && !swims && flops && self.body.on_ground {
@@ -711,7 +753,7 @@ impl Animal {
         }
         let motion = Motion {
             walk,
-            fly: swims,
+            fly: swims || self.kind == AnimalKind::Bee,
             jump: self.body.in_water || self.body.blocked && walk != DVec3::ZERO,
             ..Default::default()
         };
@@ -770,6 +812,10 @@ impl Animal {
                     AnimalKind::Squid => Species::Squid {},
                     AnimalKind::PolarBear => Species::PolarBear {
                         angry: self.enemy.is_some(),
+                    },
+                    AnimalKind::Bee => Species::Bee {
+                        angry: self.enemy.is_some(),
+                        pollen: self.has_pollen,
                     },
                     AnimalKind::Fox => Species::Fox {
                         white: self.coat > 0,

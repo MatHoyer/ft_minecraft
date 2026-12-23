@@ -1466,6 +1466,38 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 false => wood,
             })
         }
+        BeeNest | FullBeeNest | Beehive | FullBeehive => {
+            let is_nest = matches!(block, BeeNest | FullBeeNest);
+            let is_full = matches!(block, FullBeeNest | FullBeehive);
+            let is_front = side == Side::Around;
+            let is_door = is_front && (5..11).contains(&x) && (8..11).contains(&y);
+            // Honey runs out of it.
+            let runs = [0, 3, 1, 4, 2, 0][(x - 5).clamp(0, 5) as usize];
+            let is_honey =
+                is_front && is_full && (5..11).contains(&x) && (10..11 + runs).contains(&y);
+            let honey: Color = [238, 172, 62];
+            let color = match () {
+                _ if is_honey => honey,
+                _ if is_door && is_full => shade(honey, 0.8),
+                _ if is_door => [74, 52, 40],
+                // Straw, in rolls.
+                _ if is_nest && y % 4 == 3 => [168, 126, 66],
+                _ if is_nest => [212, 172, 98],
+                _ if y % 5 == 4 || matches!(x, 0 | 15) => [142, 106, 66],
+                _ => [188, 150, 94],
+            };
+            opaque(rough(color, if is_nest { x } else { x / 3 }, y, 0.12))
+        }
+        HoneyBlock => {
+            let is_edge = matches!(x, 0 | 15) || matches!(y, 0 | 15);
+            let is_core = (4..12).contains(&x) && (4..12).contains(&y);
+            let light = match (is_edge, is_core) {
+                (true, _) => 0.9,
+                (_, true) => 0.95,
+                _ => 1.05,
+            };
+            opaque(rough(shade([240, 176, 72], light), x, y, 0.05))
+        }
         Smoker | LitSmoker | BlastFurnace | LitBlastFurnace => {
             let is_lit = matches!(block, LitSmoker | LitBlastFurnace);
             let is_border = x == 0 || x == 15 || y == 0 || y == 15;
@@ -1639,7 +1671,9 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 [0; 4]
             };
         }
-        _ if block == Block::GlassBottle || block.is_bottled() => return bottle(block, x, y),
+        _ if matches!(block, Block::GlassBottle | Block::HoneyBottle) || block.is_bottled() => {
+            return bottle(block, x, y);
+        }
         Block::Sugar => return heap([242, 242, 246], x, y),
         Block::NetherWart => {
             let spots = [(5, 6), (10, 5), (7, 10), (11, 10), (4, 12)];
@@ -2074,6 +2108,20 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 None => [0; 4],
             };
         }
+        Block::Honeycomb => {
+            // Cells, every other row half a cell further.
+            let row = (y - 2).div_euclid(4);
+            let (across, down) = ((x + row % 2 * 2) % 4, (y - 2).rem_euclid(4));
+            let is_there = (x * 2 - 15).abs() + (y * 2 - 15).abs() / 2 < 17 && (2..14).contains(&y);
+            let is_wall = across == 0 || down == 0 || across % 2 == 1 && down % 2 == 1;
+            let color = if is_wall {
+                [250, 206, 110]
+            } else {
+                [218, 146, 52]
+            };
+            let [r, g, b] = rough(color, x, y, 0.08);
+            return [r, g, b, if is_there { 255 } else { 0 }];
+        }
         Block::Cookie => {
             let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
             let chips = [(5, 5), (10, 4), (8, 8), (4, 10), (11, 10), (8, 12)];
@@ -2429,6 +2477,7 @@ fn bottle(block: Block, x: i32, y: i32) -> [u8; 4] {
         },
         (_, Block::GlassBottle) => [226, 236, 240],
         (_, Block::WaterBottle) => [70, 116, 206],
+        (_, Block::HoneyBottle) => [238, 170, 58],
         _ => [84, 96, 178],
     };
     let is_empty = block == Block::GlassBottle;

@@ -61,6 +61,8 @@ impl Block {
                     | Self::EnchantedBook
                     | Self::Lead
                     | Self::PhantomMembrane
+                    | Self::Honeycomb
+                    | Self::HoneyBottle
                     | Self::SweetBerries
                     | Self::SlowFallingPotion
                     | Self::SplashSlowFallingPotion
@@ -86,7 +88,7 @@ impl Block {
             | Self::ChestMinecart
             | Self::MilkBucket
             | Self::Cake => 1,
-            Self::Shield | Self::Saddle | Self::EnchantedBook => 1,
+            Self::Shield | Self::Saddle | Self::EnchantedBook | Self::HoneyBottle => 1,
             Self::Crossbow | Self::LoadedCrossbow | Self::Trident => 1,
             Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
             Self::EnderPearl | Self::Bucket | Self::Sign => 16,
@@ -110,6 +112,8 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
+            FullBeehive => Beehive,
+            BeeNest | FullBeeNest => Air,
             LitSmoker => Smoker,
             LitBlastFurnace => BlastFurnace,
             Cake | Glass | GlassPane | Ice | PackedIce | InfestedStoneBrick | Fire | Spawner
@@ -153,7 +157,8 @@ impl Block {
             }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
-            | JackOLantern | Trapdoor | NoteBlock | Barrel | Campfire | Jukebox => Some(Tool::Axe),
+            | JackOLantern | Trapdoor | NoteBlock | Barrel | Campfire | Jukebox | BeeNest
+            | FullBeeNest | Beehive | FullBeehive => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             Cobweb => Some(Tool::Sword),
@@ -277,6 +282,8 @@ impl Block {
                 Self::Air
                     | Self::LitFurnace
                     | Self::LitSmoker
+                    | Self::FullBeeNest
+                    | Self::FullBeehive
                     | Self::LitBlastFurnace
                     | Self::Fire
                     | Self::Bedrock

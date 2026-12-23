@@ -765,6 +765,15 @@ impl Game {
             return self.shoot(1.0);
         }
         if button == MouseButton::Right
+            && matches!(self.in_hand(), Block::Shears | Block::GlassBottle)
+            && let Some(hit) = self.pointed_block()
+            && self.terrain.world.block(hit.block).has_honey()
+        {
+            self.swing = SWING_SECONDS;
+            self.held_button = None;
+            return self.connection.send(ToServer::UseOn { block: hit.block });
+        }
+        if button == MouseButton::Right
             && matches!(self.in_hand(), Block::Bucket | Block::GlassBottle)
             && let Some(hit) = self.pointed_source()
         {
