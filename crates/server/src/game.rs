@@ -4,6 +4,7 @@ mod boxes;
 mod carts;
 mod chat;
 mod circuits;
+mod endermen;
 mod fires;
 mod fishing;
 mod golems;
@@ -2224,6 +2225,7 @@ impl Game {
         let cats = self.animals.iter().filter(|a| a.kind == AnimalKind::Cat);
         let cats: Vec<DVec3> = cats.map(|cat| cat.body.position).collect();
         let mut deeds = Vec::new();
+        let mut left = Vec::new();
         self.monsters.retain_mut(|monster| {
             let place = monster.body.position.floor().as_ivec3();
             let is_wet = || {
@@ -2235,12 +2237,23 @@ impl Game {
             let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
             let is_lost = monster.body.position.y < Realm::VOID;
             let leaves = is_lost || matches!(deed, Deed::Leave | Deed::Die | Deed::Explode { .. });
+            if leaves && let Some(carried) = monster.carried {
+                let is_dead = deed == Deed::Die;
+                left.push((carried, is_dead.then_some(monster.body.position)));
+            }
             if deed != Deed::Nothing {
                 let position = monster.body.position;
                 deeds.push((deed, monster.id, monster.kind, position, monster.hunter));
             }
             !leaves
         });
+        for ((block, home), death) in left {
+            match death {
+                Some(place) => self.drop(block.drop(), 1, place),
+                None => _ = self.put_down(block, home),
+            }
+        }
+        self.tick_endermen(seconds);
         for (deed, id, kind, position, hunter) in deeds {
             match deed {
                 Deed::Nothing | Deed::Leave => {}

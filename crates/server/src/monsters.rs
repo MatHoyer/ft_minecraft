@@ -1,4 +1,4 @@
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind, Noise};
 use world::{Block, Body, Effect, Effects, Motion, PLAIN, World};
 
@@ -226,6 +226,8 @@ pub struct Monster {
     burnt: f64,
     /// Hunts, even when it usually leaves us alone.
     pub is_angry: bool,
+    /// Of endermen: a block, and where it was.
+    pub carried: Option<(Block, IVec3)>,
     /// Of creepers: lightning fell on it.
     pub is_charged: bool,
     /// Wants to be somewhere else.
@@ -260,6 +262,7 @@ impl Monster {
             burnt: 0.0,
             is_angry: false,
             is_charged: false,
+            carried: None,
             is_startled: false,
             is_burning: false,
             is_open: false,
@@ -642,6 +645,7 @@ impl Monster {
                     held: self.drink.map_or(Block::Air, |(potion, _)| potion),
                 },
                 MonsterKind::Enderman => EntityKind::Enderman {
+                    held: self.carried.map_or(Block::Air, |(block, _)| block),
                     angry: self.is_angry,
                 },
             },
@@ -658,7 +662,7 @@ impl Monster {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glam::{IVec2, IVec3};
+    use glam::IVec2;
     use std::sync::Arc;
     use world::Chunk;
 

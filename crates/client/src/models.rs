@@ -2068,13 +2068,20 @@ impl Boxes {
                     look(Skin::SpiderFace, Skin::SpiderHide),
                 );
             }
-            EntityKind::Enderman { angry } => {
+            EntityKind::Enderman { angry, held } => {
                 let dark = look(Skin::EndermanHide, Skin::EndermanHide);
                 limb(-0.12, 1.3, 0.0, step * 0.6, 0.065, 1.3, dark);
                 limb(0.12, 1.3, 0.0, step * -0.6, 0.065, 1.3, dark);
-                let hands = hit * 1.6;
-                limb(-0.31, 2.1, 0.0, step * -0.5 + hands, 0.065, 1.35, dark);
-                limb(0.31, 2.1, 0.0, step * 0.5 + hands, 0.065, 1.35, dark);
+                // Both arms ahead around what it carries.
+                let is_carrying = *held != Block::Air;
+                let swing = if is_carrying { 0.0 } else { step * 0.5 };
+                let hands = if is_carrying { 0.5 } else { hit * 1.6 };
+                limb(-0.31, 2.1, 0.0, hands - swing, 0.065, 1.35, dark);
+                limb(0.31, 2.1, 0.0, hands + swing, 0.065, 1.35, dark);
+                if is_carrying {
+                    let place = feet * Mat4::from_translation(Vec3::new(0.0, 1.05, -0.58));
+                    self.block(place, *held, 0.5, light);
+                }
                 self.part(
                     feet,
                     Vec3::new(-0.24, 1.3, -0.13),

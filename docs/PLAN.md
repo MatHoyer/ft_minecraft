@@ -118,6 +118,7 @@ Part 6, a richer world:
 64. [x] Silverfish, and creepers that lightning charges
 65. [x] Anvils that fall, wear out and give names
 66. [x] Minecarts that push each other
+67. [x] Endermen that carry blocks
 
 ## Rules
 

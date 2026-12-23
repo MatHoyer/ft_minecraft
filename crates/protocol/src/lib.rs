@@ -250,7 +250,8 @@ wire! {
         /// Nothing in hand, or a potion while drinking.
         Witch { held: Block },
         Spider { },
-        Enderman { angry: bool },
+        /// Air when it carries nothing.
+        Enderman { angry: bool, held: Block },
         Piglin { angry: bool },
         Ghast { shooting: bool },
         Blaze { },
