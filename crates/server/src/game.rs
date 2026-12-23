@@ -1,6 +1,7 @@
 mod chat;
 mod circuits;
 mod fires;
+mod outer_end;
 mod trees;
 
 use std::collections::{HashMap, HashSet};
@@ -30,7 +31,7 @@ use crate::{
     orbs::{self, Orb},
     player::Player,
     pockets::{EMPTY, Window},
-    save::{Save, SavedPlayer},
+    save::{Fight, Save, SavedPlayer},
     shots::{End, FULL_SPEED, SECONDS_OF_EYE, Shot, ShotKind, aim},
 };
 
@@ -103,6 +104,7 @@ pub struct Game {
     dragon: Option<Dragon>,
     /// 0 once somebody won.
     dragon_health: u8,
+    dragon_kills: u8,
     crystals: Vec<Crystal>,
     clouds: Vec<Cloud>,
     /// Seconds before each monster spawner makes some.
@@ -119,19 +121,27 @@ pub struct Game {
 impl Game {
     pub fn new(save: Save) -> Self {
         let generator = Generator::new(save.seed);
-        let (dragon_health, standing) = save.load_dragon().unwrap_or((MOST_HEALTH, u32::MAX));
+        let fight = save.load_dragon().unwrap_or(Fight {
+            health: MOST_HEALTH,
+            standing: u32::MAX,
+            kills: 0,
+            placed: Vec::new(),
+        });
         let pillars = worldgen::pillars(save.seed);
-        let crystals: Vec<Crystal> = pillars
-            .iter()
-            .enumerate()
-            .filter(|(pillar, _)| standing >> pillar & 1 == 1)
-            .map(|(pillar, (top, _))| Crystal {
-                id: FIRST_ENTITY_ID + pillar as u32,
-                pillar,
-                position: top.as_dvec3() + DVec3::new(0.5, 1.0, 0.5),
-            })
+        let standing = (0..pillars.len()).filter(|pillar| fight.standing >> pillar & 1 == 1);
+        let mut crystals: Vec<Crystal> = standing
+            .map(|pillar| Crystal::on(pillars[pillar].0, 0, Some(pillar)))
             .collect();
-        let first_id = FIRST_ENTITY_ID + pillars.len() as u32;
+        crystals.extend(
+            fight
+                .placed
+                .iter()
+                .map(|place| Crystal::on(*place, 0, None)),
+        );
+        for (id, crystal) in (FIRST_ENTITY_ID..).zip(&mut crystals) {
+            crystal.id = id;
+        }
+        let first_id = FIRST_ENTITY_ID + crystals.len() as u32;
         let (herds, animals) = save.load_animals(first_id);
         Self {
             atlas: None,
@@ -156,7 +166,8 @@ impl Game {
             chests: save.load_chests(),
             portals: save.load_portals(),
             dragon: None,
-            dragon_health,
+            dragon_health: fight.health,
+            dragon_kills: fight.kills,
             crystals,
             clouds: Vec::new(),
             spawners: HashMap::new(),
@@ -417,12 +428,15 @@ impl Game {
             ToServer::Eat { slot } => {
                 if let Some(block) = player.pockets.block(slot)
                     && let Some(food) = block.food()
-                    && player.hunger.eat(&food)
+                    && (player.hunger.eat(&food) || block.is_always_eaten())
                 {
                     player.pockets.take_one(slot);
                     player.send_inventory();
                     let position = player.eyes();
                     self.make_noise(Noise::Eat {}, position);
+                    if block == Block::ChorusFruit {
+                        self.jump_around(index);
+                    }
                 }
             }
             ToServer::Wear { slot } => {
@@ -619,6 +633,11 @@ impl Game {
                 }
                 self.make_noise(Noise::Warp {}, middle.as_dvec3());
             }
+        } else if held == Block::EndCrystal && matches!(block, Block::Obsidian | Block::Bedrock) {
+            if !self.put_crystal(position) {
+                return;
+            }
+            self.players[index].take_from_hand();
         } else if held == Block::BoneMeal && block.is_sapling() {
             // Often more than one is needed.
             if self.luck() % 100 < 45 {
@@ -807,6 +826,9 @@ impl Game {
         if block.is_sapling() && !world::can_hold_sapling(&self.world, position) {
             return;
         }
+        if block.is_chorus() && below != Block::EndStone {
+            return;
+        }
         let placed = parts[0].1;
         let needs_floor = placed.needs_floor() && block != Block::SugarCane || block == Block::Door;
         let is_fed = block == Block::Fire && world::fuel_around(&self.world, position) > 0;
@@ -864,7 +886,12 @@ impl Game {
                 self.arrive(index);
                 continue;
             }
-            let place = player.body.position.floor().as_ivec3();
+            let body = player.body;
+            let place = body.position.floor().as_ivec3();
+            if let Some(gateway) = self.touched_gateway(body) {
+                self.cross_gateway(index, gateway);
+                continue;
+            }
             if self.world.block(place) == Block::EndPortal {
                 self.cross_end_portal(index);
                 continue;
@@ -948,7 +975,11 @@ impl Game {
         if !is_ready {
             return;
         }
-        let corner = if self.world.block(there).is_portal() {
+        let is_outer = Realm::at(there.x) == Realm::End && there != ARRIVAL;
+        let corner = if is_outer {
+            self.build_way_back(there);
+            there
+        } else if self.world.block(there).is_portal() {
             there
         } else if there == ARRIVAL {
             self.build_platform();
@@ -1576,7 +1607,10 @@ impl Game {
                         continue;
                     }
                     let corner = IVec3::new(column.x, y as i32, column.y) * world::CHUNK_SIZE;
-                    if chunk.get(local).is_sapling() && luck.is_multiple_of(14) {
+                    let block = chunk.get(local);
+                    if (block.is_sapling() || block == Block::ChorusFlower)
+                        && luck.is_multiple_of(14)
+                    {
                         saplings.push(corner + local);
                     }
                     changes.extend(nature::change(&self.world, corner + local, luck));
@@ -1932,6 +1966,15 @@ impl Game {
                     }
                 }
                 End::Gone => {}
+                End::Wall
+                    if shot.kind == ShotKind::Pearl
+                        && let Some(gateway) =
+                            self.touched_gateway(Body::new(shot.position, 0.3, 0.3))
+                        && let Some(index) =
+                            self.players.iter().position(|p| p.id == shot.owner) =>
+                {
+                    self.cross_gateway(index, gateway);
+                }
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Pearl => self.land_pearl(&shot),
                 End::Hit(_) | End::Wall if shot.kind == ShotKind::Breath => {
                     self.add_cloud(shot.position);
@@ -2158,7 +2201,10 @@ impl Game {
     /// The fight in the End. It waits when nobody is there.
     fn tick_dragon(&mut self, seconds: f64) {
         let is_there = |player: &Player| {
-            player.travel.is_none() && Realm::at(player.body.position.x as i32) == Realm::End
+            // Not on the outer islands.
+            let place = Realm::local(player.body.position).with_y(0.0);
+            let is_in_end = Realm::at(player.body.position.x as i32) == Realm::End;
+            player.travel.is_none() && is_in_end && place.length() < 500.0
         };
         let there: Vec<usize> = (0..self.players.len())
             .filter(|index| is_there(&self.players[*index]))
@@ -2181,7 +2227,11 @@ impl Game {
         self.tick_clouds(&there, seconds);
         let exit = worldgen::exit(self.save.seed);
         let perch = exit.as_dvec3() + DVec3::new(0.5, 4.0, 0.5);
+        self.open_gateways();
         if self.dragon_health == 0 && self.dragon.is_none() {
+            if self.call_dragon(exit) {
+                return;
+            }
             return self.open_exit(exit);
         }
         if self.dragon.is_none() {
@@ -2221,8 +2271,15 @@ impl Game {
             DragonAct::Boom(place) => self.make_noise(Noise::Explosion {}, place),
             DragonAct::Dead => {
                 self.dragon = None;
-                self.crystals.clear();
-                self.add_experience(DRAGON_POINTS, perch);
+                self.crystals.retain(|crystal| crystal.pillar.is_none());
+                self.dragon_kills = self.dragon_kills.saturating_add(1);
+                let is_first = self.dragon_kills == 1;
+                let points = if is_first {
+                    DRAGON_POINTS
+                } else {
+                    DRAGON_POINTS / 24
+                };
+                self.add_experience(points, perch);
                 self.roar(&there);
                 for player in &mut self.players {
                     player.tell("The ender dragon is dead! The way home is open");
@@ -2302,7 +2359,9 @@ impl Game {
         for place in worldgen::exit_portal(exit) {
             self.set_block(place, Block::EndPortal);
         }
-        self.set_block(exit + IVec3::Y * 4, Block::DragonEgg);
+        if self.dragon_kills <= 1 {
+            self.set_block(exit + IVec3::Y * 4, Block::DragonEgg);
+        }
     }
 
     /// Cages that make monsters while someone is near.
@@ -2605,8 +2664,19 @@ impl Game {
         if let Err(error) = self.save.save_chests(&self.chests) {
             log::error!("cannot save the chests: {error}");
         }
-        let standing = self.crystals.iter().map(|c| 1 << c.pillar).sum();
-        if let Err(error) = self.save.save_dragon(self.dragon_health, standing) {
+        let placed = self.crystals.iter().filter(|c| c.pillar.is_none());
+        let fight = Fight {
+            health: self.dragon_health,
+            standing: self
+                .crystals
+                .iter()
+                .filter_map(|c| c.pillar)
+                .map(|pillar| 1 << pillar)
+                .sum(),
+            kills: self.dragon_kills,
+            placed: placed.map(Crystal::ground).collect(),
+        };
+        if let Err(error) = self.save.save_dragon(&fight) {
             log::error!("cannot save the dragon: {error}");
         }
         if let Err(error) = self.save.save_portals(&self.portals) {
@@ -3041,8 +3111,11 @@ mod tests {
         );
         // It is remembered.
         game.save();
-        let (health, crystals) = game.save.load_dragon().unwrap();
-        assert_eq!((health, crystals.count_ones()), (game.dragon_health, 9));
+        let fight = game.save.load_dragon().unwrap();
+        assert_eq!(
+            (fight.health, fight.standing.count_ones()),
+            (game.dragon_health, 9)
+        );
 
         game.players[0].body.position = position;
         game.strike(dragon, 150, position);
@@ -3060,6 +3133,69 @@ mod tests {
         game.players[0].body.position = portal.as_dvec3() + DVec3::new(0.5, 0.2, 0.5);
         game.cross_portals(0.05);
         assert_eq!(game.players[0].body.position, game.spawn);
+
+        // A pearl in the gateway leads to the outer islands.
+        let load = |game: &mut Game, place: IVec3| {
+            for side in columns_around(2) {
+                let column = world::split(place).0.xz() + side;
+                if !game.world.columns.contains_key(&column) {
+                    let blocks = game.generator.column(column);
+                    game.world.columns.insert(column, blocks);
+                }
+            }
+        };
+        let gateway = worldgen::gateway(0);
+        load(&mut game, gateway);
+        game.players[0].body.position = position;
+        game.tick_dragon(0.05);
+        assert_eq!(game.world.block(gateway), Block::EndGateway);
+        let from = gateway.as_dvec3() + DVec3::new(-5.0, 0.6, 0.5);
+        game.shoot(ShotKind::Pearl, from, DVec3::X * 30.0, 1);
+        for _ in 0..10 {
+            game.move_shots(0.05);
+        }
+        let (landing, back) = worldgen::landing(1, 0);
+        assert_eq!(game.players[0].travel, Some(landing));
+        load(&mut game, landing);
+        game.cross_portals(0.05);
+        let there = game.players[0].body.position;
+        assert_eq!(there.floor().as_ivec3(), landing);
+        game.cross_portals(0.05);
+        assert_eq!(game.players[0].body.position, there, "sent back at once");
+        game.players[0].body.position = back.as_dvec3() + DVec3::new(-0.35, 0.0, 0.5);
+        game.cross_portals(0.05);
+        assert_eq!(game.players[0].travel, Some(ARRIVAL));
+        game.players[0].travel = None;
+
+        // Fruits lead somewhere close.
+        game.players[0].body.position = there;
+        game.jump_around(0);
+        let jump = game.players[0].body.position - there;
+        assert!(jump != DVec3::ZERO && jump.with_y(0.0).length() < 13.0);
+
+        // Four crystals bring it back, and it leaves no second egg.
+        game.players[0].body.position = position;
+        game.set_block(exit + IVec3::Y * 4, Block::Air);
+        for (i, side) in FACINGS.into_iter().enumerate() {
+            game.tick_dragon(0.05);
+            assert_eq!((game.dragon.is_none(), game.crystals.len()), (true, i));
+            assert!(game.put_crystal(exit + side * 3) && !game.put_crystal(exit + side * 3));
+        }
+        game.save();
+        assert_eq!(game.save.load_dragon().unwrap().placed.len(), 4);
+        game.tick_dragon(0.05);
+        game.tick_dragon(0.05);
+        assert_eq!(game.crystals.len(), 10);
+        assert_eq!(game.dragon_health, MOST_HEALTH);
+        assert_eq!(game.world.block(portal), Block::Air);
+        let dragon = game.dragon.as_ref().unwrap().id;
+        game.strike(dragon, 200, position);
+        for _ in 0..7 * 20 {
+            game.tick_dragon(0.05);
+        }
+        assert_eq!((game.dragon_kills, game.dragon.is_none()), (2, true));
+        assert_eq!(game.world.block(portal), Block::EndPortal);
+        assert_eq!(game.world.block(exit + IVec3::Y * 4), Block::Air);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

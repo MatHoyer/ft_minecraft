@@ -81,6 +81,8 @@ enum Shape {
     Gate { is_open: bool },
     Ladder,
     Anvil,
+    Stem,
+    Flower,
 }
 
 impl Block {
@@ -102,6 +104,8 @@ impl Block {
             Self::OpenGate => Some(Shape::Gate { is_open: true }),
             Self::Ladder => Some(Shape::Ladder),
             Self::Anvil => Some(Shape::Anvil),
+            Self::ChorusPlant => Some(Shape::Stem),
+            Self::ChorusFlower => Some(Shape::Flower),
             _ => STAIRS
                 .iter()
                 .find(|(_, low, top)| *low == flat || *top == flat)
@@ -125,7 +129,7 @@ impl Block {
         let made_of = SLABS.iter().chain(&STAIRS).find(|(_, low, _)| *low == base);
         match made_of {
             Some((material, ..)) => *material,
-            None if base.is_shaped() && base != Self::Anvil => Self::Planks,
+            None if matches!(base, Self::Fence | Self::FenceGate | Self::Ladder) => Self::Planks,
             None => base,
         }
     }
@@ -262,6 +266,18 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             ];
             parts.map(|part| part.facing(facing)).to_vec()
         }
+        Some(Shape::Flower) => vec![part([2, 0, 2], [14, 14, 14])],
+        Some(Shape::Stem) => {
+            let is_ground = |side| side == IVec3::NEG_Y && beside(side) == Block::EndStone;
+            let sides = crate::AROUND.into_iter();
+            let arm = |side: IVec3| Part {
+                min: (side * 8 + 4).max(IVec3::ZERO),
+                max: (side * 8 + 12).min(IVec3::splat(16)),
+            };
+            let joined = sides.filter(|side| beside(*side).is_chorus() || is_ground(*side));
+            let middle = part([4, 4, 4], [12, 12, 12]);
+            [middle].into_iter().chain(joined.map(arm)).collect()
+        }
         Some(Shape::Fence) => {
             let mut parts = vec![part([6, 0, 6], [10, 16, 10])];
             let sides = FACINGS.into_iter().zip(rails(beside));
@@ -344,6 +360,7 @@ impl World {
         match block {
             Block::Fire if fuel_around(self, place) > 0 => true,
             Block::SugarCane => crate::can_hold_cane(self, place),
+            _ if block.is_chorus() => crate::farming::can_hold_chorus(self, place),
             _ => !block.needs_floor() || self.block(place - IVec3::Y).is_ground(),
         }
     }

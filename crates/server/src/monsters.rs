@@ -116,7 +116,7 @@ impl MonsterKind {
             Self::Spider => [(Block::String, some), (Block::Air, 0)],
             Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
-            Self::Ghast => [(Block::Gunpowder, some), (Block::Air, 0)],
+            Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
             Self::Slime(_) => [(Block::Air, 0); 2],

@@ -321,6 +321,16 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     if block == Anvil && side != Side::Around {
         return opaque(rough([74, 74, 80], x, y, 0.12));
     }
+    if block.is_chorus() && side != Side::Around {
+        let is_flower = block == ChorusFlower;
+        let color = match (soft(x, y, 51), is_flower) {
+            (0.62.., true) => [236, 226, 236],
+            (_, true) => [166, 128, 168],
+            (0.66.., _) => [138, 104, 142],
+            _ => [98, 66, 104],
+        };
+        return opaque(rough(color, x, y, 0.2));
+    }
     if block.is_shaped() {
         // What it looks like from the side: in the world, it has its material.
         let is_there = match block {
@@ -336,11 +346,13 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 11..14 => (3..13).contains(&x),
                 _ => false,
             },
+            ChorusPlant => (5..11).contains(&x) || (9..13).contains(&y) && x < 11,
+            ChorusFlower => (2..14).contains(&x) && (2..14).contains(&y),
             Ladder => matches!(x, 2..4 | 12..14) || y % 4 == 1 && (1..15).contains(&x),
             _ if block.facing_to(IVec3::X) != block => y > 7 || x > 7,
             _ => (5..12).contains(&y),
         };
-        let shown = if block == Anvil {
+        let shown = if block == Anvil || block.is_chorus() {
             Side::Top
         } else {
             Side::Around
@@ -436,7 +448,12 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             };
             opaque(rough(color, x, y, 0.16))
         }
-        EndPortal => {
+        Purpur => {
+            let is_line = x % 8 == 0 || y % 8 == 0;
+            let light = if is_line { 0.86 } else { 1.0 };
+            opaque(rough(shade([170, 126, 170], light), x, y, 0.14))
+        }
+        EndPortal | EndGateway => {
             let star = random(x, y, 38);
             opaque(match star {
                 0.95.. => [150, 226, 206],
@@ -946,6 +963,42 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 (9..=11, 2 | 3) => [98, 150, 72, 255],
                 _ if distance < 100 => opaque(rough(shade([200, 58, 50], light), x, y, 0.15)),
                 _ => [0; 4],
+            };
+        }
+        Block::EndCrystal => {
+            let distance = (x * 2 - 15).abs().max((y * 2 - 13).abs());
+            let is_base = y > 12 && (4..12).contains(&x);
+            return match distance {
+                _ if is_base => opaque(rough([98, 98, 104], x, y, 0.2)),
+                0..5 => opaque([214, 132, 204]),
+                9 | 10 => [206, 226, 236, 255],
+                _ => [0; 4],
+            };
+        }
+        Block::GhastTear => {
+            let wide = if y < 9 { (y - 2) / 2 } else { 13 - y };
+            let is_tear = (3..14).contains(&y) && (x * 2 - 15).abs() <= wide * 2 + 1;
+            let color = rough([212, 226, 230], x, y, 0.14);
+            return if is_tear { opaque(color) } else { [0; 4] };
+        }
+        Block::ChorusFruit | Block::PoppedChorusFruit => {
+            let is_popped = block == Block::PoppedChorusFruit;
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let color = match (soft(x, y, 52) > 0.6, is_popped) {
+                (true, true) => [226, 206, 226],
+                (_, true) => [178, 138, 180],
+                (true, _) => [158, 112, 164],
+                _ => [112, 70, 122],
+            };
+            let most = if is_popped && (x + y) % 5 == 0 {
+                90
+            } else {
+                130
+            };
+            return if distance < most {
+                opaque(rough(color, x, y, 0.2))
+            } else {
+                [0; 4]
             };
         }
         Block::SlimeBall => {

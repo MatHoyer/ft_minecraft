@@ -695,6 +695,26 @@ fn the_way_to_the_end_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn an_outer_island_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let (landing, back) = worldgen::landing(42, 0);
+    let place = landing.as_dvec3() + DVec3::new(-7.0, 6.0, 9.0);
+    let mut terrain = Terrain::new();
+    load(&mut terrain, Generator::new(42), place);
+    terrain.set_block(back, Block::EndGateway);
+    for y in [-1, 1] {
+        terrain.set_block(back + IVec3::Y * y, Block::Bedrock);
+    }
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(std::f32::consts::FRAC_PI_4, -0.3);
+    let boxes = Boxes::default();
+    render(&device, &queue, &mut renderer, &camera, &boxes, "outer_end");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn a_village_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

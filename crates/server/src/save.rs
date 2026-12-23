@@ -44,6 +44,16 @@ pub struct SavedPlayer {
     pub creative: bool,
 }
 
+/// What is remembered of the dragon.
+pub struct Fight {
+    pub health: u8,
+    /// The pillars that still have their crystal, one bit each.
+    pub standing: u32,
+    pub kills: u8,
+    /// Under the crystals that players put.
+    pub placed: Vec<IVec3>,
+}
+
 impl Save {
     /// `seed` is only used for a new world.
     pub fn open(folder: &Path, seed: u32) -> io::Result<Self> {
@@ -216,17 +226,26 @@ impl Save {
 
     /// The health of the dragon, and the pillars that still have a crystal: one
     /// bit each.
-    pub fn save_dragon(&self, health: u8, crystals: u32) -> io::Result<()> {
+    pub fn save_dragon(&self, fight: &Fight) -> io::Result<()> {
         let mut bytes = Vec::new();
-        health.write(&mut bytes);
-        crystals.write(&mut bytes);
+        fight.health.write(&mut bytes);
+        fight.standing.write(&mut bytes);
+        fight.kills.write(&mut bytes);
+        fight.placed.write(&mut bytes);
         replace_file(&self.folder.join("dragon"), &bytes)
     }
 
-    pub fn load_dragon(&self) -> Option<(u8, u32)> {
+    pub fn load_dragon(&self) -> Option<Fight> {
         let bytes = fs::read(self.folder.join("dragon")).ok()?;
         let input = &mut bytes.as_slice();
-        Some((Wire::read(input)?, Wire::read(input)?))
+        let health = Wire::read(input)?;
+        Some(Fight {
+            health,
+            standing: Wire::read(input)?,
+            // Worlds of before 0.4 stop here.
+            kills: Wire::read(input).unwrap_or((health == 0) as u8),
+            placed: Wire::read(input).unwrap_or_default(),
+        })
     }
 
     /// Whether somebody changed this block.

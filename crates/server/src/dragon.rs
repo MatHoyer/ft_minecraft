@@ -1,7 +1,7 @@
 //! The ender dragon, and what fights on its side: crystals that heal it, and
 //! clouds of its breath.
 
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use protocol::{Entity, EntityKind};
 use world::Body;
 
@@ -213,12 +213,27 @@ impl Dragon {
 
 pub struct Crystal {
     pub id: u32,
-    /// Which pillar it is on.
-    pub pillar: usize,
+    /// Which pillar it is on. None if someone put it there.
+    pub pillar: Option<usize>,
     pub position: DVec3,
 }
 
 impl Crystal {
+    /// On top of a block.
+    pub fn on(block: IVec3, id: u32, pillar: Option<usize>) -> Self {
+        let position = block.as_dvec3() + DVec3::new(0.5, 1.0, 0.5);
+        Self {
+            id,
+            pillar,
+            position,
+        }
+    }
+
+    /// The block it is on.
+    pub fn ground(&self) -> IVec3 {
+        self.position.floor().as_ivec3() - IVec3::Y
+    }
+
     pub fn body(&self) -> Body {
         Body::new(self.position, 1.0, 2.0)
     }
