@@ -50,6 +50,10 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
         let grown = block.grown()?;
         return luck.is_multiple_of(10).then_some((position, grown));
     }
+    if block.is_cocoa() {
+        let grown = block.grown()?;
+        return luck.is_multiple_of(5).then_some((position, grown));
+    }
     if let Some(fruit) = block.fruit() {
         let sides = world::FACINGS.map(|side| position + side);
         let has_one = sides.iter().any(|side| world.block(*side) == fruit);
@@ -225,6 +229,17 @@ mod tests {
             assert_eq!(fires(near, Block::Stone), 0);
         }
         assert_eq!(fires(IVec3::X * 4, Block::Planks), 0, "too far");
+    }
+
+    #[test]
+    fn cocoa_grows_without_light() {
+        let mut world = field();
+        let pod = IVec3::new(5, 32, 5);
+        world.set_block(pod - IVec3::X, Block::JungleLog);
+        world.set_block(pod + IVec3::Y, Block::Stone);
+        world.set_block(pod, Block::CocoaGreen.facing_to(IVec3::X));
+        wait(&mut world, 2048 * 100);
+        assert_eq!(world.block(pod), Block::CocoaRipe.facing_to(IVec3::X));
     }
 
     #[test]

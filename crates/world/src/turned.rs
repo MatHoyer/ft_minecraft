@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 89] = {
+const TURNED: [[Block; 4]; 92] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -401,6 +401,14 @@ const TURNED: [[Block; 4]; 89] = {
             DamagedAnvilNorth,
             DamagedAnvilWest,
         ],
+        [CocoaGreen, CocoaGreenEast, CocoaGreenNorth, CocoaGreenWest],
+        [
+            CocoaYellow,
+            CocoaYellowEast,
+            CocoaYellowNorth,
+            CocoaYellowWest,
+        ],
+        [CocoaRipe, CocoaRipeEast, CocoaRipeNorth, CocoaRipeWest],
     ]
 };
 
@@ -500,6 +508,7 @@ impl Block {
             WallTorch => Torch,
             WallSign => Sign,
             SideHopper => Hopper,
+            CocoaGreen | CocoaYellow | CocoaRipe => CocoaBeans,
             PlacedSkull => WitherSkull,
             EatenCake1 | EatenCake2 | EatenCake3 | EatenCake4 | EatenCake5 | EatenCake6 => Cake,
             RailEast | RailUp | RailCurve => Rail,

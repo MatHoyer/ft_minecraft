@@ -755,11 +755,25 @@ pub enum Block {
     DamagedAnvilEast,
     DamagedAnvilNorth,
     DamagedAnvilWest,
+    CocoaBeans,
+    Cookie,
+    CocoaGreen,
+    CocoaGreenEast,
+    CocoaGreenNorth,
+    CocoaGreenWest,
+    CocoaYellow,
+    CocoaYellowEast,
+    CocoaYellowNorth,
+    CocoaYellowWest,
+    CocoaRipe,
+    CocoaRipeEast,
+    CocoaRipeNorth,
+    CocoaRipeWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 751] = {
+    pub const ALL: [Self; 765] = {
         use Block::*;
         [
             Air,
@@ -1513,6 +1527,20 @@ impl Block {
             DamagedAnvilEast,
             DamagedAnvilNorth,
             DamagedAnvilWest,
+            CocoaBeans,
+            Cookie,
+            CocoaGreen,
+            CocoaGreenEast,
+            CocoaGreenNorth,
+            CocoaGreenWest,
+            CocoaYellow,
+            CocoaYellowEast,
+            CocoaYellowNorth,
+            CocoaYellowWest,
+            CocoaRipe,
+            CocoaRipeEast,
+            CocoaRipeNorth,
+            CocoaRipeWest,
         ]
     };
 
@@ -1651,6 +1679,7 @@ impl Block {
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
             BrewingStand => 0.5,
+            CocoaBeans => 0.2,
             EmeraldBlock | RedstoneBlock | CoalBlock => 5.0,
             LapisBlock => 3.0,
             Spawner | IronBlock | DiamondBlock => 5.0,
@@ -1711,7 +1740,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::DamagedAnvilWest),
+            Some(&Block::CocoaRipeWest),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

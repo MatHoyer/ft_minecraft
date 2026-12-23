@@ -284,6 +284,25 @@ pub fn add_trees(generator: &Generator, draft: &mut Draft, column: IVec2) {
         roots.push(root);
         let base = IVec3::new(root.x, surface.ground + 1, root.y);
         tree(draft, base, &mut Random(tree_seed));
+        if surface.biome == Biome::Jungle {
+            hang_cocoa(draft, base, &mut Random(tree_seed ^ 0xc0));
+        }
+    }
+}
+
+/// On one jungle trunk out of 5, low enough to be reached. Always ripe: those
+/// that grow would make new land change.
+fn hang_cocoa(draft: &mut Draft, base: IVec3, random: &mut Random) {
+    if random.range(0, 4) > 0 {
+        return;
+    }
+    for y in 2..5 {
+        for side in world::FACINGS {
+            if random.range(0, 3) == 0 {
+                let pod = Block::CocoaRipe.facing_to(side);
+                draft.put_in_air(base + IVec3::Y * y + side, pod);
+            }
+        }
     }
 }
 

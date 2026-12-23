@@ -119,6 +119,7 @@ Part 6, a richer world:
 65. [x] Anvils that fall, wear out and give names
 66. [x] Minecarts that push each other
 67. [x] Endermen that carry blocks
+68. [x] Cocoa on jungle trunks, cookies
 
 ## Rules
 

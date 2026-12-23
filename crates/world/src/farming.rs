@@ -45,6 +45,14 @@ impl Block {
 
     /// The next stage, unless it is ripe.
     pub fn grown(self) -> Option<Self> {
+        let next = match self.flat() {
+            Self::CocoaGreen => Some(Self::CocoaYellow),
+            Self::CocoaYellow => Some(Self::CocoaRipe),
+            _ => None,
+        };
+        if let Some(next) = next {
+            return Some(next.facing_to(self.facing()));
+        }
         let (stages, stage) = self.crop()?;
         stages.get(stage + 1).copied()
     }
@@ -87,8 +95,14 @@ impl Block {
             Self::MelonSeeds => Some(Self::MelonStem0),
             Self::PumpkinSeeds => Some(Self::PumpkinStem0),
             Self::NetherWart => Some(Self::NetherWartStage0),
+            Self::CocoaBeans => Some(Self::CocoaGreen),
             _ => None,
         }
+    }
+
+    /// Hangs on the side of a jungle trunk.
+    pub fn is_cocoa(self) -> bool {
+        (Self::CocoaGreen as u16..=Self::CocoaRipeWest as u16).contains(&(self as u16))
     }
 
     pub fn is_farmland(self) -> bool {
@@ -110,6 +124,7 @@ impl Block {
             || self.is_farmland()
             || self.is_crop()
             || self.is_sapling()
+            || self.is_cocoa()
             || self.is_lava()
             || self.layers() > 0
             || matches!(self, Self::Fire | Self::SugarCane | Self::ChorusFlower)
@@ -151,6 +166,7 @@ impl Block {
             Glowstone => [(GlowstoneDust, 2 + luck % 3), (Air, 0)],
             DeadBush if held != Shears => [(Stick, luck % 3), (Air, 0)],
             CarrotStage3 => [(Carrot, 2 + luck % 4), (Air, 0)],
+            _ if self.flat() == CocoaRipe => [(CocoaBeans, 3), (Air, 0)],
             Melon => [(MelonSlice, 3 + luck % 5), (Air, 0)],
             _ if CROPS[2].contains(&self) => [(MelonSeeds, 1 + luck % 2), (Air, 0)],
             _ if CROPS[4].contains(&self) => [(PumpkinSeeds, 1 + luck % 2), (Air, 0)],
@@ -204,6 +220,30 @@ pub fn can_hold_cane(world: &World, position: IVec3) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cocoa_grows_on_jungle_trunks_only() {
+        use glam::IVec2;
+        let mut world = World::default();
+        let air = std::array::from_fn(|_| std::sync::Arc::new(crate::Chunk::filled(Block::Air)));
+        world.columns.insert(IVec2::ZERO, air);
+        let log = IVec3::new(5, 40, 5);
+        for facing in crate::FACINGS {
+            let mut pod = Block::CocoaBeans.planted().unwrap().facing_to(facing);
+            for beans in [None, None, Some([(Block::CocoaBeans, 3), (Block::Air, 0)])] {
+                assert!(pod.is_cocoa() && pod.facing() == facing && !pod.is_replaceable());
+                assert_eq!(pod.harvest(Block::Air, 0), beans);
+                assert_eq!(pod.drop(), Block::CocoaBeans);
+                world.set_block(log + facing, pod);
+                for (holder, holds) in [(Block::JungleLog, true), (Block::OakLog, false)] {
+                    world.set_block(log, holder);
+                    assert_eq!(world.is_held(log + facing), holds);
+                }
+                pod = pod.grown().unwrap_or(pod);
+            }
+            assert_eq!(pod.grown(), None);
+        }
+    }
 
     #[test]
     fn crops_grow_until_ripe() {

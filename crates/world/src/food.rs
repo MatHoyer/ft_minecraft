@@ -50,6 +50,7 @@ impl Block {
             CookedBeef | CookedPork => (8, 12.8),
             RottenFlesh => (4, 0.8),
             Bread => (5, 6.0),
+            Cookie => (2, 0.4),
             Carrot => (3, 3.6),
             Apple | ChorusFruit => (4, 2.4),
             GoldenApple => (4, 9.6),

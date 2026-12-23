@@ -398,6 +398,27 @@ mod tests {
     }
 
     #[test]
+    fn cocoa_hangs_on_jungle_trunks() {
+        let generator = Generator::new(42);
+        let jungle = (0..40_000)
+            .map(|i| IVec2::new(i % 200, i / 200) * CHUNK_SIZE)
+            .find(|p| generator.surface(p.x, p.y).biome == Biome::Jungle)
+            .unwrap();
+        let world = generate(42, jungle / CHUNK_SIZE, 2);
+        let pods = blocks(&world).filter(|(_, block)| block.is_cocoa());
+        // Those at the border may hang on what isn't there.
+        let inside = |place: &IVec3| {
+            let sides = world::FACINGS.map(|side| world::split(place + side).0);
+            sides.iter().all(|chunk| world.chunk(*chunk).is_some())
+        };
+        let held: Vec<bool> = pods
+            .filter(|(place, _)| inside(place))
+            .map(|(place, _)| world.is_held(place))
+            .collect();
+        assert!(held.len() > 5 && held.iter().all(|held| *held), "{held:?}");
+    }
+
+    #[test]
     fn neighbours_agree_on_their_trees() {
         // Every leaf must be reachable from a trunk through other leaves: a tree
         // cut at the border of a column would leave some alone.

@@ -56,6 +56,8 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             _ if block.is_rail() => block,
             // A skull in hand is seen from closer.
             _ if block.base() == Block::WitherSkull => block,
+            // Pods change color.
+            _ if block.is_cocoa() => block.facing_to(IVec3::Z),
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -423,6 +425,17 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             color[2],
             (is_board || is_post) as u8 * 255,
         ];
+    }
+    if block.is_cocoa() {
+        let color = match block {
+            _ if side == Side::Around && y < 4 => [116, 128, 66],
+            CocoaGreen => [134, 152, 78],
+            CocoaYellow => [186, 150, 74],
+            _ => [156, 100, 62],
+        };
+        // Ribs, from top to bottom.
+        let light = if x % 3 == 0 { 0.88 } else { 1.0 };
+        return opaque(rough(shade(color, light), x, y, 0.16));
     }
     if block == Hopper && side != Side::Around {
         return opaque(rough([84, 86, 92], x, y, 0.14));
@@ -1627,6 +1640,28 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
             return if is_seed { opaque(green) } else { [0; 4] };
         }
         Block::Bread => return bread(x, y),
+        Block::Cookie => {
+            let distance = (x * 2 - 15).pow(2) + (y * 2 - 15).pow(2);
+            let chips = [(5, 5), (10, 4), (8, 8), (4, 10), (11, 10), (8, 12)];
+            let is_chip = chips.iter().any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
+            return match (distance, is_chip) {
+                (0..150, true) => opaque(rough([92, 60, 42], x, y, 0.2)),
+                (0..110, _) => opaque(rough([206, 154, 92], x, y, 0.14)),
+                (0..150, _) => opaque(rough([176, 124, 70], x, y, 0.14)),
+                _ => [0; 4],
+            };
+        }
+        Block::CocoaBeans => {
+            let beans = [(5, 5), (10, 8), (5, 11)];
+            let bean = |(a, b): (i32, i32)| (x - a).pow(2) * 2 + (y - b).pow(2) * 3;
+            let nearest = beans.map(bean).into_iter().min().unwrap_or(99);
+            let is_shine = beans.iter().any(|(a, b)| (x + 1, y + 1) == (*a, *b));
+            return match nearest {
+                0..20 if is_shine => opaque([176, 124, 86]),
+                0..20 => opaque(rough([128, 80, 50], x, y, 0.2)),
+                _ => [0; 4],
+            };
+        }
         Block::Carrot => {
             let is_leaf = aside.abs() < 5 && along > 20 && (x + y * 2) % 3 != 0;
             let is_root = aside.abs() < (along + 1) / 4 && (3..21).contains(&along);
