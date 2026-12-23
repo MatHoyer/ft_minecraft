@@ -663,6 +663,40 @@ fn a_dungeon_is_drawn() {
 
 #[test]
 #[ignore = "needs a graphics card"]
+fn a_mine_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let mine = world::columns_around(2)
+        .into_iter()
+        .find_map(|square| generator.mineshaft(square * 20))
+        .expect("a mine near the start");
+    let nest = mine.spawners().next().expect("spiders");
+    let mut terrain = Terrain::new();
+    load(&mut terrain, generator, nest.as_dvec3());
+    let open = |side: &IVec3| {
+        let free = |far: i32| !terrain.world.block(nest + *side * far).is_opaque();
+        (1..=8).filter(|far| free(*far)).count()
+    };
+    let back = world::FACINGS.into_iter().max_by_key(open).unwrap();
+    for far in [3, 9] {
+        terrain.set_block(nest + back * far + IVec3::Y * 2, Block::Glowstone);
+    }
+    let place = (nest + back * 8).as_dvec3() + DVec3::new(0.5, 0.7, 0.5);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn((-back.x as f32).atan2(back.z as f32), 0.0);
+    let mut boxes = Boxes::default();
+    let corner = camera.chunk_corner();
+    for (place, block) in terrain.models() {
+        let turn = block.turn().unwrap_or(0);
+        boxes.furniture(block, turn, place, corner, Light { sky: 0, lamp: 160 });
+    }
+    render(&device, &queue, &mut renderer, &camera, &boxes, "mine");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
 fn the_way_to_the_end_is_drawn() {
     let (device, queue) = open_gpu();
     let mut renderer = new_renderer(&device, &queue);

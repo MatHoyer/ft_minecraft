@@ -357,6 +357,7 @@ impl Monster {
                 || self.body.in_water
                 || self.body.in_lava
                 || self.body.blocked && walk != DVec3::ZERO && !is_slime,
+            weaves: self.kind == MonsterKind::Spider,
             ..Default::default()
         };
         self.body.step(world, motion, seconds);
