@@ -122,6 +122,7 @@ Part 6, a richer world:
 68. [x] Cocoa on jungle trunks, cookies
 69. [x] Names above players, name tags
 70. [x] Repeaters that lock each other
+71. [x] Hay that softens falls and heals horses
 
 ## Rules
 

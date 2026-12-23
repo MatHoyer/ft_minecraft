@@ -142,6 +142,7 @@ mod tests {
         network::{Event, Outbox},
         save::Save,
     };
+    use glam::{IVec2, IVec3};
     use protocol::{Stack, ToServer};
     use std::sync::Arc;
     use world::{Chunk, Column};
@@ -219,6 +220,48 @@ mod tests {
         game.animals.clear();
         game.move_boats(0.05);
         assert!(game.players[0].seat.is_none());
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn hay_heals_horses_and_softens_falls() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_hay_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        game.handle(Event::Connected {
+            client: 1,
+            outbox,
+            is_owner: false,
+        });
+        let message = ToServer::Join {
+            version: protocol::VERSION,
+            name: "Bob".into(),
+        };
+        game.handle(Event::Message { client: 1, message });
+        // Still a bit above the ground, for the server.
+        game.players[0].body.position = DVec3::new(5.5, 33.8, 5.5);
+        let ground = IVec3::new(5, 31, 5);
+        for (block, damage) in [(Block::Stone, 10), (Block::HayBale, 2)] {
+            game.world.set_block(ground, block);
+            game.players[0].health = protocol::MAX_HEALTH;
+            game.act(0, ToServer::Land { blocks: 13.0 });
+            assert_eq!(protocol::MAX_HEALTH - game.players[0].health, damage);
+        }
+
+        let mut horse = Animal::new(50, AnimalKind::Horse, DVec3::ZERO);
+        assert!(!horse.feed(Block::HayBale), "it is fine");
+        horse.health = 1;
+        assert!(horse.feed(Block::HayBale));
+        assert_eq!(
+            horse.health,
+            Animal::new(51, AnimalKind::Horse, DVec3::ZERO)
+                .health
+                .min(21)
+        );
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

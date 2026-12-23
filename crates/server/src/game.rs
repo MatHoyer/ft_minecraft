@@ -702,7 +702,12 @@ impl Game {
             ToServer::Land { blocks } => {
                 let softer = player.pockets.armor_level(Power::FeatherFalling) as f32 * 0.12;
                 let spring = player.effects.level(Effect::JumpBoost) as f32;
-                let damage = world::fall_damage(blocks - spring) as f32 * (1.0 - softer);
+                // They may not have told yet where exactly they landed.
+                let feet = player.body.position;
+                let ground = self.world.trace(feet, DVec3::NEG_Y, 3.0, Block::is_solid);
+                let is_hay = ground.is_some_and(|g| self.world.block(g.block) == Block::HayBale);
+                let hay = if is_hay { 0.2 } else { 1.0 };
+                let damage = world::fall_damage(blocks - spring) as f32 * (1.0 - softer) * hay;
                 let damage = damage.ceil() as u8;
                 if damage > 0 {
                     self.wound(index, damage);
