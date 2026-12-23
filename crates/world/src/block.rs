@@ -161,11 +161,31 @@ pub enum Block {
     DiamondChestplate,
     DiamondLeggings,
     DiamondBoots,
+    WaterFlow1,
+    WaterFlow2,
+    WaterFlow3,
+    WaterFlow4,
+    WaterFlow5,
+    WaterFlow6,
+    WaterFlow7,
+    WaterFall,
+    Lava,
+    LavaFlow1,
+    LavaFlow2,
+    LavaFlow3,
+    LavaFall,
+    Obsidian,
+    Bucket,
+    WaterBucket,
+    LavaBucket,
+    FlintAndSteel,
+    Fire,
+    Tnt,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 157] = {
+    pub const ALL: [Self; 177] = {
         use Block::*;
         [
             Air,
@@ -325,6 +345,26 @@ impl Block {
             DiamondChestplate,
             DiamondLeggings,
             DiamondBoots,
+            WaterFlow1,
+            WaterFlow2,
+            WaterFlow3,
+            WaterFlow4,
+            WaterFlow5,
+            WaterFlow6,
+            WaterFlow7,
+            WaterFall,
+            Lava,
+            LavaFlow1,
+            LavaFlow2,
+            LavaFlow3,
+            LavaFall,
+            Obsidian,
+            Bucket,
+            WaterBucket,
+            LavaBucket,
+            FlintAndSteel,
+            Fire,
+            Tnt,
         ]
     };
 
@@ -336,7 +376,7 @@ impl Block {
     /// Small plants, and torches: two crossed images that we walk through.
     pub fn is_plant(self) -> bool {
         (Self::TallGrass as u8..=Self::DeadBush as u8).contains(&(self as u8))
-            || self == Self::Torch
+            || matches!(self, Self::Torch | Self::Fire)
             || self.is_crop()
     }
 
@@ -362,13 +402,13 @@ impl Block {
         !matches!(
             self,
             Self::Air
-                | Self::Water
                 | Self::OpenDoor
                 | Self::OpenDoorEast
                 | Self::OpenDoorNorth
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
         ) && !self.is_plant()
+            && !self.is_liquid()
     }
 
     /// Completely hides what is behind.
@@ -390,11 +430,13 @@ impl Block {
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
         match self.base() {
+            Obsidian => 50.0,
             CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
             Furnace | LitFurnace => 3.5,
             CraftingTable | Chest => 2.5,
             Door => 3.0,
             Bed => 0.2,
+            Tnt => 0.0,
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
@@ -413,7 +455,7 @@ impl Block {
 
     /// Can be pointed at and broken.
     pub fn is_breakable(self) -> bool {
-        !matches!(self, Self::Air | Self::Water)
+        self != Self::Air && !self.is_liquid()
     }
 }
 
@@ -426,11 +468,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::DiamondBoots),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Tnt), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

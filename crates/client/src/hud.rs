@@ -239,6 +239,45 @@ pub fn hunger(ui: &mut Ui, food: u8) {
     }
 }
 
+/// At the bottom of the screen, for those who burn.
+pub fn flames(ui: &mut Ui, time: f64) {
+    let size = ui.height * 0.4;
+    let count = (ui.width / size).ceil() as i32;
+    for i in 0..count {
+        let jump = ((time * 9.0 + i as f64 * 2.0).sin() * 6.0) as f32;
+        let top = ui.height - size * 0.72 + jump;
+        ui.icon(i as f32 * size, top, size, Block::Fire);
+    }
+}
+
+pub const BUBBLES: u8 = 10;
+
+/// Above the food, only under water.
+pub fn breath(ui: &mut Ui, bubbles: u8) {
+    if bubbles >= BUBBLES {
+        return;
+    }
+    let right = hand_left(ui) + HAND_SLOTS as f32 * SLOT - 1.0;
+    let top = ui.height - SLOT - 23.0;
+    for bubble in 0..bubbles {
+        let x = right - 7.0 - bubble as f32 * 9.0;
+        let blue = [120, 176, 236, 255];
+        for (left, down, width, height) in [
+            (2.0, 0.0, 3.0, 1.0),
+            (2.0, 6.0, 3.0, 1.0),
+            (0.0, 2.0, 1.0, 3.0),
+            (6.0, 2.0, 1.0, 3.0),
+            (1.0, 1.0, 1.0, 1.0),
+            (5.0, 1.0, 1.0, 1.0),
+            (1.0, 5.0, 1.0, 1.0),
+            (5.0, 5.0, 1.0, 1.0),
+        ] {
+            ui.rectangle(x + left, top + down, width, height, blue);
+        }
+        ui.rectangle(x + 2.0, top + 2.0, 1.0, 1.0, WHITE);
+    }
+}
+
 /// Above the hearts, only with some on.
 pub fn armor(ui: &mut Ui, slots: &[Stack]) {
     const SHAPE: [&str; 7] = [

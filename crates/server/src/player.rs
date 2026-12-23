@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use glam::{DVec3, IVec2, IVec3};
 use protocol::{Armor, Entity, EntityKind, HAND_SLOTS, MAX_HEALTH, REACH, ToClient};
-use world::{Block, Body, FACINGS};
+use world::{Block, Body, FACINGS, World};
 
 use worldgen::Biome;
 
@@ -21,6 +21,9 @@ const SECONDS_OF_PEACE: f64 = 20.0;
 const SPRINT_STEP: std::ops::Range<f64> = 0.26..0.45;
 /// Going up this much in one message is a jump.
 const JUMP_STEP: f64 = 0.3;
+
+const SECONDS_OF_BREATH: f64 = 15.0;
+const BUBBLES: u8 = 10;
 
 pub struct Player {
     pub id: u32,
@@ -48,6 +51,14 @@ pub struct Player {
     /// The last value they were told.
     shown_food: u8,
     is_rising: bool,
+    /// Seconds of fire left.
+    pub fire: f64,
+    /// Seconds before the next wound from fire, lava or water.
+    until_wound: f64,
+    /// Seconds of air left.
+    breath: f64,
+    /// The last bubbles and fire they were told about.
+    shown_air: (u8, bool),
     /// Seconds before one may appear nearby.
     pub until_monster: f64,
     /// The last one they were told about.
@@ -77,6 +88,10 @@ impl Player {
             hunger: Hunger::new(saved.food.0, saved.food.1),
             shown_food: u8::MAX,
             is_rising: false,
+            fire: 0.0,
+            until_wound: 0.0,
+            breath: SECONDS_OF_BREATH,
+            shown_air: (BUBBLES, false),
             until_monster: SECONDS_OF_PEACE,
             biome: None,
             gone: false,
@@ -105,6 +120,44 @@ impl Player {
             self.shown_food = food;
             self.send(ToClient::Hunger { food });
         }
+    }
+
+    /// Fire, lava and water. Returns how much they hurt.
+    pub fn endure(&mut self, world: &World, seconds: f64) -> u8 {
+        self.body.soak(world);
+        let feet = world.block(self.body.position.floor().as_ivec3());
+        let is_under = world.block(self.eyes().floor().as_ivec3()).is_water();
+        self.fire -= seconds;
+        if self.body.in_lava {
+            self.fire = 15.0;
+        } else if self.body.in_water {
+            self.fire = 0.0;
+        } else if feet == Block::Fire {
+            self.fire = self.fire.max(8.0);
+        }
+        self.breath = match is_under {
+            true => (self.breath - seconds).max(0.0),
+            false => SECONDS_OF_BREATH,
+        };
+        let bubbles = (self.breath / SECONDS_OF_BREATH * BUBBLES as f64).ceil() as u8;
+        let air = (bubbles, self.fire > 0.0);
+        if air != self.shown_air {
+            self.shown_air = air;
+            self.send(ToClient::Breath { bubbles });
+            self.send(ToClient::Burn { burning: air.1 });
+        }
+        self.until_wound -= seconds;
+        let (damage, pause) = match (self.body.in_lava, bubbles == 0, self.fire > 0.0) {
+            (true, ..) => (4, 0.5),
+            (_, true, _) => (2, 1.0),
+            (.., true) => (1, 1.0),
+            _ => return 0,
+        };
+        if self.until_wound > 0.0 {
+            return 0;
+        }
+        self.until_wound = pause;
+        damage
     }
 
     pub fn move_to(&mut self, position: DVec3, yaw: f32, pitch: f32) {
@@ -224,6 +277,7 @@ impl Player {
             pitch: self.pitch,
             swings: self.swings,
             hurts: self.hurts,
+            burning: self.fire > 0.0,
         }
     }
 }

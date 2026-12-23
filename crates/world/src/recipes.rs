@@ -45,6 +45,9 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::Bow, &[" /s", "/ s", " /s"]),
     recipe(4, Block::Arrow, &["f", "/", "v"]),
     recipe(3, Block::BoneMeal, &["b"]),
+    recipe(1, Block::Bucket, &["I I", " I "]),
+    recipe(1, Block::FlintAndSteel, &["I ", " f"]),
+    recipe(1, Block::Tnt, &["gSg", "SgS", "gSg"]),
     recipe(1, Block::Shears, &[" I", "I "]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
     recipe(4, Block::Torch, &["o", "/"]),
@@ -71,6 +74,8 @@ fn matches(letter: u8, block: Block) -> bool {
     match letter {
         b' ' => block == Air,
         b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
+        b'g' => block == Gunpowder,
+        b'S' => matches!(block, Sand | RedSand),
         b's' => block == String,
         b'f' => block == Flint,
         b'v' => block == Feather,
@@ -146,7 +151,9 @@ mod tests {
     /// Starting with bare hands, everything must be possible to make.
     #[test]
     fn every_recipe_is_valid_and_can_be_reached() {
-        let mut have = vec![Air, Wool, Wheat, String, Flint, Feather, Bone, Leather];
+        let mut have = vec![
+            Air, Wool, Wheat, String, Flint, Feather, Bone, Leather, Gunpowder,
+        ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {
                 if have.iter().any(|held| block.drops_with(*held)) {

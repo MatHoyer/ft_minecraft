@@ -14,6 +14,9 @@ pub fn change(world: &World, position: IVec3, luck: u32) -> Option<(IVec3, Block
     if block.is_grass() {
         return grass(world, position, block, luck);
     }
+    if block == Block::Fire {
+        return Some((position, Block::Air));
+    }
     if block.is_farmland() {
         let above = world.block(position + IVec3::Y);
         let wanted = match has_water(world, position) {
@@ -44,7 +47,7 @@ fn grass(world: &World, position: IVec3, grass: Block, luck: u32) -> Option<(IVe
     let near = position + IVec3::new(pick(0, 3) - 1, pick(4, 5) - 3, pick(9, 3) - 1);
     let can_spread = world.block(near) == Block::Dirt
         && !world.block(near + IVec3::Y).is_opaque()
-        && world.block(near + IVec3::Y) != Block::Water
+        && !world.block(near + IVec3::Y).is_liquid()
         && world.sees_sky(near);
     can_spread.then_some((near, grass))
 }
@@ -59,7 +62,7 @@ fn has_water(world: &World, position: IVec3) -> bool {
                 i / side % side - WATER_REACH,
             )
         })
-        .any(|offset| world.block(position + offset) == Block::Water)
+        .any(|offset| world.block(position + offset).is_water())
 }
 
 fn has_lamp(world: &World, position: IVec3) -> bool {

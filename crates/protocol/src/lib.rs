@@ -46,7 +46,8 @@ wire! {
         Break { block: IVec3 },
         /// Puts a block from an inventory slot there.
         Place { block: IVec3, slot: u8 },
-        /// Uses what is in hand on a block: a hoe, bone meal.
+        /// Uses what is in hand on a block: a hoe, bone meal, an empty bucket,
+        /// or a lighter on TNT.
         UseOn { block: IVec3 },
         /// An arrow with the bow in hand, drawn from 0 to 1, or an ender pearl.
         Shoot { power: f32 },
@@ -90,6 +91,10 @@ wire! {
         Health { health: u8 },
         /// Out of 20 too.
         Hunger { food: u8 },
+        /// Under water, out of 10.
+        Breath { bubbles: u8 },
+        /// Whether the player is on fire.
+        Burn { burning: bool },
         /// Puts the player somewhere else: after dying, or an impossible move.
         Teleport { position: DVec3 },
         /// Adds speed to the player: they were hit.
@@ -148,6 +153,8 @@ wire! {
         Enderman { angry: bool },
         Arrow { },
         Item { block: Block },
+        /// A whole one, that falls.
+        Block { block: Block },
         Animal { species: Species, shorn: bool, young: bool, loving: bool },
     }
 }
@@ -162,6 +169,7 @@ wire! {
         /// These two go up by one each time it happens.
         pub swings: u8,
         pub hurts: u8,
+        pub burning: bool,
     }
 
     /// Air for what isn't there.

@@ -1,7 +1,6 @@
 @group(1) @binding(0) var block_textures: texture_2d_array<f32>;
 @group(1) @binding(1) var block_sampler: sampler;
 
-const WATER_SURFACE = 8u;
 /// In the same order as FACES in mesh.rs. Plants are lit like the ground.
 const NORMALS = array(
     vec3(0.0, 1.0, 0.0),
@@ -39,13 +38,15 @@ fn vertex(
 ) -> Corner {
     // Subtracting integers is exact, however far from the origin we are.
     let chunk_offset = vec3<f32>((chunk - view.camera_chunk) * CHUNK_SIZE);
-    let position = chunk_offset + vec3<f32>(position_and_texture.xyz);
+    var position = chunk_offset + vec3<f32>(position_and_texture.xyz);
+    // The surface of lava, see LOWERINGS in mesh.rs.
+    position.y -= f32(uv_lamp_face_sky.x >> 2u) / 60.0;
     var normals = NORMALS;
     return Corner(
         view.to_screen * vec4(position, 1.0),
-        vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, uv_lamp_face_sky.x >> 1u)),
+        vec2<f32>(vec2(uv_lamp_face_sky.x & 1u, (uv_lamp_face_sky.x >> 1u) & 1u)),
         position_and_texture.w,
-        normals[uv_lamp_face_sky.z & 7u],
+        normals[uv_lamp_face_sky.z],
         f32(uv_lamp_face_sky.w) / 255.0,
         f32(uv_lamp_face_sky.y) / 255.0,
     );

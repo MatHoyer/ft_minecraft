@@ -124,6 +124,13 @@ impl Pockets {
         }
     }
 
+    /// For what is alone in its slot: an empty bucket after a full one.
+    pub fn turn_into(&mut self, slot: u8, block: Block) {
+        if self.block(slot).is_some() {
+            self.slots[slot as usize] = Stack { block, count: 1 };
+        }
+    }
+
     /// Returns what didn't fit.
     pub fn give(&mut self, stack: Stack) -> Stack {
         self.put(stack, 0..INVENTORY_SLOTS)

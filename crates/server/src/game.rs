@@ -9,6 +9,7 @@ use worldgen::Generator;
 
 use crate::{
     animals::{Act, Animal, AnimalKind, SIGHT},
+    falling::{self, Falling},
     furnaces::Furnace,
     hunger::{Hunger, MOST, RESERVE},
     items::Item,
@@ -37,6 +38,11 @@ const NOISE_DISTANCE: f64 = 48.0;
 const MAX_MONSTERS: usize = 5;
 const SECONDS_BETWEEN_SPAWNS: f64 = 8.0;
 const EXPLOSION_RADIUS: i32 = 3;
+const TNT_RADIUS: i32 = 4;
+const SECONDS_OF_FUSE: f64 = 4.0;
+/// Before water, lava and sand move.
+const SECONDS_TO_FLOW: f64 = 0.25;
+const SECONDS_FOR_LAVA: f64 = 1.5;
 /// Clients count from 1, everything else from here.
 const FIRST_ENTITY_ID: u32 = 1 << 31;
 
@@ -55,6 +61,10 @@ pub struct Game {
     items: Vec<Item>,
     monsters: Vec<Monster>,
     shots: Vec<Shot>,
+    falling: Vec<Falling>,
+    /// Places where something changed nearby, and for how many seconds: water
+    /// or sand may move there.
+    stirred: HashMap<IVec3, f64>,
     animals: Vec<Animal>,
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
@@ -85,6 +95,8 @@ impl Game {
             items: Vec::new(),
             monsters: Vec::new(),
             shots: Vec::new(),
+            falling: Vec::new(),
+            stirred: HashMap::new(),
             furnaces: save.load_furnaces(),
             chests: save.load_chests(),
             next_id: FIRST_ENTITY_ID + animals.len() as u32,
@@ -309,6 +321,20 @@ impl Game {
                 self.break_block(position + IVec3::Y, Block::Air);
             }
             self.set_block(position, Block::Farmland);
+        } else if held == Block::FlintAndSteel && block == Block::Tnt {
+            self.light(position, SECONDS_OF_FUSE);
+        } else if held == Block::Bucket
+            && let Some(full) = block.in_bucket()
+        {
+            self.set_block(position, Block::Air);
+            let player = &mut self.players[index];
+            player.take_from_hand();
+            let left = player.pockets.give(Stack {
+                block: full,
+                count: 1,
+            });
+            player.send_inventory();
+            self.throw(index, left);
         } else if held == Block::BoneMeal && (block.grown().is_some() || block.is_grass()) {
             self.fertilize(position);
             self.players[index].take_from_hand();
@@ -372,12 +398,7 @@ impl Game {
 
     fn break_block(&mut self, position: IVec3, held: Block) {
         let block = self.world.block(position);
-        // Water doesn't flow, but it fills the holes next to it.
-        let around = [IVec3::Y, IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
-        let floods = around
-            .iter()
-            .any(|side| self.world.block(position + side) == Block::Water);
-        self.set_block(position, if floods { Block::Water } else { Block::Air });
+        self.set_block(position, Block::Air);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         let luck = self.luck();
         if let Some(harvest) = block.harvest(held, luck) {
@@ -411,9 +432,11 @@ impl Game {
         let Some(held) = player.pockets.block(slot) else {
             return;
         };
-        let block = held.planted().unwrap_or(held);
+        let Some(block) = held.placed() else {
+            return;
+        };
         let below = self.world.block(position - IVec3::Y);
-        if block.is_item() || block.is_crop() && !below.is_farmland() {
+        if block.is_crop() && !below.is_farmland() {
             return;
         }
         let side = player.side();
@@ -439,7 +462,10 @@ impl Game {
                 self.set_block(place, block);
             }
             let player = &mut self.players[index];
-            player.pockets.take_one(slot);
+            match held.left_over() {
+                Some(block) => player.pockets.turn_into(slot, block),
+                None => player.pockets.take_one(slot),
+            }
             player.send_inventory();
             self.make_noise(Noise::Place {}, position.as_dvec3() + 0.5);
         }
@@ -630,6 +656,11 @@ impl Game {
         if let Err(error) = self.save.record(position, block) {
             log::error!("cannot save a block: {error}");
         }
+        self.stirred.entry(position).or_insert(0.0);
+        for side in [IVec3::X, IVec3::Y, IVec3::Z] {
+            self.stirred.entry(position + side).or_insert(0.0);
+            self.stirred.entry(position - side).or_insert(0.0);
+        }
         let column = world::split(position).0.xz();
         for player in &mut self.players {
             if player.sent.contains(&column) {
@@ -637,6 +668,100 @@ impl Game {
             }
         }
         true
+    }
+
+    /// Water, lava and sand move, some time after what is around them changed.
+    fn flow(&mut self, seconds: f64) {
+        let mut changes = Vec::new();
+        self.stirred.retain(|position, age| {
+            *age += seconds;
+            if *age < SECONDS_TO_FLOW {
+                return true;
+            }
+            let block = self.world.block(*position);
+            let below = self.world.block(position - IVec3::Y);
+            if block.is_loose() && below.is_passable() {
+                changes.push((*position, block, Block::Air));
+                return false;
+            }
+            let Some(next) = world::flow(&self.world, *position) else {
+                return false;
+            };
+            let is_slow = next.is_lava() || block.is_lava() && next == Block::Air;
+            if is_slow && *age < SECONDS_FOR_LAVA {
+                return true;
+            }
+            changes.push((*position, block, next));
+            false
+        });
+        for (position, before, next) in changes {
+            if before.is_loose() {
+                self.set_block(position, Block::Air);
+                self.let_fall(before, position, None);
+                continue;
+            }
+            // Washed away.
+            if before.is_plant() && next.is_water() {
+                self.break_block(position, Block::Air);
+            }
+            self.set_block(position, next);
+            if before.is_liquid() && next.is_solid() {
+                self.make_noise(Noise::Hiss {}, position.as_dvec3() + 0.5);
+            }
+        }
+    }
+
+    fn let_fall(&mut self, block: Block, position: IVec3, fuse: Option<f64>) {
+        let id = self.new_id();
+        self.falling.push(Falling::new(id, block, position, fuse));
+    }
+
+    /// TNT jumps a little, then explodes.
+    fn light(&mut self, position: IVec3, fuse: f64) {
+        self.set_block(position, Block::Air);
+        self.let_fall(Block::Tnt, position, Some(fuse));
+        if let Some(tnt) = self.falling.last_mut() {
+            tnt.body.velocity.y = 4.0;
+        }
+        self.make_noise(Noise::Hiss {}, position.as_dvec3() + 0.5);
+    }
+
+    fn move_falling(&mut self, seconds: f64) {
+        let mut ends = Vec::new();
+        self.falling.retain_mut(|falling| {
+            let end = falling.tick(&self.world, seconds);
+            let is_falling = matches!(end, falling::End::Falling);
+            if !is_falling {
+                ends.push((end, falling.block, falling.body.position));
+            }
+            is_falling
+        });
+        for (end, block, position) in ends {
+            match end {
+                falling::End::Falling => {}
+                falling::End::Explodes => self.explode(position + DVec3::Y * 0.5, TNT_RADIUS),
+                falling::End::Landed(place) => {
+                    let there = self.world.block(place);
+                    if there.is_passable() {
+                        if there.is_plant() {
+                            self.break_block(place, Block::Air);
+                        }
+                        self.set_block(place, block);
+                    } else {
+                        self.drop(block, 1, position);
+                    }
+                }
+            }
+        }
+    }
+
+    fn endure(&mut self, seconds: f64) {
+        for index in 0..self.players.len() {
+            let damage = self.players[index].endure(&self.world, seconds);
+            if damage > 0 {
+                self.wound(index, damage);
+            }
+        }
     }
 
     fn attack(&mut self, attacker: usize, target: u32) {
@@ -738,6 +863,8 @@ impl Game {
             let act = animal.tick(&self.world, goal, seconds);
             acts.push((act, animal.call(), animal.body.position));
         }
+        // Without leaving anything: they fell in lava.
+        self.animals.retain(|animal| animal.health > 0);
         for (act, noise, position) in acts {
             match act {
                 Act::Nothing => {}
@@ -852,6 +979,7 @@ impl Game {
             log::info!("{} died", player.name);
             player.health = MAX_HEALTH;
             player.hunger = Hunger::new(MOST, RESERVE);
+            player.fire = 0.0;
             player.teleport(spawn);
         }
         player.send(ToClient::Health {
@@ -909,7 +1037,7 @@ impl Game {
                     let target = targets[player] + DVec3::new(miss(0), 1.2 + miss(7), miss(14));
                     self.shoot(Block::Arrow, from, aim(from, target, SPEED), id);
                 }
-                Deed::Explode => self.explode(position),
+                Deed::Explode => self.explode(position, EXPLOSION_RADIUS),
                 Deed::Teleport => self.warp(id),
             }
         }
@@ -1085,10 +1213,9 @@ impl Game {
         }
     }
 
-    fn explode(&mut self, center: DVec3) {
+    fn explode(&mut self, center: DVec3, reach: i32) {
         self.make_noise(Noise::Explosion {}, center);
         let middle = center.floor().as_ivec3();
-        let reach = EXPLOSION_RADIUS;
         for i in 0..(2 * reach + 1).pow(3) {
             let side = 2 * reach + 1;
             let offset = IVec3::new(i % side, i / side % side, i / side / side) - reach;
@@ -1097,14 +1224,35 @@ impl Game {
                 && position.y > 0
                 && self.world.block(position).is_breakable()
             {
-                self.set_block(position, Block::Air);
+                match self.world.block(position) {
+                    Block::Obsidian => {}
+                    // One after the other.
+                    Block::Tnt => {
+                        let fuse = 0.5 + (self.luck() % 10) as f64 * 0.1;
+                        self.light(position, fuse);
+                    }
+                    _ => {
+                        self.set_block(position, Block::Air);
+                    }
+                }
             }
         }
+        let power = 7.0 + 3.0 * reach as f64;
+        let damage_at = |place: DVec3| (power - place.distance(center) * 3.0).max(0.0) as u8;
+        let monsters = self.monsters.iter().map(|m| (m.id, m.body.position));
+        let animals = self.animals.iter().map(|a| (a.id, a.body.position));
+        let hurt: Vec<(u32, u8)> = monsters
+            .chain(animals)
+            .map(|(id, place)| (id, damage_at(place)))
+            .filter(|(_, damage)| *damage > 0)
+            .collect();
+        for (id, damage) in hurt {
+            self.strike(id, damage, center);
+        }
         for index in 0..self.players.len() {
-            let distance = self.players[index].body.position.distance(center);
-            let damage = 16.0 - distance * 3.0;
-            if damage >= 1.0 {
-                self.hurt_player(index, damage as u8, center);
+            let damage = damage_at(self.players[index].body.position);
+            if damage > 0 {
+                self.hurt_player(index, damage, center);
             }
         }
     }
@@ -1160,7 +1308,7 @@ impl Game {
         let is_floor = |feet: &IVec3| {
             let is_free = |place| {
                 let block = self.world.block(place);
-                !block.is_solid() && block != Block::Water
+                !block.is_solid() && !block.is_liquid()
             };
             self.world.block(feet - IVec3::Y).is_opaque()
                 && is_free(*feet)
@@ -1215,6 +1363,9 @@ impl Game {
         self.tick_furnaces(seconds);
         self.move_monsters(seconds);
         self.move_shots(seconds);
+        self.flow(seconds);
+        self.move_falling(seconds);
+        self.endure(seconds);
         self.move_animals(seconds);
         self.grow();
         self.spawn_monsters(seconds);
@@ -1271,6 +1422,7 @@ impl Game {
             .chain(self.items.iter().map(Item::entity))
             .chain(self.monsters.iter().map(Monster::entity))
             .chain(self.shots.iter().map(Shot::entity))
+            .chain(self.falling.iter().map(Falling::entity))
             .chain(self.animals.iter().map(Animal::entity))
             .collect();
         for player in &mut self.players {
@@ -1486,6 +1638,68 @@ mod tests {
         let player = &game.players[0];
         assert!(player.body.position.x > start.x + 8.0);
         assert_eq!(player.health, MAX_HEALTH - 5);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_bucket_carries_water_that_flows_and_sand_falls() {
+        let folder = std::env::temp_dir().join(format!("ft_minecraft_flow_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let one = |block| Stack { block, count: 1 };
+        let saved = SavedPlayer {
+            position: DVec3::new(4.5, 32.0, 4.5),
+            health: MAX_HEALTH,
+            inventory: [Block::WaterBucket, Block::FlintAndSteel].map(one).into(),
+            home: None,
+            food: (MOST, RESERVE),
+        };
+        game.players
+            .push(Player::new(1, "Steve".into(), outbox, saved));
+        let source = IVec3::new(7, 32, 4);
+        let wait = |game: &mut Game, seconds: f64| {
+            for _ in 0..(seconds * 20.0) as u32 {
+                game.flow(0.05);
+                game.move_falling(0.05);
+                game.endure(0.05);
+            }
+        };
+        let seed = source + IVec3::Z * 2;
+        game.set_block(seed, Block::TallGrass);
+        game.place(0, source, 0);
+        assert_eq!(game.players[0].in_hand(), Block::Bucket);
+        wait(&mut game, 3.0);
+        assert!(game.world.block(seed).is_water(), "grass is washed away");
+        assert!(game.world.block(source + IVec3::X * 7).is_water());
+        // It falls through water.
+        game.set_block(source + IVec3::Y * 6, Block::Gravel);
+        wait(&mut game, 4.0);
+        assert_eq!(game.world.block(source), Block::Gravel);
+        assert!(game.falling.is_empty());
+        assert_eq!(game.players[0].in_hand(), Block::Bucket);
+        game.set_block(source, Block::Water);
+        game.act(0, ToServer::UseOn { block: source });
+        assert_eq!(game.players[0].in_hand(), Block::WaterBucket);
+        wait(&mut game, 5.0);
+        assert!(!game.world.block(source + IVec3::X * 3).is_liquid(), "dry");
+        assert!(game.stirred.is_empty());
+
+        // Lava burns, and TNT digs.
+        game.set_block(IVec3::new(4, 32, 4), Block::Lava);
+        game.set_block(IVec3::new(4, 33, 4), Block::Lava);
+        wait(&mut game, 1.2);
+        assert!(game.players[0].health <= MAX_HEALTH - 8);
+        assert!(game.players[0].entity().burning);
+        let tnt = IVec3::new(5, 32, 8);
+        game.set_block(tnt, Block::Tnt);
+        game.act(0, ToServer::Hold { slot: 1 });
+        game.act(0, ToServer::UseOn { block: tnt });
+        wait(&mut game, SECONDS_OF_FUSE + 0.2);
+        assert_eq!(game.world.block(tnt - IVec3::Y), Block::Air);
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }

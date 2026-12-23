@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use glam::{DVec3, Vec3};
 use protocol::EYE_HEIGHT;
 use winit::keyboard::KeyCode;
-use world::{Block, Body, Motion, World};
+use world::{Body, Motion, World};
 
 use crate::camera::{Camera, FOV_DEGREES};
 
@@ -89,7 +89,7 @@ impl Player {
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
         self.top = self.top.max(self.body.position.y);
         let fallen = self.top - self.body.position.y;
-        if self.body.on_ground || self.body.in_water || self.flying {
+        if self.body.on_ground || self.body.in_water || self.body.in_lava || self.flying {
             self.top = self.body.position.y;
         }
         if self.body.on_ground { fallen } else { 0.0 }
@@ -119,7 +119,9 @@ impl Player {
     }
 
     pub fn is_under_water(&self, world: &World) -> bool {
-        world.block(self.camera.position.floor().as_ivec3()) == Block::Water
+        world
+            .block(self.camera.position.floor().as_ivec3())
+            .is_water()
     }
 }
 
@@ -128,7 +130,7 @@ mod tests {
     use super::*;
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
-    use world::Chunk;
+    use world::{Block, Chunk};
 
     #[test]
     fn falls_are_measured_from_the_top_unless_something_stops_them() {

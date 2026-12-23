@@ -22,6 +22,7 @@ impl Block {
             || (Self::Shears as u8..=Self::Carrot as u8).contains(&(self as u8))
             || (Self::Bow as u8..=Self::EnderPearl as u8).contains(&(self as u8))
             || self.armor().is_some()
+            || (Self::Bucket as u8..=Self::FlintAndSteel as u8).contains(&(self as u8))
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
@@ -29,7 +30,8 @@ impl Block {
     pub fn most_in_slot(self) -> u32 {
         match self {
             Self::Shears | Self::Bow => 1,
-            Self::EnderPearl => 16,
+            Self::WaterBucket | Self::LavaBucket | Self::FlintAndSteel => 1,
+            Self::EnderPearl | Self::Bucket => 16,
             _ if self.tool().is_some() || self.armor().is_some() => 1,
             _ => 64,
         }
@@ -43,7 +45,7 @@ impl Block {
             CoalOre => Coal,
             DiamondOre => Diamond,
             LitFurnace => Furnace,
-            Glass => Air,
+            Glass | Fire => Air,
             Grass | JungleGrass | SwampGrass | SavannaGrass | Farmland | WetFarmland => Dirt,
             base => base,
         }
@@ -68,12 +70,41 @@ impl Block {
         use Block::*;
         match self.base() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
-            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre => Some(Tool::Pickaxe),
+            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian => Some(Tool::Pickaxe),
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door => {
                 Some(Tool::Axe)
             }
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
+            _ => None,
+        }
+    }
+
+    /// What appears in the world when using it on a block.
+    pub fn placed(self) -> Option<Self> {
+        match self {
+            Self::WaterBucket => Some(Self::Water),
+            Self::LavaBucket => Some(Self::Lava),
+            Self::FlintAndSteel => Some(Self::Fire),
+            _ if self.is_item() => self.planted(),
+            _ => Some(self),
+        }
+    }
+
+    /// What stays in hand after that.
+    pub fn left_over(self) -> Option<Self> {
+        match self {
+            Self::WaterBucket | Self::LavaBucket => Some(Self::Bucket),
+            Self::FlintAndSteel => Some(self),
+            _ => None,
+        }
+    }
+
+    /// The bucket with this in it.
+    pub fn in_bucket(self) -> Option<Self> {
+        match self {
+            Self::Water => Some(Self::WaterBucket),
+            Self::Lava => Some(Self::LavaBucket),
             _ => None,
         }
     }
@@ -99,6 +130,7 @@ impl Block {
             RedClay | OrangeClay | PaleClay => Some(WoodPickaxe),
             IronOre => Some(StonePickaxe),
             GoldOre | DiamondOre => Some(IronPickaxe),
+            Obsidian => Some(DiamondPickaxe),
             _ => None,
         }
     }

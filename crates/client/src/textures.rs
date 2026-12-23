@@ -305,7 +305,52 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
     };
     match block {
         Air => [0; 4],
-        Water => [38, 92, 168, 255],
+        _ if block.is_water() => [38, 92, 168, 255],
+        _ if block.is_lava() => {
+            // Darker crusts on something bright.
+            let heat = soft(x, y, 25) * 0.7 + soft(x + 2, y + 1, 26) * 0.3;
+            let mix = |cold: f32, hot: f32| (cold + (hot - cold) * heat) as u8;
+            [mix(178.0, 255.0), mix(56.0, 190.0), mix(22.0, 74.0), 255]
+        }
+        Obsidian => {
+            let shine = soft(x, y, 27);
+            let color = if shine > 0.66 {
+                [62, 46, 88]
+            } else {
+                [30, 24, 42]
+            };
+            opaque(rough(color, x, y, 0.4))
+        }
+        Fire => {
+            let up = 15 - y;
+            let tallest = 6.0 + 9.0 * soft(x, 3, 28) + 3.0 * random(x, 0, 29);
+            let part = up as f32 / tallest;
+            let is_there = part < 1.0 && random(x, y, 30) > part * part * 0.8;
+            let color = match part {
+                0.0..0.35 => [255, 226, 130],
+                0.35..0.7 => [250, 164, 54],
+                _ => [222, 92, 34],
+            };
+            let [r, g, b] = color;
+            [r, g, b, if is_there { 255 } else { 0 }]
+        }
+        Tnt => {
+            let red = rough([196, 72, 58], x, y, 0.14);
+            // The letters, on a white band.
+            const LETTERS: [&str; 3] = ["### #  # ###", " #  ## #  # ", " #  # ##  # "];
+            let letter = LETTERS
+                .get((y - 7) as usize)
+                .and_then(|row| row.as_bytes().get((x - 2) as usize));
+            opaque(match side {
+                Side::Around if (5..11).contains(&y) => match letter {
+                    Some(b'#') => [48, 44, 44],
+                    _ => rough([232, 226, 216], x, y, 0.06),
+                },
+                Side::Around if x % 4 == 3 => shade(red, 0.86),
+                Side::Top if (x - 7).pow(2) + (y - 7).pow(2) < 5 => [70, 66, 62],
+                _ => red,
+            })
+        }
         Stone => opaque(rough(STONE, x, y, 0.25)),
         Dirt => opaque(rough(DIRT, x, y, 0.35)),
         Grass => opaque(grass(GREEN)),
@@ -571,6 +616,19 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
         Block::RawChicken => return leg([240, 200, 180], x, y),
         Block::CookedChicken => return leg([196, 128, 70], x, y),
         Block::RottenFlesh => return steak([136, 104, 66], [112, 128, 72], x, y),
+        Block::Bucket => return bucket(None, x, y),
+        Block::WaterBucket => return bucket(Some([64, 118, 196]), x, y),
+        Block::LavaBucket => return bucket(Some([238, 140, 52]), x, y),
+        Block::FlintAndSteel => {
+            let ring = (x - 5).pow(2) + (y - 5).pow(2);
+            let is_steel = (9..22).contains(&ring) && !(x > 6 && y > 5);
+            let is_flint = (x - 11).abs() + (y - 11).abs() < 4;
+            return match (is_steel, is_flint) {
+                (true, _) => opaque(rough([206, 206, 204], x, y, 0.12)),
+                (_, true) => opaque(rough([78, 78, 86], x, y, 0.3)),
+                _ => [0; 4],
+            };
+        }
         Block::Seeds => {
             let spots = [(4, 6), (8, 4), (11, 8), (6, 10), (9, 12), (12, 12), (3, 12)];
             let is_seed = spots.iter().any(|(a, b)| (x - a).abs() + (y - b).abs() < 2);
@@ -812,6 +870,21 @@ fn armor(material: usize, place: usize, x: i32, y: i32) -> [u8; 4] {
     let light = edge * if x < 8 { 1.04 } else { 0.92 };
     let [r, g, b] = rough(shade(ARMOR_COLORS[material], light), x, y, 0.12);
     [r, g, b, if at(column) { 255 } else { 0 }]
+}
+
+fn bucket(content: Option<Color>, x: i32, y: i32) -> [u8; 4] {
+    let from_center = (x * 2 - 15).abs();
+    // Wider at the top.
+    let half = 13 - (y - 4) / 3 * 2;
+    let is_there = (4..15).contains(&y) && from_center <= half;
+    let is_inside = (5..7).contains(&y) && from_center < 11;
+    let light = 1.1 - x as f32 * 0.025;
+    match (is_there, is_inside, content) {
+        (true, true, Some(color)) => opaque(rough(color, x, y, 0.12)),
+        (true, true, None) => [92, 92, 96, 255],
+        (true, ..) => opaque(rough(shade([200, 200, 202], light), x, y, 0.1)),
+        _ => [0; 4],
+    }
 }
 
 /// Some powder.

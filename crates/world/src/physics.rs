@@ -8,6 +8,9 @@ const JUMP_SPEED: f64 = 8.6;
 const MAX_FALL_SPEED: f64 = 50.0;
 const SWIM_SPEED: f64 = 3.0;
 const SINK_SPEED: f64 = 0.7;
+/// Of what water carries away.
+const CURRENT_SPEED: f64 = 1.4;
+const LAVA_SLOWDOWN: f64 = 0.35;
 /// Water slows walking down.
 const WATER_SLOWDOWN: f64 = 0.7;
 /// Bigger moves are cut into pieces, or they would jump over walls.
@@ -25,6 +28,7 @@ pub struct Body {
     pub height: f64,
     pub on_ground: bool,
     pub in_water: bool,
+    pub in_lava: bool,
     /// Walked into a wall during the last move.
     pub blocked: bool,
 }
@@ -49,34 +53,48 @@ impl Body {
             height,
             on_ground: false,
             in_water: false,
+            in_lava: false,
             blocked: false,
         }
     }
 
+    /// Finds which liquid it is in.
+    pub fn soak(&mut self, world: &World) -> IVec3 {
+        let middle = (self.position + DVec3::Y * self.height * 0.4)
+            .floor()
+            .as_ivec3();
+        let block = world.block(middle);
+        self.in_water = block.is_water();
+        self.in_lava = block.is_lava();
+        middle
+    }
+
     pub fn step(&mut self, world: &World, motion: Motion, seconds: f64) {
-        let middle = self.position + DVec3::Y * self.height * 0.4;
-        self.in_water = world.block(middle.floor().as_ivec3()) == Block::Water;
+        let middle = self.soak(world);
+        let in_liquid = self.in_water || self.in_lava;
+        let mut motion = motion;
+        if self.in_water && !motion.fly {
+            motion.walk =
+                motion.walk * WATER_SLOWDOWN + crate::current(world, middle) * CURRENT_SPEED;
+        } else if self.in_lava && !motion.fly {
+            motion.walk *= LAVA_SLOWDOWN;
+        }
 
         // Quickly reach the wanted speed, but let knockback be felt.
-        let slowdown = if self.in_water && !motion.fly {
-            WATER_SLOWDOWN
-        } else {
-            1.0
-        };
         // In the air there is less to push on: jumps keep their speed.
-        let hold = if self.on_ground || self.in_water || motion.fly {
+        let hold = if self.on_ground || in_liquid || motion.fly {
             12.0
         } else {
             5.0
         };
         let grip = 1.0 - (-hold * seconds).exp();
-        self.velocity.x += (motion.walk.x * slowdown - self.velocity.x) * grip;
-        self.velocity.z += (motion.walk.z * slowdown - self.velocity.z) * grip;
+        self.velocity.x += (motion.walk.x - self.velocity.x) * grip;
+        self.velocity.z += (motion.walk.z - self.velocity.z) * grip;
 
         let mut travel_y = None;
         if motion.fly {
             self.velocity.y += (motion.walk.y - self.velocity.y) * grip;
-        } else if self.in_water {
+        } else if in_liquid {
             let wanted = match (motion.jump, motion.dive) {
                 // Climb out of the water onto the shore.
                 (true, _) if self.blocked => JUMP_SPEED * 0.7,

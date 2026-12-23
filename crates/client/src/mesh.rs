@@ -11,20 +11,20 @@ pub struct Vertex {
     pub position: [u8; 3],
     /// Layer of the texture array.
     pub texture: u8,
-    /// 0 or 1 to the right, plus 2 at the bottom.
+    /// 0 or 1 to the right, plus 2 at the bottom, plus 4 for each 60th of a
+    /// block it is lowered: the surface of liquids.
     pub uv: u8,
     /// The light of torches, up to 255.
     pub lamp: u8,
-    /// Index in FACES, or one of the special values below.
+    /// Index in FACES, or PLANT.
     pub face: u8,
     /// How much of the sky's light gets there, up to 255. Low in caves.
     pub sky: u8,
 }
 
 const PLANT: u8 = 6;
-/// Added to the face for the corners at the surface of water: it is a bit
-/// lower than a full block.
-const WATER_SURFACE: u8 = 8;
+/// See `Vertex::uv`.
+const LOWERINGS: f32 = 60.0;
 
 pub struct Face {
     pub out: IVec3,
@@ -93,6 +93,26 @@ pub fn chunk_mesh(
         });
         (sum / count.max(1)) as u8
     };
+    // The surface of liquids goes down smoothly, from corner to corner.
+    let lowered_at = |local: IVec3, block: Block, x: i32, z: i32| {
+        let (mut sum, mut weight) = (0.0, 0.0);
+        for (dx, dz) in [(0, 0), (x, 0), (0, z), (x, z)] {
+            let place = local + IVec3::new(dx, 0, dz);
+            let other = block_at(place);
+            if block_at(place + IVec3::Y).is_same_liquid(block) {
+                return 0;
+            }
+            if other.is_same_liquid(block) {
+                // Sources stay flat.
+                let share = if other.is_source() { 10.0 } else { 1.0 };
+                sum += other.fullness() * share;
+                weight += share;
+            } else if !other.is_solid() {
+                weight += 1.0;
+            }
+        }
+        ((1.0 - sum / weight) * LOWERINGS) as u8
+    };
     for y in 0..CHUNK_SIZE {
         for z in 0..CHUNK_SIZE {
             for x in 0..CHUNK_SIZE {
@@ -107,12 +127,14 @@ pub fn chunk_mesh(
                     mesh.cubes += 1;
                     continue;
                 }
-                let is_water = block == Block::Water;
-                let at_surface = is_water && block_at(local + IVec3::Y) != Block::Water;
+                let (is_water, is_liquid) = (block.is_water(), block.is_liquid());
                 let mut exposed = false;
                 for (index, face) in FACES.iter().enumerate() {
                     let neighbour = block_at(local + face.out);
-                    if neighbour.is_opaque() || neighbour == block {
+                    if neighbour.is_opaque() && !(is_liquid && face.out == IVec3::Y)
+                        || neighbour == block
+                        || is_liquid && neighbour.is_same_liquid(block)
+                    {
                         continue;
                     }
                     exposed = true;
@@ -124,17 +146,24 @@ pub fn chunk_mesh(
                     for (u, v) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
                         let from_center =
                             face.out + face.right * (2 * u - 1) + face.up * (2 * v - 1);
-                        let lowered = at_surface && from_center.y > 0;
+                        let lowered = if is_liquid && from_center.y > 0 {
+                            lowered_at(local, block, from_center.x, from_center.z)
+                        } else {
+                            0
+                        };
                         vertices.push(Vertex {
                             position: (local + (from_center + 1) / 2).to_array().map(|n| n as u8),
                             texture: block_layer(block, face.out),
-                            uv: u as u8 | (1 - v as u8) << 1,
-                            lamp: lamp_at(
-                                local + face.out,
-                                face.right * (2 * u - 1),
-                                face.up * (2 * v - 1),
-                            ),
-                            face: index as u8 + lowered as u8 * WATER_SURFACE,
+                            uv: u as u8 | (1 - v as u8) << 1 | lowered << 2,
+                            lamp: match block.is_lava() {
+                                true => 255,
+                                false => lamp_at(
+                                    local + face.out,
+                                    face.right * (2 * u - 1),
+                                    face.up * (2 * v - 1),
+                                ),
+                            },
+                            face: index as u8,
                             sky: light_at(local + face.out),
                         });
                     }
@@ -223,6 +252,30 @@ mod tests {
         let mesh = mesh(&world, IVec3::ZERO);
         assert_eq!(mesh.solid.len() / 4, 6, "stone is visible through water");
         assert_eq!(mesh.water.len() / 4, 4 + 5);
+    }
+
+    #[test]
+    fn flowing_water_slopes_down() {
+        let mut world = world_with([]);
+        for (x, block) in [
+            (5, Block::Water),
+            (6, Block::WaterFlow7),
+            (7, Block::WaterFlow6),
+        ] {
+            world.set_block(IVec3::new(x, 5, 5), block);
+        }
+        let vertices = mesh(&world, IVec3::ZERO).water;
+        let top = vertices.iter().filter(|v| v.face == 0);
+        let mut heights: Vec<(u8, u8)> = top.map(|v| (v.position[0], v.uv >> 2)).collect();
+        heights.sort_unstable();
+        heights.dedup();
+        // The first corner also touches the air behind.
+        heights.remove(0);
+        assert!(
+            heights.is_sorted_by_key(|(_, lowered)| *lowered),
+            "{heights:?}"
+        );
+        assert!(heights[0].1 < heights.last().unwrap().1);
     }
 
     #[test]

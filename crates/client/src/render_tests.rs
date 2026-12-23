@@ -411,6 +411,7 @@ fn creatures_and_broken_blocks_are_drawn() {
         pitch: 0.0,
         swings: 0,
         hurts: (i == 1) as u8,
+        burning: i == 9,
     };
     let mut creatures = Creatures::default();
     creatures.receive(kinds.iter().enumerate().map(|k| entity(k, -0.4)).collect());
@@ -472,6 +473,15 @@ fn torches_light_a_closed_room() {
         (0, -6, Block::Chest),
         (4, -9, Block::FurnaceEast),
         (-4, -7, Block::ChestEast),
+        (3, -5, Block::Lava),
+        (3, -4, Block::LavaFlow3),
+        (3, -3, Block::LavaFlow2),
+        (2, -10, Block::Obsidian),
+        (-2, -10, Block::Tnt),
+        (-5, -9, Block::Fire),
+        (-4, -5, Block::Water),
+        (-4, -4, Block::WaterFlow7),
+        (-4, -3, Block::WaterFlow5),
     ] {
         terrain.set_block(IVec3::new(x, 20, z), block);
     }

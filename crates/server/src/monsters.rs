@@ -121,6 +121,7 @@ pub struct Monster {
     pub is_angry: bool,
     /// Wants to be somewhere else.
     is_startled: bool,
+    is_burning: bool,
 }
 
 impl Monster {
@@ -140,6 +141,7 @@ impl Monster {
             burnt: 0.0,
             is_angry: false,
             is_startled: false,
+            is_burning: false,
         }
     }
 
@@ -174,9 +176,7 @@ impl Monster {
             return Deed::Leave;
         }
 
-        if is_sunny || self.kind == MonsterKind::Enderman && self.body.in_water {
-            self.burn(seconds);
-        }
+        self.burn(is_sunny, seconds);
         if std::mem::take(&mut self.is_startled) {
             return Deed::Teleport;
         }
@@ -284,14 +284,13 @@ impl Monster {
         }
     }
 
-    /// A heart per second: the undead in the sun, endermen in water.
-    fn burn(&mut self, seconds: f64) {
-        let is_hurt = match self.kind {
-            MonsterKind::Zombie | MonsterKind::Skeleton => !self.body.in_water,
-            MonsterKind::Enderman => self.body.in_water,
-            MonsterKind::Creeper | MonsterKind::Spider => false,
-        };
-        if !is_hurt {
+    /// A heart per second: everyone in lava, the undead in the sun, endermen
+    /// in water.
+    fn burn(&mut self, is_sunny: bool, seconds: f64) {
+        let is_undead = matches!(self.kind, MonsterKind::Zombie | MonsterKind::Skeleton);
+        self.is_burning = self.body.in_lava || is_undead && is_sunny && !self.body.in_water;
+        let is_melting = self.kind == MonsterKind::Enderman && self.body.in_water;
+        if !self.is_burning && !is_melting {
             return;
         }
         self.burnt += seconds;
@@ -322,6 +321,7 @@ impl Monster {
             pitch: self.pitch,
             swings: self.swings,
             hurts: self.hurts,
+            burning: self.is_burning,
         }
     }
 }

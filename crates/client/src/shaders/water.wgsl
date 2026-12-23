@@ -1,5 +1,3 @@
-const WATER_SURFACE = 8u;
-
 struct Corner {
     @builtin(position) position: vec4<f32>,
     /// Relative to the camera.
@@ -16,14 +14,13 @@ fn vertex(
 ) -> Corner {
     let chunk_offset = vec3<f32>((chunk - view.camera_chunk) * CHUNK_SIZE);
     var position = chunk_offset + vec3<f32>(position_and_texture.xyz);
-    if (uv_lamp_face_sky.z & WATER_SURFACE) != 0u {
-        position.y -= 0.12;
-    }
+    // See LOWERINGS in mesh.rs.
+    position.y -= f32(uv_lamp_face_sky.x >> 2u) / 60.0;
     return Corner(
         view.to_screen * vec4(position, 1.0),
         position - view.camera,
         f32(max(uv_lamp_face_sky.w, uv_lamp_face_sky.y)) / 255.0,
-        u32((uv_lamp_face_sky.z & 7u) == 0u),
+        u32(uv_lamp_face_sky.z == 0u),
     );
 }
 

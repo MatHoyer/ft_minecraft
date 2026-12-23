@@ -42,7 +42,7 @@ impl Item {
     pub fn tick(&mut self, world: &World, seconds: f64) -> bool {
         self.age += seconds;
         self.body.step(world, Motion::default(), seconds);
-        self.age < LIFETIME
+        self.age < LIFETIME && !self.body.in_lava
     }
 
     pub fn can_be_picked_up(&self) -> bool {
@@ -60,6 +60,7 @@ impl Item {
             pitch: 0.0,
             swings: 0,
             hurts: 0,
+            burning: false,
         }
     }
 }

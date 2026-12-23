@@ -117,6 +117,7 @@ impl Shot {
             pitch: self.velocity.y.atan2(flat) as f32,
             swings: 0,
             hurts: 0,
+            burning: false,
         }
     }
 }
