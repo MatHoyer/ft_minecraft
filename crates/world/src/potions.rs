@@ -22,6 +22,8 @@ pub enum Effect {
     /// Health on top of the rest, gone first: as much as its level. Of golden
     /// apples.
     Absorption,
+    /// Hurts like poison, but kills. Of withers and their skeletons.
+    Wither,
 }
 
 /// What was added to a potion.
@@ -30,7 +32,7 @@ pub const LONG: u8 = 1;
 pub const STRONG: u8 = 2;
 
 impl Effect {
-    pub const COUNT: usize = 13;
+    pub const COUNT: usize = 14;
     pub const ALL: [Self; Self::COUNT] = [
         Self::Speed,
         Self::Strength,
@@ -45,6 +47,7 @@ impl Effect {
         Self::Invisibility,
         Self::Levitation,
         Self::Absorption,
+        Self::Wither,
     ];
 
     /// The potion to drink, or something to show it.
@@ -54,6 +57,9 @@ impl Effect {
         }
         if self == Self::Absorption {
             return Block::GoldenApple;
+        }
+        if self == Self::Wither {
+            return Block::WitherSkull;
         }
         let number = Block::SpeedPotion as u16 + self as u16;
         Block::from_number(number).unwrap_or(Block::WaterBottle)
@@ -70,6 +76,7 @@ impl Effect {
             Self::Healing | Self::Harming => return 0.0,
             Self::Regeneration => [45.0, 90.0, 22.5],
             Self::Poison => [45.0, 90.0, 21.6],
+            Self::Wither => [10.0; 3],
             Self::Weakness => [90.0, 240.0, 90.0],
             Self::Slowness => [90.0, 240.0, 20.0],
             _ => [180.0, 480.0, 90.0],
@@ -234,8 +241,9 @@ impl Effects {
         is_over
     }
 
-    /// The health won and lost during the next `seconds`. Before `pass`.
-    pub fn pulse(&self, seconds: f32) -> (u8, u8) {
+    /// The health won and lost during the next `seconds`, then the health lost
+    /// that can kill. Before `pass`.
+    pub fn pulse(&self, seconds: f32) -> (u8, u8, u8) {
         let beats = |effect: Effect, every: f32| {
             let (level, left) = self.0[effect as usize];
             let every = every / 2_f32.powi(level as i32 - 1);
@@ -244,6 +252,7 @@ impl Effects {
         (
             beats(Effect::Regeneration, 2.5) as u8,
             beats(Effect::Poison, 1.25) as u8,
+            beats(Effect::Wither, 2.0) as u8,
         )
     }
 
@@ -283,7 +292,7 @@ mod tests {
         assert_eq!(long(SpiderEye), Some((HarmingPotion, PLAIN)));
         let brewed = Effect::ALL
             .into_iter()
-            .filter(|e| !matches!(e, Effect::Levitation | Effect::Absorption));
+            .filter(|e| !matches!(e, Effect::Levitation | Effect::Absorption | Effect::Wither));
         for (i, effect) in brewed.enumerate() {
             assert_eq!(
                 (effect as usize, effect.potion().effect()),

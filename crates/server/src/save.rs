@@ -15,6 +15,7 @@ use crate::{
     furnaces::Furnace,
     game::{Boxes, Weather},
     hunger::{MOST, RESERVE},
+    monsters::Monster,
     pockets::EMPTY,
     stands::Stand,
 };
@@ -318,6 +319,22 @@ impl Save {
     }
 
     /// Where they are, and where they point.
+    /// Where withers are, and their health.
+    pub fn save_withers<'a>(&self, withers: impl Iterator<Item = &'a Monster>) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for wither in withers {
+            wither.body.position.write(&mut bytes);
+            wither.health().write(&mut bytes);
+        }
+        replace_file(&self.folder.join("withers"), &bytes)
+    }
+
+    pub fn load_withers(&self) -> Vec<(DVec3, u8)> {
+        let bytes = fs::read(self.folder.join("withers")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
+    }
+
     pub fn load_boats(&self) -> Vec<(DVec3, f32)> {
         self.load_places("boats")
     }

@@ -104,7 +104,7 @@ pub struct Game {
     /// Air left under water, out of 10.
     bubbles: u8,
     /// What is left of the dragon, up to 255. 0 without one.
-    boss: u8,
+    boss: (u8, bool),
     /// Our level, and how much of the next one is done, up to 255.
     experience: (u32, u8),
     /// Of the last villager we talked to.
@@ -167,7 +167,7 @@ impl Game {
             health: MAX_HEALTH,
             food: MAX_HEALTH,
             bubbles: hud::BUBBLES,
-            boss: 0,
+            boss: (0, false),
             experience: (0, 0),
             offers: Vec::new(),
             burning: false,
@@ -458,7 +458,7 @@ impl Game {
                 }
             }
             ToClient::Experience { level, part } => self.experience = (level, part),
-            ToClient::Boss { left } => self.boss = left,
+            ToClient::Boss { left, is_wither } => self.boss = (left, is_wither),
             ToClient::Biome { number } => {
                 self.weather.biome = number;
                 self.audio.enter_biome(number);
@@ -1180,7 +1180,7 @@ impl Game {
         hud::armor(&mut ui, &self.inventory);
         hud::breath(&mut ui, self.bubbles);
         hud::effects(&mut ui, &self.effects);
-        hud::boss(&mut ui, self.boss);
+        hud::boss(&mut ui, self.boss.0, self.boss.1);
         hud::experience(&mut ui, self.experience);
         if self.show_stats {
             let position = Realm::local(self.player.body.position.floor());

@@ -555,12 +555,12 @@ pub fn effects(ui: &mut Ui, effects: &Effects) {
 }
 
 /// What is left of the dragon, up to 255.
-pub fn boss(ui: &mut Ui, left: u8) {
+pub fn boss(ui: &mut Ui, left: u8, is_wither: bool) {
     const WIDTH: f32 = 180.0;
     if left == 0 {
         return;
     }
-    let name = "Ender Dragon";
+    let name = if is_wither { "Wither" } else { "Ender Dragon" };
     let x = ((ui.width - WIDTH) / 2.0).floor();
     let text_x = ((ui.width - text_width(name)) / 2.0).floor();
     ui.text(text_x, 5.0, name, [255; 4]);

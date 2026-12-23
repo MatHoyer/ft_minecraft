@@ -15,6 +15,9 @@ const SECONDS_BETWEEN_BULLETS: f64 = 3.5;
 const SECONDS_OPEN: f64 = 1.6;
 const SECONDS_BETWEEN_POTIONS: f64 = 3.0;
 const SECONDS_TO_DRINK: f64 = 1.6;
+/// Of a wither: while it grows, nothing hurts it.
+const SECONDS_TO_GROW: f64 = 8.0;
+const SECONDS_BETWEEN_SKULLS: f64 = 1.4;
 const CLIMB_SPEED: f64 = 4.0;
 /// From here, spiders jump on their prey.
 const LEAP: std::ops::Range<f64> = 2.0..4.5;
@@ -40,6 +43,9 @@ pub enum MonsterKind {
     Slime(u8),
     /// Throws potions, and drinks others.
     Witch,
+    /// In fortresses.
+    WitherSkeleton,
+    Wither,
 }
 
 struct Traits {
@@ -65,6 +71,8 @@ impl MonsterKind {
             Self::Blaze => (0.3, 1.7, 20, 2.6, 0.0, 0),
             Self::Shulker => (0.5, 1.0, 30, 0.0, 0.0, 0),
             Self::Witch => (0.3, 1.95, 26, 3.2, 0.0, 0),
+            Self::WitherSkeleton => (0.35, 2.3, 20, 3.6, 1.7, 7),
+            Self::Wither => (0.9, 3.5, 250, 4.5, 0.0, 0),
             Self::Slime(size) => {
                 let half = size as f64 * 0.255;
                 let damage = if size > 1 { size } else { 0 };
@@ -82,7 +90,7 @@ impl MonsterKind {
     }
 
     fn flies(self) -> bool {
-        matches!(self, Self::Ghast | Self::Blaze)
+        matches!(self, Self::Ghast | Self::Blaze | Self::Wither)
     }
 
     /// How far it sees, and stops coming closer when it shoots.
@@ -93,19 +101,24 @@ impl MonsterKind {
             Self::Blaze => Some((32.0, 4.0..14.0)),
             Self::Shulker => Some((20.0, 0.0..20.0)),
             Self::Witch => Some((SIGHT, 3.0..10.0)),
+            Self::Wither => Some((48.0, 5.0..20.0)),
             _ => None,
         }
     }
 
     fn is_fireproof(self) -> bool {
-        matches!(self, Self::Piglin | Self::Ghast | Self::Blaze)
+        matches!(
+            self,
+            Self::Piglin | Self::Ghast | Self::Blaze | Self::WitherSkeleton | Self::Wither
+        )
     }
 
     pub fn voice(self) -> Noise {
         match self {
             Self::Zombie => Noise::Groan {},
             Self::Creeper => Noise::Hiss {},
-            Self::Skeleton => Noise::Rattle {},
+            Self::Skeleton | Self::WitherSkeleton => Noise::Rattle {},
+            Self::Wither => Noise::Moan {},
             Self::Spider => Noise::Chirp {},
             Self::Enderman => Noise::Warp {},
             Self::Piglin => Noise::Snort {},
@@ -119,7 +132,10 @@ impl MonsterKind {
 
     /// Potions do the opposite to them.
     pub fn is_undead(self) -> bool {
-        matches!(self, Self::Zombie | Self::Skeleton | Self::Piglin)
+        matches!(
+            self,
+            Self::Zombie | Self::Skeleton | Self::Piglin | Self::WitherSkeleton | Self::Wither
+        )
     }
 
     /// What it leaves behind. `luck` is any number.
@@ -133,6 +149,11 @@ impl MonsterKind {
             ],
             Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
             Self::Skeleton => [(Block::Bone, some), (Block::Arrow, more)],
+            Self::WitherSkeleton => [
+                (Block::Coal, luck % 2),
+                (Block::WitherSkull, luck.is_multiple_of(25) as u32),
+            ],
+            Self::Wither => [(Block::NetherStar, 1), (Block::Air, 0)],
             Self::Spider => [(Block::String, some), (Block::SpiderEye, more % 2)],
             Self::Enderman => [(Block::EnderPearl, luck % 2), (Block::Air, 0)],
             Self::Piglin => [(Block::RottenFlesh, luck % 2), (Block::GoldNugget, more)],
@@ -170,6 +191,10 @@ pub enum Deed {
     /// An arrow, at this place in the list of targets.
     Shoot(usize),
     Explode,
+    /// The same, and it stays.
+    Wake,
+    /// Breaks what is around it.
+    Smash,
     /// Somewhere else, around.
     Teleport,
     /// Too far from everyone.
@@ -237,7 +262,41 @@ impl Monster {
         }
     }
 
+    /// Saved with this health.
+    pub fn old_wither(id: u32, position: DVec3, health: u8) -> Self {
+        Self {
+            health,
+            age: SECONDS_TO_GROW,
+            ..Self::new(id, MonsterKind::Wither, position)
+        }
+    }
+
+    fn is_growing(&self) -> bool {
+        self.kind == MonsterKind::Wither && self.age < SECONDS_TO_GROW
+    }
+
+    pub fn health(&self) -> u8 {
+        self.health
+    }
+
+    /// Of its health, up to 255.
+    pub fn left(&self) -> u8 {
+        let part = match self.is_growing() {
+            true => self.age / SECONDS_TO_GROW,
+            false => self.health as f64 / self.kind.traits().health as f64,
+        };
+        (part * 255.0) as u8
+    }
+
+    /// Withers, once hurt enough.
+    pub fn stops_arrows(&self) -> bool {
+        self.kind == MonsterKind::Wither && self.left() < 128
+    }
+
     pub fn hurt(&mut self, damage: u8, from: DVec3) {
+        if self.is_growing() {
+            return;
+        }
         let is_closed = self.kind == MonsterKind::Shulker && !self.is_open;
         let damage = if is_closed {
             world::soften(damage, 20)
@@ -246,10 +305,12 @@ impl Monster {
         };
         self.health = self.health.saturating_sub(damage);
         self.hurts = self.hurts.wrapping_add(1);
-        let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
-        self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
         self.is_angry = true;
-        self.is_startled = self.kind == MonsterKind::Enderman;
+        self.is_startled = matches!(self.kind, MonsterKind::Enderman | MonsterKind::Wither);
+        if self.kind != MonsterKind::Wither {
+            let away = (self.body.position - from).with_y(0.0).normalize_or_zero();
+            self.body.velocity = away * 7.0 + DVec3::Y * 4.0;
+        }
     }
 
     /// Creepers fear them.
@@ -267,7 +328,10 @@ impl Monster {
     }
 
     pub fn heal(&mut self, health: u8) {
-        self.health = (self.health + health).min(self.kind.traits().health);
+        self.health = self
+            .health
+            .saturating_add(health)
+            .min(self.kind.traits().health);
     }
 
     pub fn eyes(&self) -> DVec3 {
@@ -304,18 +368,27 @@ impl Monster {
             .enumerate()
             .map(|(index, target)| (index, *target, target.distance(position)))
             .min_by(|a, b| a.2.total_cmp(&b.2));
-        let Some((player, target, distance)) = closest else {
-            return Deed::Leave;
-        };
         if self.health == 0 {
             return Deed::Die;
         }
-        if distance > FORGOTTEN {
-            return Deed::Leave;
+        let is_wither = self.kind == MonsterKind::Wither;
+        if self.is_growing() {
+            self.age += seconds;
+            let is_over = !self.is_growing();
+            return if is_over { Deed::Wake } else { Deed::Nothing };
         }
+        let closest = closest.filter(|(_, _, distance)| *distance < FORGOTTEN);
+        let Some((player, target, distance)) = closest else {
+            // Withers wait.
+            return if is_wither {
+                Deed::Nothing
+            } else {
+                Deed::Leave
+            };
+        };
 
         self.burn(is_sunny, seconds);
-        let (won, lost) = self.effects.pulse(seconds as f32);
+        let (won, lost, _) = self.effects.pulse(seconds as f32);
         self.effects.pass(seconds as f32);
         self.heal(won);
         if lost > 0 && self.health > 1 {
@@ -323,7 +396,11 @@ impl Monster {
             self.hurts = self.hurts.wrapping_add(1);
         }
         if std::mem::take(&mut self.is_startled) {
-            return Deed::Teleport;
+            return if is_wither {
+                Deed::Smash
+            } else {
+                Deed::Teleport
+            };
         }
         let before = self.age;
         self.age += seconds;
@@ -331,6 +408,9 @@ impl Monster {
         let passes = |every: f64, now: f64| (before / every) as u32 != (now / every) as u32;
         if self.kind == MonsterKind::Witch {
             self.drink(passes(3.0, self.age), seconds);
+        }
+        if is_wither && passes(1.0, self.age) {
+            self.heal(1);
         }
         let traits = self.kind.traits();
         let is_calm = match self.kind {
@@ -448,7 +528,10 @@ impl Monster {
                 self.until_hit = SECONDS_BETWEEN_POTIONS;
                 Deed::Shoot(player)
             }
-            MonsterKind::Skeleton | MonsterKind::Ghast | MonsterKind::Blaze
+            MonsterKind::Skeleton
+            | MonsterKind::Ghast
+            | MonsterKind::Blaze
+            | MonsterKind::Wither
                 if can_shoot && is_ready =>
             {
                 self.shots += 1;
@@ -456,6 +539,7 @@ impl Monster {
                     MonsterKind::Blaze if !self.shots.is_multiple_of(3) => SECONDS_BETWEEN_EMBERS,
                     MonsterKind::Blaze => SECONDS_BETWEEN_VOLLEYS,
                     MonsterKind::Ghast => SECONDS_BETWEEN_FIREBALLS,
+                    MonsterKind::Wither => SECONDS_BETWEEN_SKULLS,
                     _ => SECONDS_BETWEEN_ARROWS,
                 };
                 Deed::Shoot(player)
@@ -464,6 +548,7 @@ impl Monster {
             | MonsterKind::Spider
             | MonsterKind::Enderman
             | MonsterKind::Piglin
+            | MonsterKind::WitherSkeleton
             | MonsterKind::Slime(2..)
                 if is_ready && distance < traits.reach =>
             {
@@ -526,6 +611,10 @@ impl Monster {
                     swelling: self.fuse > 0.0,
                 },
                 MonsterKind::Skeleton => EntityKind::Skeleton {},
+                MonsterKind::WitherSkeleton => EntityKind::WitherSkeleton {},
+                MonsterKind::Wither => EntityKind::Wither {
+                    growing: self.is_growing(),
+                },
                 MonsterKind::Spider => EntityKind::Spider {},
                 MonsterKind::Piglin => EntityKind::Piglin {
                     angry: self.is_angry,

@@ -886,6 +886,9 @@ impl Boxes {
                 self.heart(position + Vec3::Y * height, creature.age, light);
             }
         }
+        if let EntityKind::WitherSkeleton {} = creature.kind {
+            feet *= Mat4::from_scale(Vec3::splat(1.27));
+        }
         if creature.burning {
             self.flames(feet, creature.size(), creature.age);
         }
@@ -1749,29 +1752,99 @@ impl Boxes {
                 bit([-0.07, -0.01, 0.16], [0.07, 0.01, 0.32], feather);
                 bit([-0.01, -0.07, 0.16], [0.01, 0.07, 0.32], feather);
             }
-            EntityKind::Skeleton {} => {
-                let bones = look(Skin::Bones, Skin::Bones);
+            EntityKind::Skull {} => {
+                let half = Vec3::splat(0.2);
+                let middle = Mat4::from_translation(Vec3::Y * half.y);
+                self.part(
+                    feet * middle,
+                    -half,
+                    half,
+                    look(Skin::WitherFace, Skin::WitherHide),
+                );
+            }
+            EntityKind::Wither { growing } => {
+                // Pale while nothing hurts it.
+                let hide = match growing {
+                    true => Look {
+                        tint: [132, 160, 210],
+                        ..look(Skin::Bones, Skin::Bones)
+                    },
+                    false => look(Skin::WitherHide, Skin::WitherHide),
+                };
+                let face = Look {
+                    front: Skin::WitherFace.layer(),
+                    ..hide
+                };
+                let sway = (creature.age * 1.4).sin() * 0.08;
+                let float = feet * Mat4::from_translation(Vec3::Y * (0.1 + sway));
+                let mut part = |place: Mat4, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(float * place, min.into(), max.into(), look);
+                };
+                let still = Mat4::IDENTITY;
+                part(still, [-0.95, 2.35, -0.14], [0.95, 2.63, 0.14], hide);
+                part(still, [-0.12, 1.0, -0.12], [0.12, 2.35, 0.12], hide);
+                for y in [1.3, 1.65, 2.0] {
+                    part(still, [-0.42, y, -0.12], [0.42, y + 0.14, 0.12], hide);
+                }
+                let tail =
+                    Mat4::from_translation(Vec3::Y * 1.05) * Mat4::from_rotation_x(-0.6 + sway);
+                part(tail, [-0.11, -0.8, -0.11], [0.11, 0.0, 0.11], hide);
+                for (x, y, half) in [(0.0, 2.63, 0.3), (-0.85, 2.6, 0.22), (0.85, 2.6, 0.22)] {
+                    let neck = Mat4::from_translation(Vec3::new(x, y, 0.0)) * head;
+                    part(neck, [-half, 0.0, -half], [half, half * 2.0, half], face);
+                }
+            }
+            EntityKind::Skeleton {} | EntityKind::WitherSkeleton {} => {
+                let is_dark = matches!(creature.kind, EntityKind::WitherSkeleton {});
+                let (bone, rib, face, held) = match is_dark {
+                    true => {
+                        let hide = Skin::WitherHide;
+                        (hide, hide, Skin::WitherSkullFace, Block::StoneSword)
+                    }
+                    false => (Skin::Bones, Skin::Ribs, Skin::SkeletonFace, Block::Bow),
+                };
+                let bones = look(bone, bone);
                 limb(-0.12, 0.72, 0.0, step, 0.06, 0.72, bones);
                 limb(0.12, 0.72, 0.0, -step, 0.06, 0.72, bones);
-                limb(-0.3, 1.33, 0.0, 1.3, 0.06, 0.62, bones);
-                limb(0.3, 1.33, 0.0, 1.45, 0.06, 0.62, bones);
+                limb(
+                    -0.3,
+                    1.33,
+                    0.0,
+                    if is_dark { -step * 0.6 } else { 1.3 },
+                    0.06,
+                    0.62,
+                    bones,
+                );
+                limb(
+                    0.3,
+                    1.33,
+                    0.0,
+                    if is_dark {
+                        step * 0.6 + hit * 1.6
+                    } else {
+                        1.45
+                    },
+                    0.06,
+                    0.62,
+                    bones,
+                );
                 self.part(
                     feet,
                     Vec3::new(-0.22, 0.72, -0.1),
                     Vec3::new(0.22, 1.37, 0.1),
-                    look(Skin::Ribs, Skin::Ribs),
+                    look(rib, rib),
                 );
                 self.part(
                     feet * Mat4::from_translation(Vec3::Y * 1.37) * head,
                     Vec3::new(-0.22, 0.0, -0.22),
                     Vec3::new(0.22, 0.44, 0.22),
-                    look(Skin::SkeletonFace, Skin::Bones),
+                    look(face, bone),
                 );
                 let hand = feet
                     * Mat4::from_translation(Vec3::new(0.3, 1.38, -0.62))
                     * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2)
                     * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_4);
-                self.item(hand, Block::Bow, 0.8, light);
+                self.item(hand, held, 0.8, light);
             }
             EntityKind::Witch { held } => {
                 let robe = Look {

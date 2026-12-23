@@ -88,6 +88,7 @@ enum Shape {
     Cake { eaten: i32 },
     Carpet,
     Hopper,
+    Skull,
 }
 
 impl Block {
@@ -114,6 +115,7 @@ impl Block {
             Self::BrewingStand => Some(Shape::Stand),
             Self::EndRod => Some(Shape::Rod),
             Self::Hopper | Self::SideHopper => Some(Shape::Hopper),
+            Self::PlacedSkull => Some(Shape::Skull),
             _ if flat.is_carpet() => Some(Shape::Carpet),
             _ if flat.bitten().is_some() => Some(Shape::Cake {
                 eaten: flat as i32 - Self::Cake as i32,
@@ -308,6 +310,7 @@ pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
             let middle = part([4, 4, 4], [12, 12, 12]);
             [middle].into_iter().chain(joined.map(arm)).collect()
         }
+        Some(Shape::Skull) => vec![part([4, 0, 4], [12, 8, 12])],
         Some(Shape::Hopper) => {
             // A bowl, narrower under it, and where things come out.
             let spout = match block.pours_to() {

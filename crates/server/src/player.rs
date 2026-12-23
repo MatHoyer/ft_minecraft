@@ -71,8 +71,8 @@ pub struct Player {
     shown_air: (u8, bool),
     /// Seconds before one may appear nearby.
     pub until_monster: f64,
-    /// What they know of the dragon, see `ToClient::Boss`.
-    pub shown_boss: u8,
+    /// What they know of the boss they fight, see `ToClient::Boss`.
+    pub shown_boss: (u8, bool),
     /// The last one they were told about.
     pub biome: Option<Biome>,
     pub creative: bool,
@@ -122,7 +122,7 @@ impl Player {
             breath: SECONDS_OF_BREATH,
             shown_air: (BUBBLES, false),
             until_monster: SECONDS_OF_PEACE,
-            shown_boss: 0,
+            shown_boss: (0, false),
             biome: None,
             creative: saved.creative,
             effects: saved.effects,
@@ -142,7 +142,7 @@ impl Player {
 
     pub fn tick(&mut self, seconds: f64) {
         self.allowance = (self.allowance + MAX_SPEED * seconds).min(MAX_SPEED);
-        let (won, lost) = self.effects.pulse(seconds as f32);
+        let (won, lost, _) = self.effects.pulse(seconds as f32);
         if self.effects.pass(seconds as f32) {
             self.send_effects();
         }
@@ -197,7 +197,15 @@ impl Player {
         self.send(ToClient::Effects { effects });
     }
 
-    /// Fire, lava and water. Returns how much they hurt.
+    /// In the End, but not on the outer islands.
+    pub fn fights_dragon(&self) -> bool {
+        let place = self.body.position;
+        let is_in_end = Realm::at(place.x as i32) == Realm::End;
+        let away = Realm::local(place).with_y(0.0).length();
+        self.travel.is_none() && is_in_end && away < 500.0
+    }
+
+    /// Fire, lava, water and withers. Returns how much they hurt.
     pub fn endure(&mut self, world: &World, seconds: f64) -> u8 {
         self.body.soak(world);
         if self.creative {
@@ -226,19 +234,20 @@ impl Player {
             self.send(ToClient::Burn { burning: air.1 });
         }
         self.until_wound -= seconds;
+        let (_, _, withered) = self.effects.pulse(seconds as f32);
         let burns = self.effects.level(Effect::FireResistance) == 0;
         let (in_lava, on_fire) = (self.body.in_lava && burns, self.fire > 0.0 && burns);
         let (damage, pause) = match (in_lava, bubbles == 0, on_fire) {
             (true, ..) => (4, 0.5),
             (_, true, _) => (2, 1.0),
             (.., true) => (1, 1.0),
-            _ => return 0,
+            _ => return withered,
         };
         if self.until_wound > 0.0 {
-            return 0;
+            return withered;
         }
         self.until_wound = pause;
-        damage
+        damage + withered
     }
 
     pub fn move_to(&mut self, position: DVec3, yaw: f32, pitch: f32) {
