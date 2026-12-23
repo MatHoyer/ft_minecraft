@@ -55,6 +55,8 @@ pub enum MonsterKind {
     Husk,
     /// Small and poisonous, in mines.
     CaveSpider,
+    /// A zombie of the sea, that swims after us.
+    Drowned,
 }
 
 struct Traits {
@@ -70,7 +72,7 @@ struct Traits {
 impl MonsterKind {
     fn traits(self) -> Traits {
         let (half_width, height, health, speed, reach, damage) = match self {
-            Self::Zombie | Self::Husk => (0.3, 1.7, 20, 3.0, 1.3, 3),
+            Self::Zombie | Self::Husk | Self::Drowned => (0.3, 1.7, 20, 3.0, 1.3, 3),
             Self::Creeper => (0.3, 1.7, 20, 3.0, CREEPER_REACH, 0),
             Self::Skeleton | Self::Stray => (0.3, 1.7, 20, 3.0, 0.0, 0),
             Self::Spider => (0.6, 0.85, 16, 3.8, 1.6, 2),
@@ -139,7 +141,7 @@ impl MonsterKind {
 
     pub fn voice(self) -> Noise {
         match self {
-            Self::Zombie | Self::Husk => Noise::Groan {},
+            Self::Zombie | Self::Husk | Self::Drowned => Noise::Groan {},
             Self::Creeper => Noise::Hiss {},
             Self::Skeleton | Self::Stray | Self::WitherSkeleton => Noise::Rattle {},
             Self::Wither => Noise::Moan {},
@@ -160,6 +162,7 @@ impl MonsterKind {
             self,
             Self::Zombie
                 | Self::Husk
+                | Self::Drowned
                 | Self::Skeleton
                 | Self::Stray
                 | Self::Piglin
@@ -176,6 +179,10 @@ impl MonsterKind {
             Self::Zombie | Self::Husk => [
                 (Block::RottenFlesh, some),
                 (Block::Carrot, luck.is_multiple_of(40) as u32),
+            ],
+            Self::Drowned => [
+                (Block::RottenFlesh, some),
+                (Block::GoldIngot, luck.is_multiple_of(12) as u32),
             ],
             Self::Creeper => [(Block::Gunpowder, some), (Block::Air, 0)],
             Self::Skeleton | Self::Stray => [(Block::Bone, some), (Block::Arrow, more)],
@@ -543,6 +550,8 @@ impl Monster {
             true => target.y + traits.height - position.y,
             false => 0.0,
         };
+        // The drowned walk on the bottom, and only swim up to reach someone.
+        let stays_low = self.kind == MonsterKind::Drowned && !(sees && target.y > position.y + 0.5);
         let sway = (self.age * 0.8 + self.id as f64).sin() * 0.6;
         let rise = above.clamp(-1.5, 1.5) + sway;
         let motion = Motion {
@@ -550,9 +559,10 @@ impl Monster {
             fly: flies,
             // Over the obstacle, or up to the surface.
             jump: hops && walk != DVec3::ZERO
-                || self.body.in_water
+                || self.body.in_water && !stays_low
                 || self.body.in_lava
                 || self.body.blocked && walk != DVec3::ZERO && !is_slime,
+            dive: stays_low && sees,
             weaves: self.kind.is_spider(),
             ..Default::default()
         };
@@ -594,6 +604,7 @@ impl Monster {
             }
             MonsterKind::Zombie
             | MonsterKind::Husk
+            | MonsterKind::Drowned
             | MonsterKind::Spider
             | MonsterKind::CaveSpider
             | MonsterKind::Enderman
@@ -637,7 +648,7 @@ impl Monster {
     fn burn(&mut self, is_sunny: bool, seconds: f64) {
         let is_undead = matches!(
             self.kind,
-            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Stray
+            MonsterKind::Zombie | MonsterKind::Skeleton | MonsterKind::Stray | MonsterKind::Drowned
         );
         let resists = self.effects.level(Effect::FireResistance) > 0;
         if self.kind.is_fireproof() || resists {
@@ -675,6 +686,7 @@ impl Monster {
                 MonsterKind::Skeleton => EntityKind::Skeleton {},
                 MonsterKind::Stray => EntityKind::Stray {},
                 MonsterKind::Husk => EntityKind::Husk {},
+                MonsterKind::Drowned => EntityKind::Drowned {},
                 MonsterKind::CaveSpider => EntityKind::CaveSpider {},
                 MonsterKind::WitherSkeleton => EntityKind::WitherSkeleton {},
                 MonsterKind::Wither => EntityKind::Wither {

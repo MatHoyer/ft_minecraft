@@ -36,6 +36,14 @@ const SECONDS_BETWEEN_TRADES: f64 = 600.0;
 
 /// Chickens fall slowly.
 const FLUTTER_SPEED: f64 = 2.0;
+/// Of fish: looks.
+const FISH_COATS: u8 = 5;
+const SWIM_SPEED: f64 = 1.5;
+/// When they are afraid.
+const DART_SPEED: f64 = 4.0;
+const SECONDS_BETWEEN_WAYS: f64 = 3.0;
+/// Out of water, they lose some health this often.
+const SECONDS_TO_DRY: f64 = 4.0;
 /// Of horses: looks, and speeds.
 const COATS: u8 = 5;
 const SPEEDS: u8 = 5;
@@ -66,10 +74,13 @@ pub enum AnimalKind {
     Cat,
     /// Throws snowballs at monsters: see `game::golems`.
     SnowGolem,
+    /// These two never leave water, see `game::sea`.
+    Fish,
+    Squid,
 }
 
 impl AnimalKind {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Sheep,
         Self::Cow,
         Self::Pig,
@@ -84,6 +95,8 @@ impl AnimalKind {
         Self::Horse,
         Self::Cat,
         Self::SnowGolem,
+        Self::Fish,
+        Self::Squid,
     ];
     /// The first of `ALL`, those who live in fields.
     pub const HERDS: usize = 4;
@@ -109,10 +122,15 @@ impl AnimalKind {
         matches!(self, Self::Wolf | Self::Cat)
     }
 
+    pub fn swims(self) -> bool {
+        matches!(self, Self::Fish | Self::Squid)
+    }
+
     fn health(self) -> u8 {
         match self {
             Self::Sheep | Self::Wolf => 8,
-            Self::Cow | Self::Pig | Self::Cat => 10,
+            Self::Cow | Self::Pig | Self::Cat | Self::Squid => 10,
+            Self::Fish => 3,
             Self::Chicken | Self::SnowGolem => 4,
             Self::Farmer | Self::Smith | Self::Butcher | Self::Fletcher | Self::Cleric => 20,
             Self::Golem => 100,
@@ -136,6 +154,8 @@ impl AnimalKind {
             Self::Cat => Block::RawFish,
             // Only follows it. See `feed`.
             Self::SnowGolem => Block::Snowball,
+            // Nothing: nobody can feed them.
+            Self::Fish | Self::Squid => Block::Air,
         }
     }
 
@@ -154,6 +174,8 @@ impl AnimalKind {
             Self::Horse => (0.65, 1.6),
             Self::Cat => (0.25, 0.65),
             Self::SnowGolem => (0.35, 1.9),
+            Self::Fish => (0.2, 0.3),
+            Self::Squid => (0.35, 0.8),
         }
     }
 }
@@ -205,6 +227,8 @@ pub struct Animal {
     /// Seconds left running away, and from where.
     fear: f64,
     danger: DVec3,
+    /// Of what swims: where it goes.
+    way: DVec3,
     age: f64,
     /// Villagers never go far from it.
     pub home: DVec3,
@@ -252,6 +276,7 @@ impl Animal {
             youth: 0.0,
             fear: 0.0,
             danger: DVec3::ZERO,
+            way: DVec3::ZERO,
             // Not all together.
             age: (id % 40) as f64,
             home: position,
@@ -286,8 +311,15 @@ impl Animal {
             self.color = (luck % (COATS * SPEEDS) as u32) as u8;
         } else if self.kind == AnimalKind::Cat {
             self.coat = (luck % CAT_COATS as u32) as u8;
+        } else if self.kind == AnimalKind::Fish {
+            self.coat = (luck % FISH_COATS as u32) as u8;
         }
         self
+    }
+
+    /// Comes and goes with players, and is not saved.
+    pub fn is_passing(&self) -> bool {
+        self.kind.swims() && self.name.is_empty()
     }
 
     pub fn is_tame(&self) -> bool {
@@ -399,6 +431,7 @@ impl Animal {
         } else if food != self.kind.food()
             || self.kind.job().is_some()
             || self.kind == AnimalKind::SnowGolem
+            || self.kind.swims()
         {
             return false;
         }
@@ -488,6 +521,11 @@ impl Animal {
             AnimalKind::Chicken => [(Block::RawChicken, 1), (Block::Feather, few)],
             AnimalKind::Cat => [(Block::String, few), (Block::Air, 0)],
             AnimalKind::SnowGolem => [(Block::Snowball, luck % 16), (Block::Air, 0)],
+            AnimalKind::Fish => [
+                (Block::RawFish, 1),
+                (Block::Bone, luck.is_multiple_of(20) as u32),
+            ],
+            AnimalKind::Squid => [(Block::InkSac, many), (Block::Air, 0)],
             AnimalKind::Golem => [(Block::IronIngot, 2 + many), (Block::RedFlower, few)],
             AnimalKind::Horse => [
                 (Block::Leather, few),
@@ -507,8 +545,42 @@ impl Animal {
             AnimalKind::Wolf => Noise::Bark {},
             AnimalKind::Cat => Noise::Meow {},
             AnimalKind::Horse => Noise::Snort {},
+            AnimalKind::Fish | AnimalKind::Squid => Noise::Splash {},
             _ => Noise::Hum {},
         }
+    }
+
+    /// In any direction, as long as there is water ahead.
+    fn swim(&mut self, world: &World, changes: bool) -> DVec3 {
+        let middle = self.body.position + DVec3::Y * self.body.height * 0.5;
+        if self.fear > 0.0 {
+            let away = (self.body.position - self.danger).normalize_or(DVec3::X);
+            self.way = away.with_y(away.y.clamp(-0.4, 0.4));
+        } else if changes || self.way == DVec3::ZERO {
+            let choice = self.id as f64 * 7.3 + (self.age / SECONDS_BETWEEN_WAYS).floor() * 2.4;
+            let rise = (choice * 1.7).sin() * 0.35;
+            self.way = DVec3::new(choice.cos(), rise, choice.sin());
+        }
+        let far = self.body.half_width + 0.6;
+        let is_open = |way: DVec3| {
+            let ahead = middle + way * far;
+            world.block(ahead.floor().as_ivec3()).is_water()
+        };
+        // Around until there is a way.
+        for _ in 0..4 {
+            if is_open(self.way) {
+                let speed = if self.fear > 0.0 {
+                    DART_SPEED
+                } else {
+                    SWIM_SPEED
+                };
+                return self.way * speed;
+            }
+            self.way = glam::DQuat::from_rotation_y(1.9) * self.way.with_y(-self.way.y);
+        }
+        // At the surface, or at the bottom.
+        let up = if is_open(DVec3::Y) { 0.5 } else { -0.5 };
+        DVec3::Y * up
     }
 
     /// `goal` is another animal to join, or food in someone's hand.
@@ -568,11 +640,23 @@ impl Animal {
                 _ => DVec3::new(angle.cos(), 0.0, angle.sin()) * WALK_SPEED,
             }
         };
-        if walk != DVec3::ZERO {
+        let passes = |every: f64| (before / every) as u64 != (self.age / every) as u64;
+        let (turns, flops) = (passes(SECONDS_BETWEEN_WAYS), passes(0.6));
+        let swims = self.kind.swims() && self.body.in_water;
+        let walk = match self.kind.swims() {
+            true if swims => self.swim(world, turns),
+            true => DVec3::ZERO,
+            false => walk,
+        };
+        if self.kind.swims() && !swims && flops && self.body.on_ground {
+            self.body.velocity.y = 4.0;
+        }
+        if walk.with_y(0.0) != DVec3::ZERO {
             self.yaw = (walk.x as f32).atan2(-walk.z as f32);
         }
         let motion = Motion {
             walk,
+            fly: swims,
             jump: self.body.in_water || self.body.blocked && walk != DVec3::ZERO,
             ..Default::default()
         };
@@ -588,6 +672,10 @@ impl Animal {
         let passes = |every: f64| (before / every) as u64 != (self.age / every) as u64;
         if self.body.in_lava && passes(0.5) {
             self.health = self.health.saturating_sub(4);
+            self.hurts = self.hurts.wrapping_add(1);
+        }
+        if self.kind.swims() && !self.body.in_water && passes(SECONDS_TO_DRY) {
+            self.health = self.health.saturating_sub(1);
             self.hurts = self.hurts.wrapping_add(1);
         }
         if passes(SECONDS_BETWEEN_TRADES) {
@@ -623,6 +711,8 @@ impl Animal {
                     AnimalKind::Chicken => Species::Chicken {},
                     AnimalKind::Golem => Species::Golem {},
                     AnimalKind::SnowGolem => Species::SnowGolem {},
+                    AnimalKind::Fish => Species::Fish { coat: self.coat },
+                    AnimalKind::Squid => Species::Squid {},
                     AnimalKind::Wolf => Species::Wolf {
                         tame: !self.owner.is_empty(),
                         sitting: self.is_sitting,
@@ -724,6 +814,42 @@ mod tests {
     use glam::IVec2;
     use std::sync::Arc;
     use world::Chunk;
+
+    #[test]
+    fn fish_stay_in_water_and_dry_outside() {
+        let mut world = World::default();
+        let mut column: world::Column =
+            std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        world.columns.insert(IVec2::ZERO, column);
+        // A pool of 8 x 8 blocks, 3 deep.
+        for i in 0..8 * 8 * 3 {
+            let place = IVec3::new(4 + i % 8, 29 + i / 64, 4 + i / 8 % 8);
+            world.set_block(place, Block::Water);
+        }
+        for kind in [AnimalKind::Fish, AnimalKind::Squid] {
+            let middle = DVec3::new(8.0, 30.0, 8.0);
+            let mut animal = Animal::new(7, kind, middle);
+            let mut furthest = 0.0f64;
+            for tick in 0..20 * 120 {
+                if tick == 20 * 60 {
+                    animal.hurt(1, middle);
+                }
+                animal.tick(&world, None, 0.05);
+                let place = animal.body.position;
+                assert!(place.y > 28.9 && place.y < 32.0, "{kind:?} {place}");
+                furthest = furthest.max(place.distance(middle));
+            }
+            assert!(furthest > 2.0, "{kind:?} never moved");
+            assert_eq!(animal.health, kind.health() - 1);
+            assert!(!animal.feed(Block::Air) && !animal.feed(Block::Wheat));
+        }
+        let mut fish = Animal::new(7, AnimalKind::Fish, DVec3::new(20.5, 32.0, 20.5));
+        for _ in 0..20 * 13 {
+            fish.tick(&world, None, 0.05);
+        }
+        assert_eq!(fish.health, 0);
+    }
 
     #[test]
     fn sheep_keep_their_color_and_give_it() {

@@ -18,6 +18,7 @@ mod names;
 mod outer_end;
 mod potions;
 mod powers;
+mod sea;
 mod shields;
 mod signs;
 mod trees;
@@ -151,6 +152,7 @@ pub struct Game {
     animals: Vec<Animal>,
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
+    until_fish: f64,
     furnaces: HashMap<IVec3, Furnace>,
     campfires: Campfires,
     stands: HashMap<IVec3, Stand>,
@@ -271,6 +273,7 @@ impl Game {
             bobbers: Vec::new(),
             animals,
             herds,
+            until_fish: 0.0,
             random: save.seed,
             time: save.load_time(),
             weather: save.load_weather(),
@@ -2113,6 +2116,9 @@ impl Game {
     fn goal(&self, animal: &Animal, lures: &[(DVec3, Block)]) -> Option<DVec3> {
         const FAR_FROM_HOME: f64 = 14.0;
         let position = animal.body.position;
+        if animal.kind.swims() {
+            return None;
+        }
         if animal.kind.has_home() {
             return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
         }
@@ -3345,6 +3351,7 @@ impl Game {
         self.tick_fires(seconds);
         self.drop_leaves(seconds);
         self.spawn_monsters(seconds);
+        self.fill_sea(seconds);
         self.tick_spawners(seconds);
         self.tick_huts(seconds);
         self.call_guards(seconds);
