@@ -65,9 +65,14 @@ impl Audio {
             songs: Vec::new(),
             biome: None,
         }));
-        let stream = open_stream(mixer.clone())
-            .inspect_err(|error| log::warn!("no sound: {error}"))
-            .ok();
+        // Tests are silent.
+        let stream = (!cfg!(test))
+            .then(|| open_stream(mixer.clone()))
+            .and_then(|stream| {
+                stream
+                    .inspect_err(|error| log::warn!("no sound: {error}"))
+                    .ok()
+            });
         let (composer, orders) = mpsc::channel::<u8>();
         let output = mixer.clone();
         let is_silent = stream.is_none();

@@ -9,6 +9,8 @@ mod frustum;
 mod game;
 mod gpu;
 mod hud;
+#[cfg(test)]
+mod long_test;
 mod menu;
 mod mesh;
 mod models;

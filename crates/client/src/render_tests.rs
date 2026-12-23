@@ -24,9 +24,9 @@ use crate::{
     ui::Ui,
 };
 
-const WIDTH: u32 = 1920;
-const HEIGHT: u32 = 1080;
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+pub const WIDTH: u32 = 1920;
+pub const HEIGHT: u32 = 1080;
+pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 struct Image(Vec<u8>);
 
@@ -37,14 +37,14 @@ impl Image {
     }
 }
 
-fn open_gpu() -> (wgpu::Device, wgpu::Queue) {
+pub fn open_gpu() -> (wgpu::Device, wgpu::Queue) {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
     pollster::block_on(adapter.request_device(&Default::default())).unwrap()
 }
 
-fn new_renderer(device: &wgpu::Device, queue: &wgpu::Queue) -> Renderer {
+pub fn new_renderer(device: &wgpu::Device, queue: &wgpu::Queue) -> Renderer {
     let config = wgpu::SurfaceConfiguration {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         format: FORMAT,
