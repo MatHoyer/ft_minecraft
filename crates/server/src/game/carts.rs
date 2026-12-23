@@ -20,13 +20,12 @@ impl Game {
     }
 
     /// Returns whether there was a rail for it.
-    pub(super) fn put_cart(&mut self, index: usize, rail: IVec3, has_chest: bool) -> bool {
+    pub(super) fn put_cart(&mut self, rail: IVec3, yaw: f32, has_chest: bool) -> bool {
         if !self.world.block(rail).is_rail() {
             return false;
         }
         let id = self.new_id();
         let position = rail.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
-        let yaw = self.players[index].yaw;
         let mut cart = Boat::new(id, position, yaw, true);
         cart.has_chest = has_chest;
         if has_chest {

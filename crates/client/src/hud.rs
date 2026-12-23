@@ -73,6 +73,8 @@ pub enum Window {
     /// Of a shulker.
     Box,
     Hopper,
+    Dispenser,
+    Dropper,
     /// Brewing: the fuel left and the work done, up to 255.
     Stand {
         fuel: u8,
@@ -124,6 +126,8 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
         | Window::Chest { .. }
         | Window::Box
         | Window::Hopper
+        | Window::Dispenser
+        | Window::Dropper
         | Window::Stand { .. }
         | Window::Trade
         | Window::Creative { .. } => 0,
@@ -158,6 +162,14 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
             // One row of 5, in the middle.
             CHEST_START.. if window == Window::Hopper && slot < CHEST_START + 5 => {
                 (2.0 + (slot - CHEST_START) as f32, 1.0)
+            }
+            // Three by three.
+            CHEST_START.. if matches!(window, Window::Dispenser | Window::Dropper) => {
+                let cell = slot - CHEST_START;
+                if cell >= 9 {
+                    return None;
+                }
+                (3.0 + (cell % 3) as f32, (cell / 3) as f32)
             }
             CHEST_START.. => return None,
             FURNACE_START.. if !matches!(window, Window::Furnace { .. }) => return None,
@@ -270,6 +282,8 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Chest { is_double: true } => "Large chest",
         Window::Box => "Shulker box",
         Window::Hopper => "Hopper",
+        Window::Dispenser => "Dispenser",
+        Window::Dropper => "Dropper",
         // See `offers`.
         Window::Trade => "",
         Window::Creative { .. } => "Creative",
@@ -847,6 +861,7 @@ mod tests {
                 (Window::Chest { is_double: true }, 54),
                 (Window::Box, 27),
                 (Window::Hopper, 5),
+                (Window::Dispenser, 9),
             ] {
                 let (_, _, places) = places(&ui, window);
                 assert_eq!(places.len(), GRID_START + more);

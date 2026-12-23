@@ -8,7 +8,7 @@ use world::Block;
 use super::Game;
 use crate::{
     furnaces::{FUEL, INPUT, OUTPUT},
-    pockets::{HOPPER_SLOTS, pour, take},
+    pockets::{DISPENSER_SLOTS, HOPPER_SLOTS, pour, take},
     stands,
 };
 
@@ -52,7 +52,7 @@ impl Game {
     }
 
     /// One thing from a slot into what is at `to`, which comes by this side.
-    fn push(&mut self, from: Slot, to: IVec3, side: IVec3) -> bool {
+    pub(super) fn push(&mut self, from: Slot, to: IVec3, side: IVec3) -> bool {
         let Some(stack) = self.slot(from).filter(|stack| stack.count > 0) else {
             return false;
         };
@@ -120,6 +120,7 @@ impl Game {
             }
             Block::ShulkerBox => (vec![place], protocol::CHEST_SLOTS),
             Block::Hopper => (vec![place], HOPPER_SLOTS),
+            Block::Dispenser | Block::Dropper => (vec![place], DISPENSER_SLOTS),
             _ => {
                 let trunk = self.trunk_at(place).into_iter();
                 return trunk.map(|t| (t, protocol::CHEST_SLOTS)).collect();
@@ -127,6 +128,12 @@ impl Game {
         };
         places.iter().for_each(|place| self.fill_chest(*place));
         places.into_iter().map(|place| (place, slots)).collect()
+    }
+
+    /// Whether something can be put in what stands there.
+    pub(super) fn is_container(&mut self, place: IVec3) -> bool {
+        let block = self.world.block(place);
+        block.is_furnace() || block == Block::BrewingStand || !self.containers(place).is_empty()
     }
 
     /// What a hopper under it can take.

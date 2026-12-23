@@ -12,7 +12,7 @@ const FURTHEST_RIDER: f64 = 2.0;
 
 impl Game {
     /// On water, or on the ground. Returns whether there was room for it.
-    pub(super) fn put_boat(&mut self, index: usize, place: IVec3) -> bool {
+    pub(super) fn put_boat(&mut self, place: IVec3, yaw: f32) -> bool {
         let block = self.world.block(place);
         let height = match block.is_water() {
             true => 0.76,
@@ -25,7 +25,6 @@ impl Game {
         }
         let id = self.new_id();
         let position = place.as_dvec3() + DVec3::new(0.5, height, 0.5);
-        let yaw = self.players[index].yaw;
         self.boats.push(Boat::new(id, position, yaw, false));
         true
     }

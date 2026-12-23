@@ -60,6 +60,9 @@ static PAINTED: LazyLock<Painted> = LazyLock::new(|| {
             _ if block.base() == Block::WitherSkull => block,
             // Pods change color.
             _ if block.is_cocoa() => block.facing_to(IVec3::Z),
+            // Their front is on another image.
+            Block::DispenserUp | Block::DispenserDown => block,
+            Block::DropperUp | Block::DropperDown => block,
             _ => block.base(),
         };
         SIDES.map(|side| paint_side(shown, side))
@@ -1370,6 +1373,39 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => 1.0,
             };
             opaque(rough(shade([154, 110, 156], light), x, y, 0.14))
+        }
+        NoteBlock => {
+            let is_edge = x == 0 || x == 15 || y == 0 || y == 15;
+            // A quaver.
+            let is_head = matches!(x, 5..=7) && matches!(y, 10..=11);
+            let is_note =
+                is_head || x == 8 && (4..=11).contains(&y) || y - x == -5 && x < 12 && x > 8;
+            opaque(match () {
+                _ if is_edge => rough([104, 72, 50], x, y, 0.14),
+                _ if is_note => [70, 46, 34],
+                _ => rough([140, 98, 68], x / 4, y, 0.12),
+            })
+        }
+        Dispenser | DispenserUp | DispenserDown | Dropper | DropperUp | DropperDown => {
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let stone = rough(shade(STONE, if is_border { 0.8 } else { 0.95 }), x, y, 0.12);
+            let front = match block {
+                DispenserUp | DropperUp => Side::Top,
+                DispenserDown | DropperDown => Side::Bottom,
+                _ => Side::Around,
+            };
+            let (across, down) = ((x * 2 - 15).abs(), (y * 2 - 15).abs());
+            // Round for one, a wide slot for the other.
+            let far = match block.base() {
+                Dispenser => ((across * across + down * down) as f32).sqrt() as i32,
+                _ => (across - 2).max(down + 2),
+            };
+            opaque(match far {
+                _ if side != front => stone,
+                ..=5 => [44, 42, 46],
+                6..=8 => rough(shade(STONE, 0.68), x, y, 0.1),
+                _ => stone,
+            })
         }
         Furnace | LitFurnace => {
             let is_border = x == 0 || x == 15 || y == 0 || y == 15;

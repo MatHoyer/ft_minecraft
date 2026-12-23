@@ -7,7 +7,7 @@ use crate::{Block, World};
 /// In the order of the rows below. Each is a quarter of a turn after the last.
 pub const FACINGS: [IVec3; 4] = [IVec3::Z, IVec3::X, IVec3::NEG_Z, IVec3::NEG_X];
 
-const TURNED: [[Block; 4]; 104] = {
+const TURNED: [[Block; 4]; 106] = {
     use Block::*;
     [
         [Furnace, FurnaceEast, FurnaceNorth, FurnaceWest],
@@ -476,6 +476,8 @@ const TURNED: [[Block; 4]; 104] = {
             NetherBrickStairsTopNorth,
             NetherBrickStairsTopWest,
         ],
+        [Dispenser, DispenserEast, DispenserNorth, DispenserWest],
+        [Dropper, DropperEast, DropperNorth, DropperWest],
     ]
 };
 
@@ -491,7 +493,7 @@ const PLACES: [u16; Block::ALL.len()] = {
 };
 
 /// Those that can also face up and down.
-const UPRIGHT: [[Block; 3]; 5] = {
+const UPRIGHT: [[Block; 3]; 7] = {
     use Block::*;
     [
         [Piston, PistonUp, PistonDown],
@@ -499,6 +501,8 @@ const UPRIGHT: [[Block; 3]; 5] = {
         [PistonHead, PistonHeadUp, PistonHeadDown],
         [Observer, ObserverUp, ObserverDown],
         [OnObserver, OnObserverUp, OnObserverDown],
+        [Dispenser, DispenserUp, DispenserDown],
+        [Dropper, DropperUp, DropperDown],
     ]
 };
 
@@ -522,6 +526,8 @@ impl Block {
         match self {
             Self::PistonUp | Self::StickyPistonUp | Self::PistonHeadUp => IVec3::Y,
             Self::ObserverUp | Self::OnObserverUp => IVec3::Y,
+            Self::DispenserUp | Self::DropperUp => IVec3::Y,
+            Self::DispenserDown | Self::DropperDown => IVec3::NEG_Y,
             Self::ObserverDown | Self::OnObserverDown => IVec3::NEG_Y,
             Self::PistonDown | Self::StickyPistonDown | Self::PistonHeadDown => IVec3::NEG_Y,
             _ => FACINGS[self.turn().unwrap_or(0)],
@@ -560,6 +566,9 @@ impl Block {
             OnObserver | ObserverUp | ObserverDown | OnObserverUp | OnObserverDown => Observer,
             PistonUp | PistonDown | PistonHead | PistonHeadUp | PistonHeadDown => Piston,
             StickyPistonUp | StickyPistonDown => StickyPiston,
+            DispenserUp | DispenserDown => Dispenser,
+            DropperUp | DropperDown => Dropper,
+            block if block.note().is_some() => NoteBlock,
             StoneSlabTop => StoneSlab,
             CobblestoneSlabTop => CobblestoneSlab,
             PlankSlabTop => PlankSlab,

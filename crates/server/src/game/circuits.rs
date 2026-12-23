@@ -24,6 +24,8 @@ pub struct Circuits {
     pressed: HashMap<IVec3, f64>,
     /// Doors that power holds open: the others can be opened by hand.
     held_doors: HashSet<IVec3>,
+    /// What already worked since power came: it does only once.
+    rung: HashSet<IVec3>,
     /// Repeaters about to change, and in how many steps.
     waiting: HashMap<IVec3, u32>,
     since_step: f64,
@@ -64,6 +66,11 @@ impl Game {
         let is_slow = |block: Block| block.delay() > Some(1);
         let slow = self.save.placed(column, is_slow);
         self.circuits.changed.extend(slow);
+        for place in self.save.placed(column, Block::is_rung) {
+            if world::is_powered(&self.world, place) {
+                self.circuits.rung.insert(place);
+            }
+        }
         // How strong they were is not saved, and is found again right away.
         for place in self.save.placed(column, |b| b.base() == Block::Comparator) {
             self.world.comparators.insert(place, 0);
@@ -136,9 +143,12 @@ impl Game {
             } else if block == Block::Tnt
                 || block.is_piston()
                 || block.is_trapdoor()
+                || block.is_rung()
                 || matches!(block.base(), Block::Door | Block::FenceGate)
             {
                 machines.push((place, block));
+            } else {
+                self.circuits.rung.remove(&place);
             }
         }
         // Always in the same order, or two pistons would not always do the same.
@@ -169,6 +179,12 @@ impl Game {
                     (true, false) => self.extend(place),
                     (false, true) => self.retract(place),
                     _ => {}
+                }
+            } else if block.is_rung() {
+                if !is_powered {
+                    self.circuits.rung.remove(&place);
+                } else if self.circuits.rung.insert(place) {
+                    self.ring(place);
                 }
             } else {
                 self.power_door(place);

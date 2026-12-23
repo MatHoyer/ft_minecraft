@@ -148,7 +148,16 @@ impl Block {
                     | Self::Cake
                     | Self::Comparator
                     | Self::RedstoneRepeater
+                    | Self::NoteBlock
             )
+    }
+
+    /// Works once each time power comes.
+    pub fn is_rung(self) -> bool {
+        matches!(
+            self.base(),
+            Self::Dispenser | Self::Dropper | Self::NoteBlock
+        )
     }
 
     /// A comparator that subtracts if it compared, and the other way around.
@@ -519,9 +528,7 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
     let block = world.block(place);
     let is_stuck = matches!(
         block.base(),
-        Block::Chest
-            | Block::ShulkerBox
-            | Block::Hopper
+        Block::ShulkerBox
             | Block::BrewingStand
             | Block::Beacon
             | Block::Sign
@@ -531,6 +538,7 @@ fn can_be_pushed(world: &World, place: IVec3) -> bool {
             | Block::Ladder
     );
     !is_stuck
+        && !block.has_slots()
         && !block.is_bed()
         && !block.is_furnace()
         && !block.is_blast_proof()

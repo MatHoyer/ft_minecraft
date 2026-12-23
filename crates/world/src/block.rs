@@ -914,11 +914,48 @@ pub enum Block {
     Compass,
     Clock,
     Map,
+    DispenserUp,
+    DispenserDown,
+    DropperUp,
+    DropperDown,
+    NoteBlock,
+    Note1,
+    Note2,
+    Note3,
+    Note4,
+    Note5,
+    Note6,
+    Note7,
+    Note8,
+    Note9,
+    Note10,
+    Note11,
+    Note12,
+    Note13,
+    Note14,
+    Note15,
+    Note16,
+    Note17,
+    Note18,
+    Note19,
+    Note20,
+    Note21,
+    Note22,
+    Note23,
+    Note24,
+    Dispenser,
+    DispenserEast,
+    DispenserNorth,
+    DispenserWest,
+    Dropper,
+    DropperEast,
+    DropperNorth,
+    DropperWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 908] = {
+    pub const ALL: [Self; 945] = {
         use Block::*;
         [
             Air,
@@ -1829,6 +1866,43 @@ impl Block {
             Compass,
             Clock,
             Map,
+            DispenserUp,
+            DispenserDown,
+            DropperUp,
+            DropperDown,
+            NoteBlock,
+            Note1,
+            Note2,
+            Note3,
+            Note4,
+            Note5,
+            Note6,
+            Note7,
+            Note8,
+            Note9,
+            Note10,
+            Note11,
+            Note12,
+            Note13,
+            Note14,
+            Note15,
+            Note16,
+            Note17,
+            Note18,
+            Note19,
+            Note20,
+            Note21,
+            Note22,
+            Note23,
+            Note24,
+            Dispenser,
+            DispenserEast,
+            DispenserNorth,
+            DispenserWest,
+            Dropper,
+            DropperEast,
+            DropperNorth,
+            DropperWest,
         ]
     };
 
@@ -1916,6 +1990,12 @@ impl Block {
             && (!self.is_shaped() || self == Self::SnowLayer)
     }
 
+    /// Keeps things in the slots of a chest, or in the first ones.
+    pub fn has_slots(self) -> bool {
+        use Block::*;
+        matches!(self.base(), Chest | Hopper | Dispenser | Dropper)
+    }
+
     pub fn is_anvil(self) -> bool {
         use Block::*;
         matches!(self.base(), Anvil | ChippedAnvil | DamagedAnvil)
@@ -1999,7 +2079,8 @@ impl Block {
             EnchantingTable => 5.0,
             Bookshelf | Piston | StickyPiston => 1.5,
             RedstoneOre | LapisOre | CoalOre | IronOre | GoldOre | DiamondOre => 3.0,
-            Furnace | LitFurnace => 3.5,
+            Furnace | LitFurnace | Dispenser | Dropper => 3.5,
+            NoteBlock => 0.8,
             CraftingTable | Chest => 2.5,
             Door => 3.0,
             Tnt => 0.0,
@@ -2042,7 +2123,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Map), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::DropperWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }
