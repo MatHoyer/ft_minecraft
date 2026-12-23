@@ -14,7 +14,7 @@ use winit::{
     window::{CursorGrabMode, Fullscreen, Window, WindowId},
 };
 
-use crate::{camera::Camera, chunks::Chunks, gpu::Gpu, terrain::Terrain};
+use crate::{camera::Camera, gpu::Gpu, renderer::Renderer, terrain::Terrain, ui::Ui};
 
 const SEED: u32 = 42;
 /// Cubes per second, from the ft_vox subject.
@@ -43,12 +43,15 @@ struct App {
 struct Game {
     window: Arc<Window>,
     gpu: Gpu,
-    chunks: Chunks,
+    renderer: Renderer,
     terrain: Terrain,
     camera: Camera,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
     held_keys: HashSet<KeyCode>,
     mouse_captured: bool,
+    show_stats: bool,
+    /// Average over the last frames, or the number would be unreadable.
+    frame_seconds: f32,
     last_frame: Instant,
 }
 
@@ -56,37 +59,67 @@ impl Game {
     fn new(event_loop: &ActiveEventLoop) -> Result<Self, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title("ft_minecraft")
-            .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080));
+            .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080))
+            .with_fullscreen(Some(Fullscreen::Borderless(None)));
         let window = Arc::new(event_loop.create_window(attributes)?);
         let gpu = Gpu::new(window.clone())?;
-        let chunks = Chunks::new(&gpu.device, &gpu.queue, gpu.config.format);
+        let renderer = Renderer::new(&gpu.device, &gpu.queue, &gpu.config);
         window.request_redraw();
         Ok(Self {
             window,
             gpu,
-            chunks,
+            renderer,
             terrain: Terrain::new(SEED),
             camera: Camera::new(DVec3::new(0.5, 120.0, 0.5)),
             held_keys: HashSet::new(),
             mouse_captured: false,
+            show_stats: true,
+            frame_seconds: 1.0 / 60.0,
             last_frame: Instant::now(),
         })
     }
 
     fn frame(&mut self) {
-        let elapsed = self.last_frame.elapsed().min(MAX_FRAME_TIME);
+        let elapsed = self.last_frame.elapsed();
         self.last_frame = Instant::now();
-        self.move_camera(elapsed.as_secs_f32());
+        self.frame_seconds += (elapsed.as_secs_f32() - self.frame_seconds) * 0.05;
+        self.move_camera(elapsed.min(MAX_FRAME_TIME).as_secs_f32());
+        self.terrain.update(
+            &self.gpu.device,
+            &mut self.renderer.chunks,
+            self.camera.position,
+        );
 
-        self.terrain
-            .update(&self.gpu.device, &mut self.chunks, self.camera.position);
-        self.chunks
-            .look_from(&self.gpu.queue, &self.camera, self.gpu.aspect());
-        if !self.gpu.draw(&self.window, |pass| self.chunks.draw(pass)) {
+        let ui = self.ui();
+        let Gpu { device, queue, .. } = &self.gpu;
+        let drawn = self.gpu.draw(&self.window, |encoder, target| {
+            self.renderer
+                .draw(device, queue, encoder, target, &self.camera, &ui);
+        });
+        if !drawn {
             // Hidden window: vsync no longer slows us down, so don't burn the CPU.
             std::thread::sleep(Duration::from_millis(10));
         }
         self.window.request_redraw();
+    }
+
+    fn ui(&self) -> Ui {
+        let mut ui = Ui::new(self.gpu.config.width, self.gpu.config.height);
+        if self.show_stats {
+            let stats = self.renderer.chunks.stats();
+            let position = self.camera.position.floor();
+            let lines = [
+                format!("{:.0} FPS", 1.0 / self.frame_seconds),
+                format!("{} triangles", stats.triangles),
+                format!("{} cubes", stats.cubes),
+                format!("{} chunks", stats.chunks),
+                format!("x {} y {} z {}", position.x, position.y, position.z),
+            ];
+            for (i, line) in lines.iter().enumerate() {
+                ui.label(2.0, 2.0 + i as f32 * 10.0, line);
+            }
+        }
+        ui
     }
 
     fn move_camera(&mut self, seconds: f32) {
@@ -121,6 +154,7 @@ impl Game {
                 };
                 self.window.set_fullscreen(fullscreen);
             }
+            KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {}
         }
     }
@@ -160,7 +194,10 @@ impl ApplicationHandler for App {
         let Some(game) = &mut self.game else { return };
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => game.gpu.resize(size),
+            WindowEvent::Resized(size) => {
+                game.gpu.resize(size);
+                game.renderer.resize(&game.gpu.device, &game.gpu.config);
+            }
             WindowEvent::RedrawRequested => game.frame(),
             WindowEvent::Focused(false) => {
                 // We won't be told about keys released while in another window.

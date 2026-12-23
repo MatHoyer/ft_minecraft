@@ -20,7 +20,8 @@ cargo run --release
 | W A S D (by position: Z Q S D on AZERTY) | Move |
 | Space / Left Shift | Up / down |
 | Left Ctrl | 20x speed |
-| F11 | Fullscreen |
+| F3 | Show or hide the stats |
+| F11 | Fullscreen on or off |
 
 ## Test
 

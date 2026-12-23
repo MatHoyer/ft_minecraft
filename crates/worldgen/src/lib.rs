@@ -3,7 +3,7 @@ mod noise;
 use std::sync::Arc;
 
 use glam::IVec2;
-use noise::{fractal2, smoothstep};
+use noise::{fractal2, noise3, smoothstep};
 use world::{Block, CHUNK_SIZE, CHUNK_VOLUME, COLUMN_CHUNKS, Chunk, Column, WORLD_HEIGHT};
 
 /// Creates the world. The same seed always gives the same world.
@@ -28,6 +28,23 @@ impl Generator {
         (height as i32).clamp(1, WORLD_HEIGHT - 32)
     }
 
+    /// Caves are where two noises are both close to zero. Each of these places
+    /// is a winding sheet, and two sheets cross along a winding tunnel.
+    pub fn is_cave(&self, x: i32, y: i32, z: i32) -> bool {
+        if y < 4 {
+            return false;
+        }
+        let (x, y, z) = (x as f64, y as f64, z as f64);
+        let sheet = |seed| noise3(self.seed ^ seed, x / 80.0, y / 50.0, z / 80.0);
+        // Tunnels get wider and narrower along the way.
+        let first = sheet(3).abs();
+        if first > 0.12 {
+            return false;
+        }
+        let width = 0.075 + 0.045 * noise3(self.seed ^ 5, x / 60.0, y / 60.0, z / 60.0);
+        first < width && sheet(4).abs() < width
+    }
+
     pub fn column(&self, position: IVec2) -> Column {
         let origin = position * CHUNK_SIZE;
         let mut chunks: [Box<[Block; CHUNK_VOLUME]>; COLUMN_CHUNKS] =
@@ -36,6 +53,9 @@ impl Generator {
             for x in 0..CHUNK_SIZE {
                 let ground = self.ground(origin.x + x, origin.y + z);
                 for y in 0..=ground {
+                    if self.is_cave(origin.x + x, y, origin.y + z) {
+                        continue;
+                    }
                     let index = ((y % CHUNK_SIZE * CHUNK_SIZE + z) * CHUNK_SIZE + x) as usize;
                     chunks[(y / CHUNK_SIZE) as usize][index] = match ground - y {
                         0 if ground > 140 => Block::Snow,
@@ -73,5 +93,23 @@ mod tests {
         };
         assert!(world(42) == world(42));
         assert!(world(42) != world(43));
+    }
+
+    #[test]
+    fn caves_are_common_and_open_to_the_surface() {
+        let generator = Generator::new(42);
+        let (mut underground, mut caves, mut entrances) = (0, 0, 0);
+        for i in 0..40_000 {
+            let (x, z) = (i % 200 * 3, i / 200 * 3);
+            let ground = generator.ground(x, z);
+            entrances += generator.is_cave(x, ground, z) as i32;
+            for y in (4..ground).step_by(4) {
+                underground += 1;
+                caves += generator.is_cave(x, y, z) as i32;
+            }
+        }
+        let share = caves as f32 / underground as f32;
+        assert!((0.01..0.10).contains(&share), "{share}");
+        assert!(entrances > 100, "{entrances}");
     }
 }

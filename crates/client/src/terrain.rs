@@ -9,7 +9,8 @@ use worldgen::Generator;
 
 use crate::{
     chunks::Chunks,
-    mesh::{Vertex, chunk_mesh},
+    mesh::{Mesh, chunk_mesh},
+    sky_light::SkyLight,
 };
 
 /// Sending meshes to the graphics card takes time: spread them over frames.
@@ -17,7 +18,7 @@ const MAX_UPLOADS_PER_FRAME: usize = 4;
 
 enum Done {
     Generated(IVec2, Column),
-    Meshed(IVec2, [Vec<Vertex>; COLUMN_CHUNKS]),
+    Meshed(IVec2, [Mesh; COLUMN_CHUNKS]),
 }
 
 /// Loads the world around the camera, in the background.
@@ -87,9 +88,9 @@ impl Terrain {
                 }
                 // Not in the list: it was unloaded in the meantime.
                 Some(Done::Meshed(position, meshes)) if self.meshed.contains(&position) => {
-                    for (y, vertices) in meshes.iter().enumerate() {
+                    for (y, mesh) in meshes.iter().enumerate() {
                         let position = IVec3::new(position.x, y as i32, position.y);
-                        chunks.insert(device, position, vertices);
+                        chunks.insert(device, position, mesh);
                     }
                 }
                 Some(Done::Meshed(..)) => {}
@@ -115,8 +116,9 @@ impl Terrain {
             {
                 self.meshed.insert(position);
                 self.pool.run(move || {
+                    let light = SkyLight::new(&world, position);
                     let meshes = std::array::from_fn(|y| {
-                        chunk_mesh(&world, IVec3::new(position.x, y as i32, position.y))
+                        chunk_mesh(&world, IVec3::new(position.x, y as i32, position.y), &light)
                     });
                     Done::Meshed(position, meshes)
                 });

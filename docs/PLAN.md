@@ -33,7 +33,7 @@ Part 1, the ft_vox base:
 1. [x] Window, textured cube, camera
 2. [x] Chunks: store cubes, draw only visible faces
 3. [x] Generated terrain, background loading, frustum culling, 260-cube view
-4. [ ] Caves, sky, start in fullscreen, on-screen stats
+4. [x] Caves, sky, start in fullscreen, on-screen stats
 
 Part 2, the game:
 

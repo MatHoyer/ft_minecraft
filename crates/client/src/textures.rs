@@ -2,6 +2,8 @@ use glam::IVec3;
 use wgpu::util::DeviceExt;
 use world::Block;
 
+use crate::gpu;
+
 const SIZE: u32 = 16;
 const MIP_LEVELS: u32 = SIZE.ilog2() + 1;
 
@@ -52,8 +54,36 @@ impl Texture {
     }
 }
 
+/// All block textures, ready to be used by shaders.
+pub struct BlockTextures {
+    pub layout: wgpu::BindGroupLayout,
+    pub bindings: wgpu::BindGroup,
+}
+
+impl BlockTextures {
+    pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        // Up close, keep the pixels sharp for the blocky look.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let (layout, bindings) = gpu::bind_texture(
+            device,
+            "blocks",
+            wgpu::TextureViewDimension::D2Array,
+            &create_texture_array(device, queue),
+            &sampler,
+        );
+        Self { layout, bindings }
+    }
+}
+
 /// Pixels of varying brightness. Placeholder until real block textures.
-pub fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     let mut pixels: Vec<u8> = Vec::new();
     for texture in Texture::ALL {
         let mut image: Vec<[u8; 4]> = (0..SIZE * SIZE)
