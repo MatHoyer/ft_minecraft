@@ -132,7 +132,8 @@ impl MonsterKind {
             Self::Ghast => [(Block::Gunpowder, some), (Block::GhastTear, more % 2)],
             Self::Blaze => [(Block::BlazeRod, luck % 2), (Block::Air, 0)],
             Self::Slime(1) => [(Block::SlimeBall, some), (Block::Air, 0)],
-            Self::Slime(_) | Self::Shulker => [(Block::Air, 0); 2],
+            Self::Slime(_) => [(Block::Air, 0); 2],
+            Self::Shulker => [(Block::ShulkerShell, luck % 2), (Block::Air, 0)],
         }
     }
 }

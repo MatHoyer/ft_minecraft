@@ -413,11 +413,13 @@ pub enum Block {
     EndRod,
     Elytra,
     FireworkRocket,
+    ShulkerShell,
+    ShulkerBox,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 409] = {
+    pub const ALL: [Self; 411] = {
         use Block::*;
         [
             Air,
@@ -829,6 +831,8 @@ impl Block {
             EndRod,
             Elytra,
             FireworkRocket,
+            ShulkerShell,
+            ShulkerBox,
         ]
     };
 
@@ -935,6 +939,7 @@ impl Block {
             EndStone | EndStoneBrick | DragonEgg => 3.0,
             Purpur | PurpurPillar => 1.5,
             EndRod => 0.0,
+            ShulkerBox => 2.0,
             ChorusPlant | ChorusFlower => 0.4,
             Obsidian => 50.0,
             Melon | Pumpkin | CarvedPumpkin | JackOLantern => 1.0,
@@ -991,7 +996,7 @@ mod tests {
         }
         assert_eq!(
             Block::ALL.last(),
-            Some(&Block::FireworkRocket),
+            Some(&Block::ShulkerBox),
             "one is missing"
         );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);

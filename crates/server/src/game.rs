@@ -1,3 +1,4 @@
+mod boxes;
 mod chat;
 mod circuits;
 mod fires;
@@ -39,6 +40,7 @@ use crate::{
     stands::{SLOTS, Stand},
 };
 
+pub use boxes::Boxes;
 use circuits::Circuits;
 use fires::Fires;
 
@@ -111,6 +113,7 @@ pub struct Game {
     furnaces: HashMap<IVec3, Furnace>,
     stands: HashMap<IVec3, Stand>,
     chests: HashMap<IVec3, Vec<Stack>>,
+    boxes: Boxes,
     /// The lowest corner of each one to the Nether.
     portals: Vec<IVec3>,
     dragon: Option<Dragon>,
@@ -182,6 +185,7 @@ impl Game {
             furnaces: save.load_furnaces(),
             stands: save.load_stands(),
             chests: save.load_chests(),
+            boxes: save.load_boxes(),
             portals: save.load_portals(),
             dragon: None,
             dragon_health: fight.health,
@@ -334,7 +338,7 @@ impl Game {
                     let is_creative = player.creative;
                     self.break_block(block, &held);
                     let is_empty = kind.base() != Block::Chest
-                        && kind != Block::BrewingStand
+                        && !matches!(kind, Block::BrewingStand | Block::ShulkerBox)
                         && !kind.is_furnace();
                     if is_creative && is_empty {
                         // They have as many as they want.
@@ -391,16 +395,14 @@ impl Game {
                             self.show_stand(position);
                         }
                     }
-                    Window::Chest(first, second) => {
+                    window @ (Window::Chest(..) | Window::Box(_)) => {
                         let halves = player.pockets.chest().as_chunks::<CHEST_SLOTS>().0;
-                        for (chest, half) in [Some(first), second].into_iter().flatten().zip(halves)
-                        {
+                        for (chest, half) in window.chests().zip(halves) {
                             if let Some(stacks) = self.chests.get_mut(&chest) {
                                 stacks.clone_from_slice(half);
                             }
                         }
-                        self.show_chest(first);
-                        second.into_iter().for_each(|chest| self.show_chest(chest));
+                        window.chests().for_each(|chest| self.show_chest(chest));
                     }
                     Window::Inventory
                     | Window::Table
@@ -432,6 +434,10 @@ impl Game {
                     self.fill_chest(first);
                     second.into_iter().for_each(|chest| self.fill_chest(chest));
                     self.show_chest(first);
+                } else if kind == Block::ShulkerBox {
+                    player.pockets.window = Window::Box(block);
+                    self.fill_chest(block);
+                    self.show_chest(block);
                 } else if kind == Block::BrewingStand {
                     player.pockets.window = Window::Stand(block);
                     self.stands.entry(block).or_default();
@@ -798,7 +804,8 @@ impl Game {
         self.set_block(position, Block::Air);
         self.make_noise(Noise::Break {}, position.as_dvec3() + 0.5);
         let luck = self.luck();
-        let is_whole = !block.is_farmland() && !block.is_crop() && !block.is_furnace();
+        let is_box = block == Block::ShulkerBox;
+        let is_whole = !is_box && !block.is_farmland() && !block.is_crop() && !block.is_furnace();
         // As many times more as the level, at best.
         let times = match block.is_multiplied() {
             true => 1 + (luck >> 9) % (tool.level(Power::Fortune) as u32 + 1),
@@ -812,6 +819,8 @@ impl Game {
             for (block, count) in harvest.map(|(block, count)| (block, count * times)) {
                 self.drop(block, count, position.as_dvec3());
             }
+        } else if block == Block::ShulkerBox {
+            // It fell with what is in it, see `set_block`.
         } else if block.drops_with(held) && block.drop() != Block::Air {
             self.drop(block.drop(), times, position.as_dvec3());
         }
@@ -923,6 +932,9 @@ impl Game {
         if player.can_reach(position) && has_room && is_held {
             for (place, block) in parts {
                 self.set_block(place, block);
+            }
+            if block == Block::ShulkerBox {
+                self.open_box(index, slot, position);
             }
             self.wake_golem(position);
             if block == Block::Fire {
@@ -1219,14 +1231,12 @@ impl Game {
     /// Tells those who look into it: friends can share one.
     fn show_chest(&mut self, position: IVec3) {
         for player in &mut self.players {
-            let Window::Chest(first, second) = player.pockets.window else {
-                continue;
-            };
-            if first != position && second != Some(position) {
+            let window = player.pockets.window;
+            if !window.chests().any(|chest| chest == position) {
                 continue;
             }
-            let halves = [Some(first), second].into_iter().flatten();
-            let stacks: Vec<Stack> = halves
+            let stacks: Vec<Stack> = window
+                .chests()
                 .filter_map(|chest| self.chests.get(&chest))
                 .flatten()
                 .cloned()
@@ -1278,8 +1288,7 @@ impl Game {
         for index in 0..self.players.len() {
             let is_there = match self.players[index].pockets.window {
                 Window::Furnace(place) | Window::Stand(place) => place == position,
-                Window::Chest(first, second) => first == position || second == Some(position),
-                _ => false,
+                window => window.chests().any(|chest| chest == position),
             };
             if is_there {
                 self.close_pockets(index);
@@ -1326,6 +1335,10 @@ impl Game {
             && let Some(stand) = self.stands.remove(&position)
         {
             self.empty(position, stand.slots.into());
+        }
+        if before == Block::ShulkerBox && block != before {
+            let boxed = self.close_box(position);
+            self.empty(position, vec![boxed]);
         }
         if block.base() != Block::Chest
             && let Some(stacks) = self.chests.remove(&position)
@@ -2810,6 +2823,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_chests(&self.chests) {
             log::error!("cannot save the chests: {error}");
+        }
+        if let Err(error) = self.save.save_boxes(&self.boxes) {
+            log::error!("cannot save the boxes: {error}");
         }
         let placed = self.crystals.iter().filter(|c| c.pillar.is_none());
         let fight = Fight {

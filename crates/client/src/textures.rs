@@ -941,6 +941,18 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
                 _ => opaque(wood),
             }
         }
+        ShulkerBox => {
+            let is_border = x == 0 || x == 15 || y == 0 || y == 15;
+            let is_lid = side == Side::Around && (y == 8 || y == 9 && !(4..=11).contains(&x));
+            let is_ring =
+                side == Side::Top && matches!((x * 2 - 15).abs().max((y * 2 - 15).abs()), 5 | 7);
+            let light = match (is_lid, is_border || is_ring) {
+                (true, _) => 0.62,
+                (_, true) => 0.82,
+                _ => 1.0,
+            };
+            opaque(rough(shade([154, 110, 156], light), x, y, 0.14))
+        }
         Furnace | LitFurnace => {
             let is_border = x == 0 || x == 15 || y == 0 || y == 15;
             let stone = rough(shade(STONE, if is_border { 0.8 } else { 0.95 }), x, y, 0.12);
@@ -1132,6 +1144,18 @@ fn paint_item(block: Block, x: i32, y: i32) -> [u8; 4] {
                 9 | 10 => [206, 226, 236, 255],
                 _ => [0; 4],
             };
+        }
+        Block::ShulkerShell => {
+            let from_center = (x * 2 - 15).abs();
+            let is_shell = (4..12).contains(&y) && from_center < 5 + (y - 3) * 2;
+            let is_hollow = y > 9 && from_center < 9;
+            let light = if is_hollow {
+                0.6
+            } else {
+                1.12 - y as f32 * 0.03
+            };
+            let color = rough(shade([158, 114, 160], light), x, y, 0.12);
+            return if is_shell { opaque(color) } else { [0; 4] };
         }
         Block::Elytra => {
             let away = (x * 2 - 15).abs() / 2;

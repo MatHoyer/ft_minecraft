@@ -25,12 +25,26 @@ pub enum Window {
     Furnace(IVec3),
     /// And the one next to it.
     Chest(IVec3, Option<IVec3>),
+    /// Of a shulker.
+    Box(IVec3),
     /// With this villager.
     Trade(u32),
     /// The table there.
     Enchant(IVec3),
     Anvil,
     Stand(IVec3),
+}
+
+impl Window {
+    /// The chests, or the box, that are shown.
+    pub fn chests(self) -> impl Iterator<Item = IVec3> {
+        let (first, second) = match self {
+            Self::Chest(first, second) => (Some(first), second),
+            Self::Box(place) => (Some(place), None),
+            _ => (None, None),
+        };
+        first.into_iter().chain(second)
+    }
 }
 
 pub struct Pockets {
@@ -103,11 +117,7 @@ impl Pockets {
     }
 
     fn chest_slots(&self) -> usize {
-        match self.window {
-            Window::Chest(_, None) => CHEST_SLOTS,
-            Window::Chest(_, Some(_)) => 2 * CHEST_SLOTS,
-            _ => 0,
-        }
+        self.window.chests().count() * CHEST_SLOTS
     }
 
     /// From head to feet. Air for what isn't there.
@@ -279,6 +289,11 @@ impl Pockets {
         thrown
     }
 
+    /// A box in a box could hold everything.
+    fn is_refused(&self, block: Block) -> bool {
+        matches!(self.window, Window::Box(_)) && block == Block::ShulkerBox
+    }
+
     fn can_use(&self, slot: usize) -> bool {
         match slot {
             0..GRID_START => true,
@@ -290,6 +305,7 @@ impl Pockets {
                     Window::Inventory => cell % 3 < 2 && cell / 3 < 2,
                     Window::Furnace(_)
                     | Window::Chest(..)
+                    | Window::Box(_)
                     | Window::Trade(_)
                     | Window::Stand(_)
                     | Window::Enchant(_) => false,
@@ -304,7 +320,10 @@ impl Pockets {
                 let (slot, carried) = (slot - CHEST_START, &self.slots[CARRIED_SLOT]);
                 slot < stands::SLOTS && (carried.count == 0 || stands::fits(slot, carried.block))
             }
-            CHEST_START.. => slot - CHEST_START < self.chest_slots(),
+            CHEST_START.. => {
+                let is_refused = self.is_refused(self.slots[CARRIED_SLOT].block);
+                slot - CHEST_START < self.chest_slots() && !is_refused
+            }
             FURNACE_START.. => {
                 // Only what burns can be put with the fuel.
                 let carried = &self.slots[CARRIED_SLOT];
@@ -377,7 +396,8 @@ impl Pockets {
                     Some(slot) => CHEST_START + slot..CHEST_START + slot + 1,
                 }
             }
-            0..INVENTORY_SLOTS if matches!(self.window, Window::Chest(..)) => {
+            0..INVENTORY_SLOTS if self.is_refused(block) => return,
+            0..INVENTORY_SLOTS if self.chest_slots() > 0 => {
                 CHEST_START..CHEST_START + self.chest_slots()
             }
             0..INVENTORY_SLOTS
