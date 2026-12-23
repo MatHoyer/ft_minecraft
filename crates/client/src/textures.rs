@@ -986,6 +986,15 @@ fn paint_block(block: Block, side: Side, x: i32, y: i32) -> [u8; 4] {
             let wood = shade([176, 142, 98], if is_gap { 0.87 } else { 1.0 });
             opaque(rough(wood, x, y / 4 * 4, 0.12))
         }
+        MossyCobblestone => {
+            let [r, g, b, a] = paint_block(Cobblestone, side, x, y);
+            // Green spreads over the stones, in patches.
+            if soft(x, y, 71) * 0.75 + random(x, y, 72) * 0.25 < 0.5 {
+                return [r, g, b, a];
+            }
+            let [r, g, b] = shade([104, 132, 78], g as f32 / 140.0);
+            [r, g, b, 255]
+        }
         Cobblestone => {
             // Round stones, each with its own light, and dark lines between.
             let stones = [
