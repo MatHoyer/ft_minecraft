@@ -8,6 +8,7 @@ use crate::{
     creatures::Creature,
     gpu::{self, PipelineOptions, SURFACE_TARGETS},
     mesh::FACES,
+    particles::Particle,
     textures::{Skin, block_layer},
 };
 
@@ -144,6 +145,32 @@ impl Boxes {
                 );
             }
         }
+    }
+
+    /// Cracks over a block. `broken` goes from 0 to 1.
+    pub fn cracks(&mut self, block: IVec3, camera_chunk_corner: DVec3, broken: f64, sky: u8) {
+        const ABOVE: f32 = 0.003;
+        let stage = (broken * Skin::CRACKS.len() as f64) as usize;
+        let layer = Skin::CRACKS[stage.min(Skin::CRACKS.len() - 1)].layer();
+        let corner = (block.as_dvec3() - camera_chunk_corner).as_vec3();
+        let look = Look {
+            front: layer,
+            rest: layer,
+            tint: NO_TINT,
+            sky,
+        };
+        self.part(
+            Mat4::from_translation(corner),
+            Vec3::splat(-ABOVE),
+            Vec3::splat(1.0 + ABOVE),
+            look,
+        );
+    }
+
+    pub fn particle(&mut self, particle: &Particle, camera_chunk_corner: DVec3) {
+        let place = (particle.position - camera_chunk_corner).as_vec3();
+        let transform = Mat4::from_translation(place);
+        self.block(transform, particle.block, particle.size, particle.sky);
     }
 
     /// Our own arm, or what it holds. `swing` goes from 0 to 1 during a hit.

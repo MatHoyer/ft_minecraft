@@ -1,22 +1,33 @@
 use std::collections::HashSet;
 
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use protocol::EYE_HEIGHT;
 use winit::keyboard::KeyCode;
 use world::{Block, Body, Motion, World};
 
 use crate::camera::Camera;
 
-/// Blocks per second, from the subject.
-const WALK_SPEED: f64 = 1.0;
-const SPRINT_MULTIPLIER: f64 = 2.0;
-const FLY_MULTIPLIER: f64 = 20.0;
+/// Blocks per second.
+const WALK_SPEED: f64 = 4.3;
+const SPRINT_SPEED: f64 = 6.2;
+/// The subject asks for these, but they are too slow to have fun: see F4.
+const SUBJECT_WALK_SPEED: f64 = 1.0;
+const SUBJECT_SPRINT_SPEED: f64 = 2.0;
+const FLY_SPEED: f64 = 20.0;
+const FAST_FLY_SPEED: f64 = 40.0;
+/// How far the head moves while walking, in blocks.
+const BOB: f64 = 0.05;
 
 /// The person playing on this computer.
 pub struct Player {
     pub body: Body,
     pub camera: Camera,
     pub flying: bool,
+    /// Pressed forward twice.
+    pub sprinting: bool,
+    pub subject_speeds: bool,
+    /// From 0, standing still, to 1.
+    bob: f64,
 }
 
 impl Player {
@@ -25,21 +36,29 @@ impl Player {
             body: Body::new(position, 0.3, 1.8),
             camera: Camera::new(position + DVec3::Y * EYE_HEIGHT),
             flying: false,
+            sprinting: false,
+            subject_speeds: false,
+            bob: 0.0,
         }
     }
 
     pub fn update(&mut self, world: &World, held_keys: &HashSet<KeyCode>, seconds: f64) {
         let held = |key| held_keys.contains(&key);
         let axis = |positive, negative| held(positive) as i8 as f64 - held(negative) as i8 as f64;
-        let mut speed = WALK_SPEED;
-        if held(KeyCode::ControlLeft) {
-            speed *= SPRINT_MULTIPLIER;
-        }
-        let mut up = 0.0;
-        if self.flying {
-            speed *= FLY_MULTIPLIER;
-            up = axis(KeyCode::Space, KeyCode::ShiftLeft);
-        }
+        let sprints = self.sprinting || held(KeyCode::ControlLeft);
+        let speed = match (self.flying, self.subject_speeds, sprints) {
+            (true, _, false) => FLY_SPEED,
+            (true, _, true) => FAST_FLY_SPEED,
+            (_, false, false) => WALK_SPEED,
+            (_, false, true) => SPRINT_SPEED,
+            (_, true, false) => SUBJECT_WALK_SPEED,
+            (_, true, true) => SUBJECT_SPRINT_SPEED,
+        };
+        let up = if self.flying {
+            axis(KeyCode::Space, KeyCode::ShiftLeft)
+        } else {
+            0.0
+        };
         let direction = self.camera.direction_of(DVec3::new(
             axis(KeyCode::KeyD, KeyCode::KeyA),
             up,
@@ -53,6 +72,23 @@ impl Player {
         };
         self.body.step(world, motion, seconds);
         self.camera.position = self.body.position + DVec3::Y * EYE_HEIGHT;
+    }
+
+    /// Moves the head with the steps. Returns how the hand moves, on the screen.
+    pub fn bob(&mut self, step: f32, seconds: f64) -> Vec3 {
+        let speed = self.body.velocity.with_y(0.0).length();
+        let wanted = if self.body.on_ground && !self.flying {
+            (speed / SPRINT_SPEED).min(1.0)
+        } else {
+            0.0
+        };
+        self.bob += (wanted - self.bob) * (1.0 - (-8.0 * seconds).exp());
+        // Down when a foot lands, and from one foot to the other.
+        let (side, up) = (step.cos() as f64, step.sin().abs() as f64);
+        let offset = DVec3::new(side * 0.6, up, 0.0) * BOB * self.bob;
+        let right = self.camera.direction_of(DVec3::X);
+        self.camera.position += right * offset.x + DVec3::Y * offset.y;
+        Vec3::new(side as f32, -up as f32, 0.0) * 0.025 * self.bob as f32
     }
 
     pub fn teleport(&mut self, position: DVec3) {

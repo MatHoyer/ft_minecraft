@@ -17,6 +17,7 @@ use crate::{
     gpu,
     mesh::chunk_mesh,
     models::Boxes,
+    particles::Particles,
     renderer::{Renderer, Scene},
     sky_light::SkyLight,
     terrain::Terrain,
@@ -368,6 +369,14 @@ fn creatures_and_broken_blocks_are_drawn() {
         boxes.creature(creature, camera.chunk_corner(), 255);
     }
     boxes.outline(ground + IVec3::new(0, 0, -2), camera.chunk_corner());
+    let corner = camera.chunk_corner();
+    boxes.cracks(ground + IVec3::new(0, 0, -2), corner, 0.9, 255);
+    boxes.cracks(ground + IVec3::new(-1, 0, -2), corner, 0.3, 255);
+    let mut particles = Particles::default();
+    particles.burst(ground + IVec3::new(-1, 1, -3), Block::Dirt, 255);
+    for particle in &particles.all {
+        boxes.particle(particle, corner);
+    }
     boxes.hand(camera.eyes_matrix(), Some(Block::Grass), 0.0, 255);
     render(&device, &queue, &mut renderer, &camera, &boxes, "creatures");
     assert_ne!(before.cubes, renderer.chunks.stats().cubes);

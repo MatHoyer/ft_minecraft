@@ -8,7 +8,7 @@ const CATCH_UP: f64 = 14.0;
 const SWING_SECONDS: f32 = 0.3;
 const HURT_SECONDS: f32 = 0.35;
 /// Legs move this much more for each block walked.
-pub const STEPS_PER_BLOCK: f32 = 3.2;
+pub const STEPS_PER_BLOCK: f32 = 1.9;
 
 /// Each half swing of the legs puts a foot down.
 pub fn crosses_step(before: f32, after: f32) -> bool {

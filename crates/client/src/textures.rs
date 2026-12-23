@@ -28,7 +28,7 @@ enum Side {
 const SIDES: [Side; 3] = [Side::Top, Side::Around, Side::Bottom];
 
 /// Images for the bodies of players and monsters.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub enum Skin {
     Face,
     Hair,
@@ -41,10 +41,15 @@ pub enum Skin {
     CreeperFace,
     CreeperBody,
     White,
+    /// Drawn over a block that is being broken.
+    Cracks1,
+    Cracks2,
+    Cracks3,
+    Cracks4,
 }
 
 impl Skin {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 15] = [
         Self::Face,
         Self::Hair,
         Self::Arm,
@@ -56,7 +61,12 @@ impl Skin {
         Self::CreeperFace,
         Self::CreeperBody,
         Self::White,
+        Self::Cracks1,
+        Self::Cracks2,
+        Self::Cracks3,
+        Self::Cracks4,
     ];
+    pub const CRACKS: [Self; 4] = [Self::Cracks1, Self::Cracks2, Self::Cracks3, Self::Cracks4];
 
     /// Its layer in the texture array.
     pub fn layer(self) -> u8 {
@@ -110,9 +120,13 @@ fn create_texture_array(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Tex
     let blocks = Block::ALL
         .into_iter()
         .flat_map(|block| SIDES.map(|side| paint(&|x, y| paint_block(block, side, x, y))));
-    let skins = Skin::ALL
-        .into_iter()
-        .map(|skin| paint(&|x, y| opaque(paint_skin(skin, x, y))));
+    let skins =
+        Skin::ALL
+            .into_iter()
+            .map(|skin| match Skin::CRACKS.iter().position(|c| *c == skin) {
+                Some(stage) => paint(&|x, y| paint_cracks(stage, x, y)),
+                None => paint(&|x, y| opaque(paint_skin(skin, x, y))),
+            });
     let mut pixels: Vec<u8> = Vec::new();
     let mut layers = 0;
     for mut image in blocks.chain(skins) {
@@ -320,6 +334,22 @@ fn mushroom(cap: Color, x: i32, y: i32) -> [u8; 4] {
     }
 }
 
+/// Broken lines that go out from the center, further at each stage.
+fn paint_cracks(stage: usize, x: i32, y: i32) -> [u8; 4] {
+    const LINES: i32 = 7;
+    let length = 3 + stage as i32 * 2;
+    let is_crack = (0..LINES).any(|line| {
+        let turn = line as f32 + random(line, 0, 12) * 0.7;
+        (0..=length).any(|far| {
+            let bend = (random(line, far / 2, 13) - 0.5) * 0.9;
+            let angle = turn * std::f32::consts::TAU / LINES as f32 + bend;
+            let place = |center: f32| (7.5 + center * far as f32).round() as i32;
+            (x, y) == (place(angle.cos()), place(angle.sin()))
+        })
+    });
+    [38, 34, 32, if is_crack { 255 } else { 0 }]
+}
+
 fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
     let face = |color: Color, white: Color, eyes: Color, mouth: Color| match (x, y) {
         (2 | 3 | 12 | 13, 7 | 8) => white,
@@ -343,6 +373,6 @@ fn paint_skin(skin: Skin, x: i32, y: i32) -> Color {
             _ => rough([108, 164, 96], x, y, 0.3),
         },
         Skin::CreeperBody => rough([108, 164, 96], x, y, 0.3),
-        Skin::White => [255; 3],
+        _ => [255; 3],
     }
 }

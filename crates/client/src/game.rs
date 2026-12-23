@@ -1,6 +1,9 @@
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::HashSet,
+    time::{Duration, Instant},
+};
 
-use glam::{DVec3, IVec3};
+use glam::{DVec3, IVec3, Mat4, Vec3};
 use protocol::{INVENTORY_SLOTS, MAX_HEALTH, NO_TARGET, Noise, REACH, Stack, ToClient, ToServer};
 use winit::{event::MouseButton, keyboard::KeyCode};
 use world::{Block, Hit};
@@ -12,15 +15,20 @@ use crate::{
     creatures::{Creatures, STEPS_PER_BLOCK, crosses_step},
     hud,
     models::Boxes,
+    particles::Particles,
     player::Player,
     synth::Effect,
     terrain::Terrain,
     ui::Ui,
 };
 
-/// Time between two broken or placed blocks while holding the button.
+/// Time between two hits, or placed blocks, while holding the button.
 const SECONDS_PER_ACTION: f64 = 0.25;
+/// Between a broken block and the start of the next one.
+const SECONDS_AFTER_BREAK: f64 = 0.12;
 const SWING_SECONDS: f64 = 0.3;
+/// Pressing forward twice this fast sprints.
+const DOUBLE_PRESS: Duration = Duration::from_millis(300);
 const SECONDS_PER_MOVE: f64 = 1.0 / protocol::TICKS_PER_SECOND as f64;
 
 /// What happens on this computer. The server decides the rest.
@@ -46,6 +54,12 @@ pub struct Game {
     /// Seconds before the next one.
     until_action: f64,
     until_move: f64,
+    /// The block we are breaking, and for how many seconds.
+    digging: Option<(IVec3, f64)>,
+    particles: Particles,
+    last_forward: Option<Instant>,
+    /// Where the hand is because of our steps.
+    sway: Vec3,
     /// Seconds left in the movement of our arm.
     swing: f64,
     show_stats: bool,
@@ -72,6 +86,10 @@ impl Game {
             held_button: None,
             until_action: 0.0,
             until_move: 0.0,
+            digging: None,
+            particles: Particles::default(),
+            last_forward: None,
+            sway: Vec3::ZERO,
             swing: 0.0,
             show_stats: true,
             frame_seconds: 1.0 / 60.0,
@@ -94,12 +112,15 @@ impl Game {
             .update(&self.terrain.world, &self.held_keys, seconds);
         self.creatures.update(seconds);
         self.play_steps(self.player.body.position - before);
+        self.sway = self.player.bob(self.step, seconds);
+        self.particles.update(&self.terrain.world, seconds);
         self.terrain
             .update(device, chunks, self.player.body.position);
 
         self.hurt -= seconds;
         self.swing -= seconds;
         self.until_action -= seconds;
+        self.dig(seconds);
         if let Some(button) = self.held_button
             && self.until_action <= 0.0
         {
@@ -160,7 +181,14 @@ impl Game {
             ToClient::Goodbye { reason } => self.lost = Some(reason),
             ToClient::Column { position, column } => self.terrain.insert(position, column),
             ToClient::Unload { position } => self.terrain.remove(chunks, position),
-            ToClient::Block { position, block } => self.terrain.set_block(position, block),
+            ToClient::Block { position, block } => {
+                let before = self.terrain.world.block(position);
+                if before.is_breakable() && !block.is_breakable() {
+                    self.particles
+                        .burst(position, before, self.sky_at(position.as_dvec3()));
+                }
+                self.terrain.set_block(position, block);
+            }
             ToClient::Entities { entities } => self.creatures.receive(entities),
             ToClient::Inventory { slots } => self.inventory = slots,
             ToClient::Health { health } => {
@@ -189,6 +217,29 @@ impl Game {
         }
     }
 
+    /// Holding the button on a block ends up breaking it.
+    // shortcut: the server trusts how long we took, check it there when cheating matters.
+    fn dig(&mut self, seconds: f64) {
+        let target = match self.held_button {
+            Some(MouseButton::Left) if self.pointed_creature().is_none() => self.pointed_block(),
+            _ => None,
+        };
+        let Some(hit) = target else {
+            self.digging = None;
+            return;
+        };
+        let spent = match self.digging {
+            Some((block, spent)) if block == hit.block => spent + seconds,
+            _ => seconds,
+        };
+        self.digging = Some((hit.block, spent));
+        if spent >= self.terrain.world.block(hit.block).hardness() {
+            self.connection.send(ToServer::Break { block: hit.block });
+            // Negative: a short pause, during which the server answers.
+            self.digging = Some((hit.block, -SECONDS_AFTER_BREAK));
+        }
+    }
+
     fn act(&mut self, button: MouseButton) {
         let creature = self.pointed_creature();
         match (button, self.pointed_block()) {
@@ -198,7 +249,12 @@ impl Game {
                     target: creature.unwrap_or(NO_TARGET),
                 });
                 if let (None, Some(hit)) = (creature, hit) {
-                    self.connection.send(ToServer::Break { block: hit.block });
+                    let out = (hit.before - hit.block).as_dvec3();
+                    let face = hit.block.as_dvec3() + 0.5 + out * 0.55;
+                    let block = self.terrain.world.block(hit.block);
+                    let sky = self.sky_at(hit.before.as_dvec3());
+                    self.particles.chip(face, out, block, sky);
+                    self.audio.play(Effect::Step, Some(face), 0.7);
                 }
             }
             (MouseButton::Right, Some(hit)) => {
@@ -249,9 +305,17 @@ impl Game {
     pub fn key(&mut self, key: KeyCode, pressed: bool) {
         if !pressed {
             self.held_keys.remove(&key);
+            if key == KeyCode::KeyW {
+                self.player.sprinting = false;
+            }
             return;
         }
         self.held_keys.insert(key);
+        if key == KeyCode::KeyW {
+            let now = Instant::now();
+            let last = self.last_forward.replace(now);
+            self.player.sprinting = last.is_some_and(|last| now - last < DOUBLE_PRESS);
+        }
         const DIGITS: [KeyCode; INVENTORY_SLOTS] = [
             KeyCode::Digit1,
             KeyCode::Digit2,
@@ -265,6 +329,7 @@ impl Game {
         ];
         match key {
             KeyCode::KeyF => self.player.flying = !self.player.flying,
+            KeyCode::F4 => self.player.subject_speeds = !self.player.subject_speeds,
             KeyCode::F3 => self.show_stats = !self.show_stats,
             _ => {
                 if let Some(slot) = DIGITS.iter().position(|digit| *digit == key) {
@@ -277,6 +342,7 @@ impl Game {
     pub fn release_everything(&mut self) {
         self.held_keys.clear();
         self.held_button = None;
+        self.player.sprinting = false;
     }
 
     pub fn is_under_water(&self) -> bool {
@@ -290,6 +356,13 @@ impl Game {
         let corner = camera.chunk_corner();
         if let Some(hit) = self.pointed_block() {
             boxes.outline(hit.block, corner);
+            if let Some((block, spent)) = self.digging
+                && block == hit.block
+                && spent > 0.0
+            {
+                let broken = spent / self.terrain.world.block(block).hardness();
+                boxes.cracks(block, corner, broken, self.sky_at(hit.before.as_dvec3()));
+            }
         }
         let held = self
             .inventory
@@ -298,11 +371,14 @@ impl Game {
             .map(|slot| slot.block);
         let swing = 1.0 - (self.swing.max(0.0) / SWING_SECONDS) as f32;
         boxes.hand(
-            camera.eyes_matrix(),
+            camera.eyes_matrix() * Mat4::from_translation(self.sway),
             held,
             swing,
             self.sky_at(camera.position),
         );
+        for particle in &self.particles.all {
+            boxes.particle(particle, corner);
+        }
         boxes.start_shadows();
         for creature in self.creatures.0.values() {
             boxes.creature(creature, corner, self.sky_at(creature.position));
