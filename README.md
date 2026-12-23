@@ -53,6 +53,7 @@ The server also takes a port, a folder and a seed: `server 4242 save 1234`.
 | Right button on a chest | 27 more slots, shared with friends |
 | Right button on a furnace | Smelting: ore above, coal or wood below |
 | In the inventory: left, right, shift + left | Move a stack, half or one of it, send it to the other side |
+| Right button on a sheep, with shears | Take its wool |
 | Q | Throw one of what you hold |
 | Tab | Show who is connected |
 | F3 | Show or hide the stats |

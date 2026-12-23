@@ -100,11 +100,14 @@ pub enum Block {
     BedHeadEast,
     BedHeadNorth,
     BedHeadWest,
+    // Things again.
+    Wool,
+    Shears,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 97] = {
+    pub const ALL: [Self; 99] = {
         use Block::*;
         [
             Air,
@@ -204,6 +207,8 @@ impl Block {
             BedHeadEast,
             BedHeadNorth,
             BedHeadWest,
+            Wool,
+            Shears,
         ]
     };
 
@@ -221,6 +226,10 @@ impl Block {
     /// Looks like an image in hands, not like a cube.
     pub fn is_flat(self) -> bool {
         self.is_item() || self.is_plant() || matches!(self, Self::Door | Self::Bed)
+    }
+
+    pub fn is_grass(self) -> bool {
+        (Self::Grass as u8..=Self::SavannaGrass as u8).contains(&(self as u8))
     }
 
     pub fn is_leaves(self) -> bool {
@@ -268,7 +277,7 @@ impl Block {
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | Cobblestone => 2.0,
             Stone => 1.5,
             RedClay | OrangeClay | PaleClay => 1.25,
-            Sandstone => 0.8,
+            Sandstone | Wool => 0.8,
             Grass | JungleGrass | SwampGrass | SavannaGrass => 0.6,
             Cactus => 0.4,
             Glass => 0.3,
@@ -294,11 +303,7 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(
-            Block::ALL.last(),
-            Some(&Block::BedHeadWest),
-            "one is missing"
-        );
+        assert_eq!(Block::ALL.last(), Some(&Block::Shears), "one is missing");
         assert_eq!(Block::from_number(255), None);
     }
 }

@@ -86,7 +86,11 @@ impl Client {
                 ToClient::Block { position, block } => {
                     assert!(self.world.set_block(position, block));
                 }
-                ToClient::Entities { entities } => self.others = entities,
+                ToClient::Entities { mut entities } => {
+                    // Sheep live near the start, which is not what we test.
+                    entities.retain(|e| !matches!(e.kind, EntityKind::Sheep { .. }));
+                    self.others = entities;
+                }
                 ToClient::Inventory { slots } => {
                     self.inventory = slots.iter().map(|s| (s.block, s.count)).collect();
                 }

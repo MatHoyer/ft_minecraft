@@ -18,6 +18,7 @@ pub enum Effect {
     Explosion,
     Step,
     Swim,
+    Bleat,
 }
 
 struct Random(u32);
@@ -54,7 +55,7 @@ fn loudness(effect: Effect) -> f32 {
     match effect {
         Effect::Step | Effect::Attack => 0.08,
         Effect::Swim | Effect::Pickup => 0.1,
-        Effect::Place | Effect::Break => 0.16,
+        Effect::Place | Effect::Break | Effect::Bleat => 0.16,
         Effect::Hurt | Effect::Groan | Effect::Hiss => 0.18,
         Effect::Explosion => 0.4,
     }
@@ -129,6 +130,13 @@ fn raw_effect(effect: Effect) -> Vec<f32> {
             let boom = tone(turn, 62.0 * (-t * 1.6).exp() + 22.0);
             let blast = muffle.pass(random.noise(), 0.03 + 0.4 * (-t * 7.0).exp());
             (boom * 0.7 + blast * 1.6) * (-t * 2.8).exp()
+        }),
+        Effect::Bleat => play(0.7, &mut |t, part, turn| {
+            // A voice that trembles.
+            let voice = tone(turn, 330.0 - part * 50.0 + 12.0 * (t * 52.0).sin());
+            let tremble = 0.7 + 0.3 * (t * 52.0).sin();
+            let rich = voice * 0.6 + voice.powi(3) * 0.5;
+            rich * tremble * (part * std::f32::consts::PI).sin()
         }),
         Effect::Step => play(0.09, &mut |t, _, _| {
             muffle.pass(random.noise(), 0.16) * (-t * 38.0).exp() * 1.3
@@ -412,7 +420,7 @@ mod tests {
     fn effects_are_heard_and_never_too_loud() {
         use Effect::*;
         for (i, kind) in [
-            Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim,
+            Break, Place, Pickup, Attack, Hurt, Groan, Hiss, Explosion, Step, Swim, Bleat,
         ]
         .into_iter()
         .enumerate()

@@ -18,12 +18,17 @@ impl Block {
     /// Lives in pockets and hands, never in the world.
     pub fn is_item(self) -> bool {
         (Self::Stick as u8..=Self::DiamondSword as u8).contains(&(self as u8))
+            || self == Self::Shears
             || (Self::Coal as u8..=Self::Diamond as u8).contains(&(self as u8))
     }
 
     /// How many fit in a slot.
     pub fn most_in_slot(self) -> u32 {
-        if self.tool().is_some() { 1 } else { 64 }
+        if self.tool().is_some() || self == Self::Shears {
+            1
+        } else {
+            64
+        }
     }
 
     /// What comes out when it breaks. Air for nothing.

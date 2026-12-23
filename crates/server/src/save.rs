@@ -1,5 +1,5 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
     io::{self, BufWriter, Write},
     path::{Path, PathBuf},
@@ -9,7 +9,7 @@ use glam::{DVec3, IVec2, IVec3, Vec3Swizzles};
 use protocol::{CHEST_SLOTS, Stack, Wire};
 use world::{Block, Column, DAY_SECONDS, MORNING, split};
 
-use crate::{furnaces::Furnace, pockets::EMPTY};
+use crate::{animals::Animal, furnaces::Furnace, pockets::EMPTY};
 
 /// What is kept between two runs: the seed, the changed blocks, the players.
 /// The rest of the world is generated again.
@@ -145,6 +145,25 @@ impl Save {
             Some((position, stacks))
         };
         std::iter::from_fn(chest).collect()
+    }
+
+    /// The animals, and the columns that already got theirs.
+    pub fn save_animals(&self, herds: &HashSet<IVec2>, animals: &[Animal]) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        Vec::from_iter(herds.iter().copied()).write(&mut bytes);
+        for animal in animals {
+            animal.write(&mut bytes);
+        }
+        replace_file(&self.folder.join("animals"), &bytes)
+    }
+
+    pub fn load_animals(&self, first_id: u32) -> (HashSet<IVec2>, Vec<Animal>) {
+        let bytes = fs::read(self.folder.join("animals")).unwrap_or_default();
+        let mut input = bytes.as_slice();
+        let herds: Vec<IVec2> = Wire::read(&mut input).unwrap_or_default();
+        let animals = (first_id..).map_while(|id| Animal::read(id, &mut input));
+        let animals = animals.collect();
+        (herds.into_iter().collect(), animals)
     }
 
     pub fn save_time(&self, seconds: f64) -> io::Result<()> {

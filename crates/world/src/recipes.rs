@@ -19,8 +19,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::CraftingTable, &["PP", "PP"]),
     recipe(1, Block::Chest, &["PPP", "P P", "PPP"]),
     recipe(3, Block::Door, &["PP", "PP", "PP"]),
-    // shortcut: leaves instead of wool, until there are sheep.
-    recipe(1, Block::Bed, &["lll", "PPP"]),
+    recipe(1, Block::Bed, &["WWW", "PPP"]),
+    recipe(1, Block::Shears, &[" I", "I "]),
     recipe(1, Block::Furnace, &["CCC", "C C", "CCC"]),
     recipe(4, Block::Torch, &["o", "/"]),
     recipe(1, Block::WoodPickaxe, &["PPP", " / ", " / "]),
@@ -46,7 +46,7 @@ fn matches(letter: u8, block: Block) -> bool {
     match letter {
         b' ' => block == Air,
         b'L' => matches!(block, OakLog | JungleLog | SequoiaLog | AcaciaLog),
-        b'l' => block.is_leaves(),
+        b'W' => block == Wool,
         b'P' => block == Planks,
         b'/' => block == Stick,
         b'C' => block == Cobblestone,
@@ -114,7 +114,7 @@ mod tests {
     /// Starting with bare hands, everything must be possible to make.
     #[test]
     fn every_recipe_is_valid_and_can_be_reached() {
-        let mut have = vec![Air];
+        let mut have = vec![Air, Wool];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {
                 if have.iter().any(|held| block.drops_with(*held)) {
