@@ -29,7 +29,7 @@ impl SkyLight {
             };
             let mut position = IVec3::new(origin.x + x, WORLD_HEIGHT, origin.y + z);
             while position.y > 0 {
-                if world.block(position - IVec3::Y).is_opaque() {
+                if world.block(position - IVec3::Y).is_roof() {
                     break;
                 }
                 position.y -= 1;

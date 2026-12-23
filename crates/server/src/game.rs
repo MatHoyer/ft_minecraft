@@ -9,7 +9,7 @@ use protocol::{
     ToServer,
 };
 use world::{
-    Block, Body, Column, DAY_SECONDS, Pool, Power, Realm, Tool, VIEW_COLUMNS, World,
+    Block, Body, Column, DAY_SECONDS, FACINGS, Pool, Power, Realm, Tool, VIEW_COLUMNS, World,
     background_threads, columns_around,
 };
 use worldgen::{ARRIVAL, Biome, Generator, Stronghold};
@@ -299,7 +299,7 @@ impl Game {
             }
             ToServer::Open { block } if player.can_reach(block) => {
                 let kind = self.world.block(block);
-                if kind.base() == Block::Door {
+                if matches!(kind.base(), Block::Door | Block::FenceGate) {
                     self.toggle_door(block);
                 } else if kind.base() == Block::Bed {
                     self.lie_down(index, block);
@@ -329,7 +329,12 @@ impl Game {
                     self.throw(index, stack);
                 }
             }
-            ToServer::Place { block, slot } => self.place(index, block, slot),
+            ToServer::Place {
+                block,
+                slot,
+                against,
+                is_high,
+            } => self.place(index, block, slot, against, is_high),
             ToServer::Use { target } => {
                 let eyes = player.eyes();
                 let Some(animal) = self.animals.iter_mut().find(|a| a.id == target) else {
@@ -664,11 +669,12 @@ impl Game {
             let points = block.experience(luck >> 4);
             self.add_experience(points, position.as_dvec3() + 0.5);
         }
-        // Plants and doors can't float.
+        // Doors can't float.
         let above = self.world.block(position + IVec3::Y);
-        if above.needs_floor() || above.other_half() == Some(IVec3::Y) {
+        if above.other_half() == Some(IVec3::Y) {
             self.break_block(position + IVec3::Y, tool);
         }
+        self.drop_floating(position);
     }
 
     /// Chests that come with the world have something in them.
@@ -698,7 +704,7 @@ impl Game {
         self.next_id
     }
 
-    fn place(&mut self, index: usize, position: IVec3, slot: u8) {
+    fn place(&mut self, index: usize, position: IVec3, slot: u8, against: IVec3, is_high: bool) {
         let player = &self.players[index];
         let Some(held) = player.pockets.block(slot) else {
             return;
@@ -711,7 +717,18 @@ impl Game {
             return;
         }
         let side = player.side();
+        let out = position.wrapping_sub(against);
+        let is_on_wall = FACINGS.contains(&out) && self.world.block(against).is_opaque();
+        let joined = self.world.block(position).joined(block);
         let parts = match block {
+            _ if let Some(whole) = joined => vec![(position, whole)],
+            Block::Torch if is_on_wall => vec![(position, Block::WallTorch.facing_to(out))],
+            Block::Ladder => vec![(position, block.facing_to(out))],
+            _ if block.is_shaped() => {
+                let turned = block.facing_to(-side);
+                let placed = if is_high { turned.raised() } else { turned };
+                vec![(position, placed)]
+            }
             Block::Door => vec![
                 (position, Block::ClosedDoor.facing_to(side)),
                 (position + IVec3::Y, Block::ClosedDoorTop),
@@ -728,7 +745,7 @@ impl Game {
         };
         let has_room = parts.iter().all(|(place, block)| {
             self.world.chunk(world::split(*place).0).is_some()
-                && self.world.block(*place).is_replaceable()
+                && (joined.is_some() || self.world.block(*place).is_replaceable())
                 && !(block.is_solid() && self.is_someone_in(*place))
         });
         if block == Block::SugarCane && !world::can_hold_cane(&self.world, position) {
@@ -737,8 +754,11 @@ impl Game {
         if block.is_sapling() && !world::can_hold_sapling(&self.world, position) {
             return;
         }
-        let needs_floor = block.needs_floor() && block != Block::SugarCane || block == Block::Door;
-        if player.can_reach(position) && has_room && (!needs_floor || below.is_opaque()) {
+        let placed = parts[0].1;
+        let needs_floor = placed.needs_floor() && block != Block::SugarCane || block == Block::Door;
+        let is_held =
+            (!needs_floor || below.is_ground()) && (placed.wall().is_none() || is_on_wall);
+        if player.can_reach(position) && has_room && is_held {
             for (place, block) in parts {
                 self.set_block(place, block);
             }
@@ -934,10 +954,10 @@ impl Game {
 
     fn toggle_door(&mut self, position: IVec3) {
         let door = self.world.block(position);
-        let halves =
-            [Some(IVec3::ZERO), door.other_half()].map(|half| position + half.unwrap_or_default());
+        let halves = [Some(IVec3::ZERO), door.other_half()];
+        let halves = halves.into_iter().flatten().map(|half| position + half);
         // A door can't close on someone.
-        if door.is_open_door() && halves.iter().any(|half| self.is_someone_in(*half)) {
+        if door.is_open_door() && halves.clone().any(|half| self.is_someone_in(half)) {
             return;
         }
         for half in halves {
@@ -1916,6 +1936,7 @@ impl Game {
                     }
                     _ => {
                         self.set_block(position, Block::Air);
+                        self.drop_floating(position);
                     }
                 }
             }
@@ -2682,7 +2703,7 @@ mod tests {
         };
         let seed = source + IVec3::Z * 2;
         game.set_block(seed, Block::TallGrass);
-        game.place(0, source, 0);
+        game.place(0, source, 0, source - IVec3::Y, false);
         assert_eq!(game.players[0].in_hand(), Block::Bucket);
         wait(&mut game, 3.0);
         assert!(game.world.block(seed).is_water(), "grass is washed away");
@@ -2751,7 +2772,7 @@ mod tests {
             let is_frame = block == Block::Obsidian;
             game.set_block(place, if is_frame { block } else { Block::Air });
         }
-        game.place(0, corner, 0);
+        game.place(0, corner, 0, corner - IVec3::Y, false);
         assert_eq!(game.world.block(corner + IVec3::Y), Block::Portal);
         assert_eq!(game.players[0].in_hand(), Block::FlintAndSteel);
 
@@ -3224,11 +3245,11 @@ mod tests {
             .push(Player::new(1, "Steve".into(), outbox, saved));
         let (soil, crop) = (IVec3::new(6, 31, 4), IVec3::new(6, 32, 4));
         let seeds = 1;
-        game.place(0, crop, seeds);
+        game.place(0, crop, seeds, crop - IVec3::Y, false);
         assert_eq!(game.world.block(crop), Block::Air, "not on dirt");
         game.act(0, ToServer::UseOn { block: soil });
         assert_eq!(game.world.block(soil), Block::Farmland);
-        game.place(0, crop, seeds);
+        game.place(0, crop, seeds, crop - IVec3::Y, false);
         assert_eq!(game.world.block(crop), Block::WheatStage0);
         assert_eq!(game.players[0].pockets.block(seeds), None);
         game.set_block(crop, Block::WheatStage7);
@@ -3297,6 +3318,84 @@ mod tests {
     }
 
     #[test]
+    fn shaped_blocks_follow_the_click_and_hang_on_walls() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_shapes_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        let (outbox, _messages) = Outbox::for_tests();
+        let held = [
+            Block::PlankSlab,
+            Block::PlankStairs,
+            Block::Torch,
+            Block::Ladder,
+            Block::FenceGate,
+        ];
+        let saved = SavedPlayer {
+            position: DVec3::new(10.5, 32.0, 10.5),
+            health: MAX_HEALTH,
+            inventory: held.map(|block| Stack::new(block, 5)).to_vec(),
+            home: None,
+            food: (MOST, RESERVE),
+            experience: (0, 0),
+        };
+        let player = Player::new(1, "Steve".to_string(), outbox, saved);
+        game.players.push(player);
+        let place = |game: &mut Game, block: IVec3, slot, against, is_high| {
+            let message = ToServer::Place {
+                block,
+                slot,
+                against,
+                is_high,
+            };
+            game.act(0, message);
+            game.world.block(block)
+        };
+        let slab = IVec3::new(12, 32, 9);
+        let floor = slab - IVec3::Y;
+        assert_eq!(place(&mut game, slab, 0, floor, false), Block::PlankSlab);
+        assert_eq!(place(&mut game, slab, 0, slab, false), Block::Planks);
+        assert_eq!(game.players[0].pockets.take_one(0).count, 1);
+        assert_eq!(game.players[0].pockets.take_one(0).count, 1);
+        assert!(game.players[0].pockets.block(0).is_some());
+        // Looking toward -z.
+        let stairs = Block::PlankStairs.facing_to(IVec3::NEG_Z);
+        let step = slab - IVec3::Z;
+        assert_eq!(place(&mut game, step, 1, slab, true), stairs.raised());
+
+        let wall = IVec3::new(9, 33, 8);
+        game.world.set_block(wall, Block::Stone);
+        let front = wall + IVec3::Z;
+        let torch = Block::WallTorch.facing_to(IVec3::Z);
+        assert_eq!(place(&mut game, front, 2, wall, false), torch);
+        let ladder = Block::Ladder.facing_to(IVec3::X);
+        let side = wall + IVec3::X;
+        assert_eq!(place(&mut game, side, 3, wall, false), ladder);
+        let nowhere = wall + IVec3::X * 2;
+        assert_eq!(place(&mut game, nowhere, 3, side, false), Block::Air);
+        game.break_block(wall, &EMPTY);
+        assert_eq!(game.world.block(front), Block::Air);
+        assert_eq!(game.world.block(side), Block::Air);
+        let count = |kind| {
+            game.items
+                .iter()
+                .filter(|item| item.stack.block == kind)
+                .count()
+        };
+        assert_eq!((count(Block::Torch), count(Block::Ladder)), (1, 1));
+
+        let gate = IVec3::new(10, 32, 8);
+        assert!(place(&mut game, gate, 4, gate - IVec3::Y, false).is_solid());
+        for is_solid in [false, true] {
+            game.act(0, ToServer::Open { block: gate });
+            assert_eq!(game.world.is_solid(gate), is_solid);
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
     fn doors_and_beds_have_two_halves_and_sleeping_ends_the_night() {
         let folder = std::env::temp_dir().join(format!("ft_minecraft_bed_{}", std::process::id()));
         let mut game = Game::new(Save::open(&folder, 1).unwrap());
@@ -3326,6 +3425,8 @@ mod tests {
             ToServer::Place {
                 block: door,
                 slot: 0,
+                against: door - IVec3::Y,
+                is_high: false,
             },
         );
         assert_eq!(game.world.block(door), Block::ClosedDoor);
@@ -3357,6 +3458,8 @@ mod tests {
             ToServer::Place {
                 block: bed,
                 slot: 1,
+                against: bed - IVec3::Y,
+                is_high: false,
             },
         );
         assert_eq!(game.world.block(bed), Block::BedFootNorth);

@@ -47,8 +47,9 @@ wire! {
         Join { version: u32, name: String },
         Move { position: DVec3, yaw: f32, pitch: f32 },
         Break { block: IVec3 },
-        /// Puts a block from an inventory slot there.
-        Place { block: IVec3, slot: u8 },
+        /// Puts a block from an inventory slot there, `against` the one that was
+        /// clicked, on its upper half or not.
+        Place { block: IVec3, slot: u8, against: IVec3, is_high: bool },
         /// Uses what is in hand on a block: a hoe, bone meal, an empty bucket,
         /// or a lighter on TNT.
         UseOn { block: IVec3 },

@@ -79,7 +79,7 @@ impl Block {
     pub fn is_used_by_hand(self) -> bool {
         matches!(
             self.base(),
-            Self::Door | Self::Bed | Self::Lever | Self::StoneButton
+            Self::Door | Self::Bed | Self::Lever | Self::StoneButton | Self::FenceGate
         )
     }
 

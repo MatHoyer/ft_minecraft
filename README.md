@@ -52,7 +52,8 @@ can reach that port sees where everyone is.
 | F | Fly |
 | E | Inventory, with a crafting grid of 2 x 2 |
 | Right button on a crafting table | Crafting grid of 3 x 3 |
-| Right button on a door | Open or close it |
+| Right button on a door or a fence gate | Open or close it |
+| Forward or space on a ladder | Climb. Left shift holds on to it |
 | Right button on a bed | Come back there after dying. At night, once everyone does it, the sun rises |
 | Right button on a chest | 27 more slots, shared with friends |
 | Right button on a furnace | Smelting: ore above, coal or wood below |

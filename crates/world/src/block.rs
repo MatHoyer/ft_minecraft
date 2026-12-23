@@ -253,11 +253,70 @@ pub enum Block {
     SequoiaSapling,
     AcaciaSapling,
     Apple,
+    StoneSlab,
+    StoneSlabTop,
+    CobblestoneSlab,
+    CobblestoneSlabTop,
+    PlankSlab,
+    PlankSlabTop,
+    StoneBrickSlab,
+    StoneBrickSlabTop,
+    SandstoneSlab,
+    SandstoneSlabTop,
+    CobblestoneStairs,
+    CobblestoneStairsEast,
+    CobblestoneStairsNorth,
+    CobblestoneStairsWest,
+    CobblestoneStairsTop,
+    CobblestoneStairsTopEast,
+    CobblestoneStairsTopNorth,
+    CobblestoneStairsTopWest,
+    PlankStairs,
+    PlankStairsEast,
+    PlankStairsNorth,
+    PlankStairsWest,
+    PlankStairsTop,
+    PlankStairsTopEast,
+    PlankStairsTopNorth,
+    PlankStairsTopWest,
+    StoneBrickStairs,
+    StoneBrickStairsEast,
+    StoneBrickStairsNorth,
+    StoneBrickStairsWest,
+    StoneBrickStairsTop,
+    StoneBrickStairsTopEast,
+    StoneBrickStairsTopNorth,
+    StoneBrickStairsTopWest,
+    SandstoneStairs,
+    SandstoneStairsEast,
+    SandstoneStairsNorth,
+    SandstoneStairsWest,
+    SandstoneStairsTop,
+    SandstoneStairsTopEast,
+    SandstoneStairsTopNorth,
+    SandstoneStairsTopWest,
+    Fence,
+    FenceGate,
+    FenceGateEast,
+    FenceGateNorth,
+    FenceGateWest,
+    OpenGate,
+    OpenGateEast,
+    OpenGateNorth,
+    OpenGateWest,
+    Ladder,
+    LadderEast,
+    LadderNorth,
+    LadderWest,
+    WallTorch,
+    WallTorchEast,
+    WallTorchNorth,
+    WallTorchWest,
 }
 
 impl Block {
     /// In the same order as the enum, so that `ALL[block as usize] == block`.
-    pub const ALL: [Self; 249] = {
+    pub const ALL: [Self; 308] = {
         use Block::*;
         [
             Air,
@@ -509,6 +568,65 @@ impl Block {
             SequoiaSapling,
             AcaciaSapling,
             Apple,
+            StoneSlab,
+            StoneSlabTop,
+            CobblestoneSlab,
+            CobblestoneSlabTop,
+            PlankSlab,
+            PlankSlabTop,
+            StoneBrickSlab,
+            StoneBrickSlabTop,
+            SandstoneSlab,
+            SandstoneSlabTop,
+            CobblestoneStairs,
+            CobblestoneStairsEast,
+            CobblestoneStairsNorth,
+            CobblestoneStairsWest,
+            CobblestoneStairsTop,
+            CobblestoneStairsTopEast,
+            CobblestoneStairsTopNorth,
+            CobblestoneStairsTopWest,
+            PlankStairs,
+            PlankStairsEast,
+            PlankStairsNorth,
+            PlankStairsWest,
+            PlankStairsTop,
+            PlankStairsTopEast,
+            PlankStairsTopNorth,
+            PlankStairsTopWest,
+            StoneBrickStairs,
+            StoneBrickStairsEast,
+            StoneBrickStairsNorth,
+            StoneBrickStairsWest,
+            StoneBrickStairsTop,
+            StoneBrickStairsTopEast,
+            StoneBrickStairsTopNorth,
+            StoneBrickStairsTopWest,
+            SandstoneStairs,
+            SandstoneStairsEast,
+            SandstoneStairsNorth,
+            SandstoneStairsWest,
+            SandstoneStairsTop,
+            SandstoneStairsTopEast,
+            SandstoneStairsTopNorth,
+            SandstoneStairsTopWest,
+            Fence,
+            FenceGate,
+            FenceGateEast,
+            FenceGateNorth,
+            FenceGateWest,
+            OpenGate,
+            OpenGateEast,
+            OpenGateNorth,
+            OpenGateWest,
+            Ladder,
+            LadderEast,
+            LadderNorth,
+            LadderWest,
+            WallTorch,
+            WallTorchEast,
+            WallTorchNorth,
+            WallTorchWest,
         ]
     };
 
@@ -528,7 +646,10 @@ impl Block {
 
     /// Looks like an image in hands, not like a cube.
     pub fn is_flat(self) -> bool {
-        self.is_item() || self.needs_floor() || matches!(self, Self::Door | Self::Bed)
+        self.is_item()
+            || self.needs_floor()
+            || self.is_shaped()
+            || matches!(self, Self::Door | Self::Bed)
     }
 
     pub fn is_grass(self) -> bool {
@@ -558,6 +679,7 @@ impl Block {
                 | Self::OpenDoorWest
                 | Self::OpenDoorTop
         ) && !self.needs_floor()
+            && !matches!(self.flat(), Self::OpenGate | Self::Ladder | Self::WallTorch)
             && !self.is_liquid()
             && !self.is_portal()
             && self != Self::EndPortal
@@ -569,6 +691,7 @@ impl Block {
             && !self.is_leaves()
             && !matches!(self, Self::Glass | Self::Spawner)
             && !self.is_model()
+            && !self.is_shaped()
     }
 
     /// Can be replaced when placing another block there.
@@ -579,6 +702,7 @@ impl Block {
             && !self.is_sapling()
             && !self.is_crop()
             && !self.is_model()
+            && !self.is_shaped()
     }
 
     /// Found in new worlds, not only made by players.
@@ -593,7 +717,7 @@ impl Block {
     /// See `seconds_to_break`.
     pub(crate) fn hardness(self) -> f64 {
         use Block::*;
-        match self.base() {
+        match self.material() {
             Bedrock | EndFrame | FullEndFrame => f64::INFINITY,
             EndStone | DragonEgg => 3.0,
             Obsidian => 50.0,
@@ -646,7 +770,11 @@ mod tests {
         for (number, block) in Block::ALL.into_iter().enumerate() {
             assert_eq!(block as usize, number);
         }
-        assert_eq!(Block::ALL.last(), Some(&Block::Apple), "one is missing");
+        assert_eq!(
+            Block::ALL.last(),
+            Some(&Block::WallTorchWest),
+            "one is missing"
+        );
         assert_eq!(Block::from_number(Block::ALL.len() as u16), None);
     }
 }

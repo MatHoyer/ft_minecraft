@@ -1,5 +1,5 @@
 use glam::IVec3;
-use world::{Block, CHUNK_SIZE, Chunk, World};
+use world::{Block, CHUNK_SIZE, Chunk, World, shown_parts};
 
 use crate::{lamp_light::LampLight, sky_light::SkyLight, textures::block_layer};
 
@@ -16,13 +16,17 @@ pub struct Vertex {
     pub uv: u8,
     /// The light of torches, up to 255.
     pub lamp: u8,
-    /// Index in FACES, or PLANT, then the rest of the layer from the 4th bit.
+    /// Index in FACES, or PLANT, then the rest of the layer from the 4th bit,
+    /// and SHAPED.
     face: u8,
     /// How much of the sky's light gets there, up to 255. Low in caves.
     pub sky: u8,
 }
 
 const PLANT: u8 = 6;
+/// Its corners are between two blocks: each coordinate also has a number of
+/// sixteenths, 2 bits above the position, and the other 2 instead of `uv`.
+const SHAPED: u8 = 128;
 
 fn pack(layer: u16, face: u8) -> (u8, u8) {
     (layer as u8, face | (layer >> 8 << 3) as u8)
@@ -132,6 +136,13 @@ pub fn chunk_mesh(
                     mesh.cubes += 1;
                     continue;
                 }
+                if block.is_shaped() {
+                    let beside = |side| block_at(local + side);
+                    let vertices = &mut mesh.solid;
+                    add_shaped(vertices, local, block, beside, light_at, lamp_at);
+                    mesh.cubes += 1;
+                    continue;
+                }
                 let (is_water, is_liquid) = (block.is_water(), block.is_liquid());
                 let mut exposed = false;
                 for (index, face) in FACES.iter().enumerate() {
@@ -179,6 +190,61 @@ pub fn chunk_mesh(
         }
     }
     mesh
+}
+
+/// `light_at` and `lamp_at` are those of `chunk_mesh`.
+fn add_shaped(
+    vertices: &mut Vec<Vertex>,
+    local: IVec3,
+    block: Block,
+    beside: impl Fn(IVec3) -> Block,
+    light_at: impl Fn(IVec3) -> u8,
+    lamp_at: impl Fn(IVec3, IVec3, IVec3) -> u8,
+) {
+    // Ladders have holes.
+    let material = match block.base() {
+        Block::Ladder => Block::Ladder,
+        _ => block.material(),
+    };
+    let parts = shown_parts(block, &beside);
+    for part in &parts {
+        for (index, face) in FACES.iter().enumerate() {
+            let is_positive = face.out.max_element() > 0;
+            let (end, border) = match is_positive {
+                true => (part.max, 16),
+                false => (part.min, 0),
+            };
+            let is_at_border = (end * face.out.abs()).element_sum() == border;
+            let neighbour = beside(face.out);
+            // Slabs next to each other hide their sides.
+            let is_same = parts.len() == 1 && neighbour == block && face.out.y == 0;
+            if is_at_border && (neighbour.is_opaque() || is_same) {
+                continue;
+            }
+            let front = if is_at_border {
+                local + face.out
+            } else {
+                local
+            };
+            let (texture, layer_and_face) = pack(block_layer(material, face.out), index as u8);
+            for (u, v) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+                let (right, up) = (face.right * u, face.up * v);
+                let is_far = (face.out + right + up).cmpgt(IVec3::ZERO);
+                let corner = local * 16 + IVec3::select(is_far, part.max, part.min);
+                let sixteenths = (corner % 16).as_u8vec3();
+                let packed: glam::U8Vec3 = (corner / 16).as_u8vec3() | (sixteenths & 3) << 6;
+                let high: glam::U8Vec3 = sixteenths >> 2;
+                vertices.push(Vertex {
+                    position: packed.to_array(),
+                    texture,
+                    uv: high.x | high.y << 2 | high.z << 4,
+                    lamp: lamp_at(front, right, up),
+                    face: layer_and_face | SHAPED,
+                    sky: light_at(front),
+                });
+            }
+        }
+    }
 }
 
 /// Two crossed images, each visible from both sides.
@@ -233,6 +299,23 @@ mod tests {
         assert_eq!(pack(255, PLANT), (255, 6));
         assert_eq!(pack(256, 0), (0, 0b1000));
         assert_eq!(pack(2047, PLANT), (255, 0b111110));
+        assert_eq!(pack(2047, PLANT).1 & SHAPED, 0);
+    }
+
+    #[test]
+    fn slabs_end_between_two_blocks() {
+        let mut world = world_with([IVec3::splat(31) - IVec3::Y]);
+        world.set_block(IVec3::splat(31), Block::StoneSlab);
+        let vertices = mesh(&world, IVec3::ZERO).solid;
+        let slab: Vec<_> = vertices.iter().filter(|v| v.face & SHAPED != 0).collect();
+        assert_eq!(slab.len(), 5 * 4, "not its bottom");
+        let height = |v: &Vertex| {
+            let sixteenths = v.position[1] >> 6 | (v.uv >> 2 & 3) << 2;
+            (v.position[1] & 63) as f32 + sixteenths as f32 / 16.0
+        };
+        let top = slab.iter().map(|v| height(v)).fold(0.0, f32::max);
+        assert_eq!((top, height(slab[0])), (31.5, 31.5));
+        assert!(slab.iter().any(|v| v.position[0] == 32), "up to the border");
     }
 
     #[test]

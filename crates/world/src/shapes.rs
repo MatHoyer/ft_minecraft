@@ -1,0 +1,327 @@
+//! Blocks that don't fill their place: slabs, stairs, fences, gates and ladders.
+
+use glam::{DVec3, IVec3};
+
+use crate::{Block, FACINGS, World};
+
+/// A box inside a block. From 0 to 16 on each axis, 24 for what can't be jumped
+/// over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    pub min: IVec3,
+    pub max: IVec3,
+}
+
+const fn part(min: [i32; 3], max: [i32; 3]) -> Part {
+    Part {
+        min: IVec3::from_array(min),
+        max: IVec3::from_array(max),
+    }
+}
+
+impl Part {
+    const FULL: Self = part([0, 0, 0], [16, 16, 16]);
+
+    /// Turned like a block that faces this way, when it is made to face +z.
+    fn facing(self, direction: IVec3) -> Self {
+        let turn = |corner: IVec3| {
+            let (x, z) = (corner.x - 8, corner.z - 8);
+            // `direction` is where +z goes, and its right is where +x goes.
+            let right = IVec3::new(direction.z, 0, -direction.x);
+            (right * x + direction * z + 8).with_y(corner.y)
+        };
+        let (a, b) = (turn(self.min), turn(self.max));
+        Self {
+            min: a.min(b),
+            max: a.max(b),
+        }
+    }
+
+    pub fn corners(self, place: IVec3) -> (DVec3, DVec3) {
+        let corner = |offset: IVec3| place.as_dvec3() + offset.as_dvec3() / 16.0;
+        (corner(self.min), corner(self.max))
+    }
+}
+
+/// What it is made of, the thing in pockets, and the one at the top.
+const SLABS: [(Block, Block, Block); 5] = {
+    use Block::*;
+    [
+        (Stone, StoneSlab, StoneSlabTop),
+        (Cobblestone, CobblestoneSlab, CobblestoneSlabTop),
+        (Planks, PlankSlab, PlankSlabTop),
+        (StoneBrick, StoneBrickSlab, StoneBrickSlabTop),
+        (Sandstone, SandstoneSlab, SandstoneSlabTop),
+    ]
+};
+/// The same, for the ones that face +z. The last ones are upside down.
+pub(crate) const STAIRS: [(Block, Block, Block); 4] = {
+    use Block::*;
+    [
+        (Cobblestone, CobblestoneStairs, CobblestoneStairsTop),
+        (Planks, PlankStairs, PlankStairsTop),
+        (StoneBrick, StoneBrickStairs, StoneBrickStairsTop),
+        (Sandstone, SandstoneStairs, SandstoneStairsTop),
+    ]
+};
+
+#[derive(Clone, Copy, PartialEq)]
+enum Shape {
+    Slab { is_top: bool },
+    Stairs { is_top: bool },
+    Fence,
+    Gate { is_open: bool },
+    Ladder,
+}
+
+impl Block {
+    fn shape(self) -> Option<Shape> {
+        // Asked for each block of the world: the others must be quick.
+        if (self as u16) < Self::StoneSlab as u16 || self.base() == Self::Torch {
+            return None;
+        }
+        let flat = self.flat();
+        if SLABS.iter().any(|(_, low, _)| *low == flat) {
+            return Some(Shape::Slab { is_top: false });
+        }
+        if SLABS.iter().any(|(_, _, top)| *top == flat) {
+            return Some(Shape::Slab { is_top: true });
+        }
+        match flat {
+            Self::Fence => Some(Shape::Fence),
+            Self::FenceGate => Some(Shape::Gate { is_open: false }),
+            Self::OpenGate => Some(Shape::Gate { is_open: true }),
+            Self::Ladder => Some(Shape::Ladder),
+            _ => STAIRS
+                .iter()
+                .find(|(_, low, top)| *low == flat || *top == flat)
+                .map(|(_, _, top)| Shape::Stairs {
+                    is_top: *top == flat,
+                }),
+        }
+    }
+
+    /// Doesn't fill its place, and is drawn with the ground.
+    pub fn is_shaped(self) -> bool {
+        self.shape().is_some()
+    }
+
+    /// The whole block it looks like, or itself.
+    pub fn material(self) -> Self {
+        let base = self.base();
+        if (base as u16) < Self::StoneSlab as u16 {
+            return base;
+        }
+        let made_of = SLABS.iter().chain(&STAIRS).find(|(_, low, _)| *low == base);
+        match made_of {
+            Some((material, ..)) => *material,
+            None => Self::Planks,
+        }
+    }
+
+    /// Stops the light of the sky.
+    pub fn is_roof(self) -> bool {
+        self.is_opaque()
+            || matches!(
+                self.shape(),
+                Some(Shape::Slab { .. } | Shape::Stairs { .. })
+            )
+    }
+
+    /// Something can stand on it: its top is whole.
+    pub fn is_ground(self) -> bool {
+        let is_top = matches!(
+            self.shape(),
+            Some(Shape::Slab { is_top: true } | Shape::Stairs { is_top: true })
+        );
+        self.is_opaque() || is_top
+    }
+
+    /// At the top of its place rather than at the bottom, for slabs and stairs.
+    pub fn raised(self) -> Self {
+        let turned = |(_, low, top): &(Self, Self, Self)| {
+            (*low == self.flat()).then(|| top.facing_to(self.facing()))
+        };
+        SLABS.iter().chain(&STAIRS).find_map(turned).unwrap_or(self)
+    }
+
+    /// The whole block that two slabs make. `held` is the second one.
+    pub fn joined(self, held: Self) -> Option<Self> {
+        let slab = SLABS.iter().find(|(_, low, _)| *low == held)?;
+        (self.base() == held).then_some(slab.0)
+    }
+
+    /// Where the wall that holds it is, for ladders and torches on walls.
+    pub fn wall(self) -> Option<IVec3> {
+        matches!(self.flat(), Self::Ladder | Self::WallTorch).then(|| -self.facing())
+    }
+}
+
+/// Where the fence at `place` goes, in the order of `FACINGS`.
+fn rails(block_beside: impl Fn(IVec3) -> Block) -> [bool; 4] {
+    FACINGS.map(|side| {
+        let beside = block_beside(side);
+        match beside.shape() {
+            Some(Shape::Fence) => true,
+            Some(Shape::Gate { .. }) => beside.facing().abs() != side.abs(),
+            _ => beside.is_opaque(),
+        }
+    })
+}
+
+/// What is seen of a shaped block. `beside` gives its neighbours.
+pub fn shown_parts(block: Block, beside: impl Fn(IVec3) -> Block) -> Vec<Part> {
+    let half = |is_top: bool| match is_top {
+        false => part([0, 0, 0], [16, 8, 16]),
+        true => part([0, 8, 0], [16, 16, 16]),
+    };
+    let facing = block.facing();
+    match block.shape() {
+        None => vec![Part::FULL],
+        Some(Shape::Slab { is_top }) => vec![half(is_top)],
+        // shortcut: no corners, each one stays straight. To add when houses need them.
+        Some(Shape::Stairs { is_top }) => {
+            let step = match is_top {
+                false => part([0, 8, 8], [16, 16, 16]),
+                true => part([0, 0, 8], [16, 8, 16]),
+            };
+            vec![half(is_top), step.facing(facing)]
+        }
+        Some(Shape::Ladder) => vec![part([0, 0, 0], [16, 16, 1]).facing(facing)],
+        Some(Shape::Fence) => {
+            let mut parts = vec![part([6, 0, 6], [10, 16, 10])];
+            let sides = FACINGS.into_iter().zip(rails(beside));
+            for (side, _) in sides.filter(|(_, goes)| *goes) {
+                for y in [6, 12] {
+                    parts.push(part([7, y, 10], [9, y + 3, 16]).facing(side));
+                }
+            }
+            parts
+        }
+        Some(Shape::Gate { is_open }) => {
+            let mut parts = vec![part([0, 5, 7], [2, 16, 9]), part([14, 5, 7], [16, 16, 9])];
+            for y in [6, 12] {
+                if is_open {
+                    parts.push(part([0, y, 9], [2, y + 3, 16]));
+                    parts.push(part([14, y, 9], [16, y + 3, 16]));
+                } else {
+                    parts.push(part([2, y, 7], [14, y + 3, 9]));
+                }
+            }
+            if !is_open {
+                parts.push(part([6, 9, 7], [10, 12, 9]));
+            }
+            parts.iter().map(|part| part.facing(facing)).collect()
+        }
+    }
+}
+
+impl World {
+    /// Calls `each` with the corners of all that stops bodies at this place.
+    pub(crate) fn walls(&self, place: IVec3, mut each: impl FnMut(DVec3, DVec3)) {
+        if !self.is_solid(place) {
+            return;
+        }
+        let block = self.block(place);
+        let beside = |side: IVec3| self.block(place + side);
+        // Too high to jump over.
+        const HIGH: i32 = 24;
+        let mut each = |part: Part| {
+            let (min, max) = part.corners(place);
+            each(min, max);
+        };
+        match block.shape() {
+            None => each(Part::FULL),
+            Some(Shape::Fence) => {
+                each(part([6, 0, 6], [10, HIGH, 10]));
+                let sides = FACINGS.into_iter().zip(rails(beside));
+                for (side, _) in sides.filter(|(_, goes)| *goes) {
+                    each(part([6, 0, 10], [10, HIGH, 16]).facing(side));
+                }
+            }
+            Some(Shape::Gate { .. }) => {
+                each(part([0, 0, 6], [16, HIGH, 10]).facing(block.facing()));
+            }
+            Some(_) => shown_parts(block, beside).into_iter().for_each(each),
+        }
+    }
+
+    /// The smallest box around what is seen there.
+    pub fn bounds(&self, place: IVec3) -> Part {
+        let parts = shown_parts(self.block(place), |side| self.block(place + side));
+        parts.into_iter().fold(
+            Part {
+                min: IVec3::splat(16),
+                max: IVec3::ZERO,
+            },
+            |all, part| Part {
+                min: all.min.min(part.min),
+                max: all.max.max(part.max),
+            },
+        )
+    }
+
+    /// Whether what stands or hangs there still has something to do it on.
+    pub fn is_held(&self, place: IVec3) -> bool {
+        let block = self.block(place);
+        if let Some(wall) = block.wall() {
+            return self.block(place + wall).is_opaque();
+        }
+        match block {
+            Block::SugarCane => crate::can_hold_cane(self, place),
+            _ => !block.needs_floor() || self.block(place - IVec3::Y).is_ground(),
+        }
+    }
+}
+
+/// Where a line enters a box, and through which side. `direction` has length 1.
+pub(crate) fn enter(
+    (min, max): (DVec3, DVec3),
+    start: DVec3,
+    direction: DVec3,
+) -> Option<(f64, IVec3)> {
+    let per_block = direction.recip();
+    let (a, b) = ((min - start) * per_block, (max - start) * per_block);
+    let near = a.min(b);
+    let axis = near.max_position();
+    let (enters, leaves) = (near[axis], a.max(b).min_element());
+    let mut side = IVec3::ZERO;
+    side[axis] = -direction[axis].signum() as i32;
+    (enters <= leaves && leaves >= 0.0).then_some((enters.max(0.0), side))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shapes_turn_join_and_keep_their_material() {
+        let stairs = Block::PlankStairs.facing_to(IVec3::X);
+        let parts = shown_parts(stairs, |_| Block::Air);
+        assert_eq!(parts[1], part([8, 8, 0], [16, 16, 16]), "high toward +x");
+        let top = stairs.raised();
+        assert_eq!((top.facing(), top.base()), (IVec3::X, Block::PlankStairs));
+        assert_eq!(top.material(), Block::Planks);
+        assert!(top.is_ground() && !stairs.is_ground() && stairs.is_roof());
+        for (material, low, top) in SLABS {
+            assert_eq!((low.raised(), top.base()), (top, low));
+            assert_eq!(low.joined(low), Some(material));
+            assert_eq!(top.joined(low), Some(material));
+            assert_eq!(low.material(), material);
+            assert_eq!(material.joined(low), None);
+        }
+        assert_eq!(Block::Stone.raised(), Block::Stone);
+        let ladder = Block::Ladder.facing_to(IVec3::NEG_X);
+        assert_eq!(ladder.wall(), Some(IVec3::X));
+        let parts = shown_parts(ladder, |_| Block::Air);
+        assert_eq!(parts, [part([15, 0, 0], [16, 16, 16])], "against its wall");
+        let alone = shown_parts(Block::Fence, |_| Block::Air).len();
+        assert_eq!(
+            (alone, shown_parts(Block::Fence, |_| Block::Fence).len()),
+            (1, 9)
+        );
+        for block in Block::ALL {
+            assert!(!(block.is_shaped() && (block.is_opaque() || block.is_model())));
+        }
+    }
+}

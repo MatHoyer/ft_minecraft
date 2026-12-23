@@ -75,7 +75,7 @@ impl Block {
 
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
-        match self.base() {
+        match self.material() {
             Stone | Cobblestone | Furnace | LitFurnace | Sandstone | RedClay | OrangeClay
             | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
             | NetherBrick | Spawner | StoneBrick | EndStone | LapisOre | RedstoneOre
@@ -143,7 +143,7 @@ impl Block {
     /// The worst pickaxe that gets something out of it.
     pub fn needed_pickaxe(self) -> Option<Block> {
         use Block::*;
-        match self.base() {
+        match self.material() {
             Stone | Cobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             Furnace | LitFurnace => Some(WoodPickaxe),
             Netherrack | NetherBrick | Spawner | StoneBrick | EndStone | EnchantingTable => {
