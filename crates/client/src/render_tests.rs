@@ -23,6 +23,7 @@ use crate::{
     sky_light::SkyLight,
     terrain::Terrain,
     ui::Ui,
+    weather::Weather,
 };
 
 pub const WIDTH: u32 = 1920;
@@ -121,6 +122,12 @@ fn render_with(
             ui,
             under_water: name == "under_water",
             night_vision: name == "night_vision",
+            gloom: match name {
+                "rain" | "snow" => 0.7,
+                "storm" => 1.0,
+                _ => 0.0,
+            },
+            flash: if name == "storm" { 0.6 } else { 0.0 },
             time: match name {
                 "night" => world::DAY_SECONDS * 0.7,
                 "sunset" => world::DAY_SECONDS * 0.495,
@@ -231,6 +238,8 @@ fn frame_time(
             ui: &Ui::new(WIDTH, HEIGHT),
             under_water: false,
             night_vision: false,
+            gloom: 0.0,
+            flash: 0.0,
             time: world::MORNING,
         };
         renderer.draw(device, queue, &mut encoder, &target, &scene);
@@ -689,6 +698,49 @@ fn a_dungeon_is_drawn() {
         boxes.furniture(Block::Chest, 0, chest, corner, Light { sky: 0, lamp: 160 });
     }
     render(&device, &queue, &mut renderer, &camera, &boxes, "dungeon");
+}
+
+#[test]
+#[ignore = "needs a graphics card"]
+fn bad_weather_is_drawn() {
+    let (device, queue) = open_gpu();
+    let mut renderer = new_renderer(&device, &queue);
+    let generator = Generator::new(42);
+    let place = generator.spawn() + DVec3::Y * 1.7;
+    let mut terrain = Terrain::new();
+    load(&mut terrain, generator, place);
+    build(&mut terrain, &device, &mut renderer, place);
+    let mut camera = Camera::new(place);
+    camera.turn(2.6, 0.0);
+    // Only the biome decides that snow falls.
+    let mountains = worldgen::Biome::Mountains as u8;
+    for (name, biome, up) in [
+        ("rain", 1, 0.0),
+        ("storm", 1, 0.0),
+        ("snow", mountains, 60.0),
+    ] {
+        let mut weather = Weather::default();
+        (weather.rains, weather.biome) = (true, biome);
+        let eyes = place + DVec3::Y * up;
+        for _ in 0..80 {
+            weather.update(eyes, 0.1);
+        }
+        camera.position = eyes;
+        let mut boxes = Boxes::default();
+        let corner = camera.chunk_corner();
+        let start = Instant::now();
+        let drops = weather.drops(&terrain.world, eyes);
+        let count = drops.len();
+        for (drop, is_snow) in drops {
+            boxes.raindrop(drop, is_snow, corner);
+        }
+        println!("{count} drops of {name} in {:?}", start.elapsed());
+        if name == "storm" {
+            let far = camera.look().as_dvec3().with_y(0.0).normalize() * 70.0;
+            boxes.bolt(place + far, corner);
+        }
+        render(&device, &queue, &mut renderer, &camera, &boxes, name);
+    }
 }
 
 #[test]

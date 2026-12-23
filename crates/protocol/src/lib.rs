@@ -167,6 +167,8 @@ wire! {
         Mode { creative: bool },
         /// Seconds since the sun rose, now and then: clients count alone in between.
         Time { seconds: f64 },
+        Weather { rains: bool, thunders: bool },
+        Lightning { position: DVec3 },
         /// The biome the player is in now, for the music.
         Biome { number: u8 },
         /// What is left of the dragon, up to 255. 0 without one.

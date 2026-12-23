@@ -49,6 +49,10 @@ struct View {
     sun: Vec3,
     /// Nothing is dark with 1.
     night_vision: f32,
+    /// How bad the weather is, and the light of lightning, up to 1.
+    gloom: f32,
+    flash: f32,
+    padding: [f32; 2],
 }
 
 /// What to draw this frame, besides the chunks.
@@ -56,6 +60,9 @@ pub struct Scene<'a> {
     pub camera: &'a Camera,
     pub under_water: bool,
     pub night_vision: bool,
+    /// How bad the weather is, and the light of lightning, up to 1.
+    pub gloom: f32,
+    pub flash: f32,
     /// Seconds since the sun rose.
     pub time: f64,
     pub boxes: &'a Boxes,
@@ -384,6 +391,10 @@ impl Renderer {
             Realm::Overworld => Sky::at(scene.time),
             Realm::Nether | Realm::End => Sky::none(),
         };
+        let (gloom, flash) = match realm {
+            Realm::Overworld => (scene.gloom, scene.flash),
+            Realm::Nether | Realm::End => (0.0, 0.0),
+        };
         let to_shadow = SHADOW_SIZES
             .map(|size| shadow_matrix(sky.light_direction, camera.position, corner, size));
         let view = View {
@@ -402,10 +413,14 @@ impl Renderer {
             daylight: sky.daylight,
             light_direction: sky.light_direction.as_vec3(),
             glow: sky.glow,
-            light_color: sky.light_color,
+            // The clouds hide most of the sun.
+            light_color: sky.light_color * (1.0 - 0.88 * gloom),
             realm: realm as u32,
             sun: sky.sun,
             night_vision: scene.night_vision as u32 as f32,
+            gloom,
+            flash,
+            padding: [0.0; 2],
         };
         self.view.write(queue, &view);
         for (buffer, to_screen) in self.shadows.views.iter().zip(to_shadow) {

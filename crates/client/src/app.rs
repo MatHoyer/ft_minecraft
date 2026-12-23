@@ -125,6 +125,8 @@ impl Screen {
                     boxes: &Boxes::default(),
                     under_water: false,
                     night_vision: false,
+                    gloom: 0.0,
+                    flash: 0.0,
                     time: world::MORNING,
                     ui: &ui,
                 };
@@ -150,6 +152,8 @@ impl Screen {
                     boxes: &boxes,
                     under_water: game.is_under_water(),
                     night_vision: game.has_night_vision(),
+                    gloom: game.weather.gloom,
+                    flash: game.weather.flash(),
                     time: game.time,
                     ui: &ui,
                 };

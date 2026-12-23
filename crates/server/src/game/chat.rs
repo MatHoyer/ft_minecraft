@@ -5,7 +5,7 @@ use world::{Block, DAY_SECONDS, MORNING};
 
 use super::Game;
 
-const HELP: &str = "/mode creative or survival, /time day or night, /give NAME COUNT, /tp PLAYER";
+const HELP: &str = "/mode creative or survival, /time day or night, /weather clear, rain or thunder, /give NAME COUNT, /tp PLAYER";
 
 impl Game {
     pub(super) fn say(&mut self, index: usize, text: &str) {
@@ -65,6 +65,16 @@ impl Game {
                     player.send(ToClient::Time { seconds });
                 }
                 Some(format!("It is {rest}"))
+            }
+            "weather" => {
+                let (rains, thunders) = match rest {
+                    "clear" => (false, false),
+                    "rain" => (true, false),
+                    "thunder" => (true, true),
+                    _ => return None,
+                };
+                self.set_weather(rains, thunders);
+                Some(format!("The weather is now: {rest}"))
             }
             "give" => {
                 let (name, count) = match rest.rsplit_once(' ') {

@@ -13,6 +13,7 @@ mod potions;
 mod shields;
 mod signs;
 mod trees;
+mod weather;
 mod wolves;
 
 use std::collections::{HashMap, HashSet};
@@ -26,7 +27,7 @@ use world::{
     Block, Body, Column, DAY_SECONDS, Effect, Effects, FACINGS, Pool, Power, Realm, Tool,
     VIEW_COLUMNS, World, background_threads, columns_around,
 };
-use worldgen::{ARRIVAL, Biome, City, Dungeon, Generator, Mineshaft, Stronghold};
+use worldgen::{ARRIVAL, Biome, City, Dungeon, Fall, Generator, Mineshaft, Stronghold};
 
 use crate::{
     animals::{Act, Animal, AnimalKind, BLACK_COAT, SIGHT},
@@ -52,6 +53,7 @@ pub use boxes::Boxes;
 use circuits::Circuits;
 use fires::Fires;
 use fishing::Bobber;
+pub use weather::Weather;
 
 /// Columns are big: send only a few at a time, so that the rest isn't late.
 const MAX_WAITING_COLUMNS: usize = 24;
@@ -162,6 +164,7 @@ pub struct Game {
     random: u32,
     /// Seconds since the sun rose.
     time: f64,
+    weather: Weather,
     until_time: f64,
     since_save: f64,
 }
@@ -241,6 +244,7 @@ impl Game {
             herds,
             random: save.seed,
             time: save.load_time(),
+            weather: save.load_weather(),
             until_time: 0.0,
             since_save: 0.0,
             save,
@@ -355,6 +359,7 @@ impl Game {
             creative: player.creative,
         });
         player.send(ToClient::Time { seconds: self.time });
+        player.send(self.weather.message());
         player.send_effects();
         player.send_inventory();
         self.players.push(player);
@@ -1303,7 +1308,7 @@ impl Game {
 
     fn lie_down(&mut self, index: usize, bed: IVec3) {
         const MONSTERS_NEAR: f64 = 8.0;
-        let is_night = world::is_night(self.time);
+        let is_night = world::is_night(self.time) || self.weather.thunders;
         let is_watched = self
             .monsters
             .iter()
@@ -1314,7 +1319,7 @@ impl Game {
         }
         player.home = Some(bed);
         if !is_night {
-            player.tell("You will come back here. You can only sleep at night");
+            player.tell("You will come back here. You can only sleep at night, or during a storm");
         } else if is_watched {
             player.tell("You can't sleep, there are monsters nearby");
         } else {
@@ -1340,6 +1345,9 @@ impl Game {
         if world::is_night(self.time) {
             self.time = SUNRISE;
             self.until_time = 0.0;
+        }
+        if self.weather.rains {
+            self.set_weather(false, false);
         }
         for player in &mut self.players {
             player.asleep = None;
@@ -1930,6 +1938,10 @@ impl Game {
                     }
                     let corner = IVec3::new(column.x, y as i32, column.y) * world::CHUNK_SIZE;
                     let block = chunk.get(local);
+                    if block.is_farmland() && self.is_rained_on(corner + local + IVec3::Y) {
+                        changes.push((corner + local, Block::WetFarmland));
+                        continue;
+                    }
                     if (block.is_sapling() || block == Block::ChorusFlower)
                         && luck.is_multiple_of(14)
                     {
@@ -2073,7 +2085,11 @@ impl Game {
         let mut deeds = Vec::new();
         self.monsters.retain_mut(|monster| {
             let place = monster.body.position.floor().as_ivec3();
-            let is_sunny = !is_night && self.world.sees_sky(place);
+            let is_wet = || {
+                let falls = self.weather.falls_on(&self.world, &self.generator, place);
+                falls != Fall::Nothing
+            };
+            let is_sunny = !is_night && self.world.sees_sky(place) && !is_wet();
             monster.mind_cats(&cats);
             let deed = monster.tick(&self.world, &targets, is_sunny, seconds);
             let is_lost = monster.body.position.y < Realm::VOID;
@@ -2891,7 +2907,8 @@ impl Game {
     /// Monsters stay away from the day and from torches.
     fn is_dark(&self, position: DVec3) -> bool {
         const NEAR: i32 = 8;
-        if !world::is_night(self.time) && self.world.sees_sky(position.floor().as_ivec3()) {
+        let is_day = !world::is_night(self.time) && !self.weather.thunders;
+        if is_day && self.world.sees_sky(position.floor().as_ivec3()) {
             return false;
         }
         let (center, side) = (position.floor().as_ivec3(), 2 * NEAR + 1);
@@ -2956,6 +2973,7 @@ impl Game {
         }
         self.sleep();
         self.pass_time(seconds);
+        self.tick_weather(seconds);
         for player in &mut self.players {
             player.tick(seconds);
         }
@@ -3155,6 +3173,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_time(self.time) {
             log::error!("cannot save the time: {error}");
+        }
+        if let Err(error) = self.save.save_weather(self.weather) {
+            log::error!("cannot save the weather: {error}");
         }
         if let Err(error) = self.save.save_animals(&self.herds, &self.animals) {
             log::error!("cannot save the animals: {error}");

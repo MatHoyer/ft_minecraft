@@ -60,6 +60,7 @@ when you give the world to someone.
 |---|---|
 | `/mode creative`, `/mode survival` | Fly, break at once, never run out of blocks nor get hurt. Or not |
 | `/time day`, `/time night` | Change the time |
+| `/weather clear`, `/weather rain`, `/weather thunder` | Change the weather |
 | `/give oak log 20` | Get something |
 | `/tp Bob` | Go where Bob is |
 

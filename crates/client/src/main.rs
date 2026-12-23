@@ -26,6 +26,7 @@ mod synth;
 mod terrain;
 mod textures;
 mod ui;
+mod weather;
 
 use std::process::ExitCode;
 

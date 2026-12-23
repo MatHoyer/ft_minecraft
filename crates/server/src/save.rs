@@ -13,7 +13,7 @@ use crate::{
     animals::Animal,
     boats::Boat,
     furnaces::Furnace,
-    game::Boxes,
+    game::{Boxes, Weather},
     hunger::{MOST, RESERVE},
     pockets::EMPTY,
     stands::Stand,
@@ -400,6 +400,31 @@ impl Save {
 
     pub fn save_time(&self, seconds: f64) -> io::Result<()> {
         replace_file(&self.folder.join("time"), seconds.to_string().as_bytes())
+    }
+
+    pub fn save_weather(&self, weather: Weather) -> io::Result<()> {
+        let kind = match (weather.rains, weather.thunders) {
+            (false, _) => "clear",
+            (true, false) => "rain",
+            (true, true) => "thunder",
+        };
+        let text = format!("{kind} {}", weather.left);
+        replace_file(&self.folder.join("weather"), text.as_bytes())
+    }
+
+    /// Clear in worlds from before weather existed.
+    pub fn load_weather(&self) -> Weather {
+        let text = fs::read_to_string(self.folder.join("weather")).unwrap_or_default();
+        let read = || {
+            let (kind, left) = text.split_once(' ')?;
+            let left = left.parse().ok().filter(|left: &f64| left.is_finite())?;
+            Some(Weather {
+                rains: kind != "clear",
+                thunders: kind == "thunder",
+                left,
+            })
+        };
+        read().unwrap_or(Weather::clear())
     }
 
     /// Worlds from before days existed don't have it.
