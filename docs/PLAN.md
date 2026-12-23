@@ -134,6 +134,7 @@ Part 6, a richer world:
 80. [x] Knockback, fire, thorns, mending, and powers for fishing rods
 81. [x] Maps of the land around, with friends on them
 82. [x] Dispensers, droppers and note blocks
+83. [x] Barrels, smokers, blast furnaces and campfires
 
 ## Rules
 

@@ -96,6 +96,8 @@ impl Block {
             Bookshelf => Book,
             Melon => MelonSlice,
             LitFurnace => Furnace,
+            LitSmoker => Smoker,
+            LitBlastFurnace => BlastFurnace,
             Cake | Glass | GlassPane | Ice | PackedIce | InfestedStoneBrick | Fire | Spawner
             | Bedrock | Portal | PortalAlongZ | EndFrame | FullEndFrame | EndPortal
             | EndGateway => Air,
@@ -123,10 +125,11 @@ impl Block {
     fn best_tool(self) -> Option<Tool> {
         use Block::*;
         match self.material() {
-            Stone | Cobblestone | MossyCobblestone | Furnace | LitFurnace | Sandstone | RedClay
-            | OrangeClay | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian
-            | Netherrack | NetherBrick | Bricks | Terracotta | Spawner | StoneBrick | EndStone
-            | LapisOre | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
+            _ if self.is_furnace() => Some(Tool::Pickaxe),
+            Stone | Cobblestone | MossyCobblestone | Sandstone | RedClay | OrangeClay
+            | PaleClay | CoalOre | IronOre | GoldOre | DiamondOre | Obsidian | Netherrack
+            | NetherBrick | Bricks | Terracotta | Spawner | StoneBrick | EndStone | LapisOre
+            | RedstoneOre | StonePressurePlate | StoneButton | Piston | StickyPiston
             | IronTrapdoor | EmeraldBlock | LapisBlock | RedstoneBlock | CoalBlock
             | EnchantingTable | IronBlock | GoldBlock | DiamondBlock | Anvil | ChippedAnvil
             | DamagedAnvil | Purpur | BrewingStand | EndStoneBrick | PurpurPillar | ShulkerBox
@@ -136,7 +139,7 @@ impl Block {
             }
             OakLog | JungleLog | SequoiaLog | AcaciaLog | Planks | CraftingTable | Chest | Door
             | Bookshelf | Sign | ChorusPlant | ChorusFlower | Melon | Pumpkin | CarvedPumpkin
-            | JackOLantern | Trapdoor | NoteBlock => Some(Tool::Axe),
+            | JackOLantern | Trapdoor | NoteBlock | Barrel | Campfire => Some(Tool::Axe),
             Dirt | Grass | JungleGrass | SwampGrass | SavannaGrass | Mud | Sand | RedSand
             | Snow | SoulSand | Farmland | WetFarmland | Gravel => Some(Tool::Shovel),
             Cobweb => Some(Tool::Sword),
@@ -206,7 +209,8 @@ impl Block {
         match self.material() {
             Stone | Cobblestone | MossyCobblestone | Sandstone | CoalOre => Some(WoodPickaxe),
             ChippedAnvil | DamagedAnvil => Some(WoodPickaxe),
-            Furnace | LitFurnace | Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
+            _ if self.is_furnace() => Some(WoodPickaxe),
+            Anvil | Purpur | BrewingStand | Hopper => Some(WoodPickaxe),
             NetherQuartzOre | QuartzBlock | Observer | Dispenser | Dropper => Some(WoodPickaxe),
             Lantern | Chain | CoalBlock | RedstoneBlock | IronBars | IronTrapdoor => {
                 Some(WoodPickaxe)
@@ -255,7 +259,12 @@ impl Block {
             && !self.is_portal()
             && !matches!(
                 self,
-                Self::Air | Self::LitFurnace | Self::Fire | Self::Bedrock
+                Self::Air
+                    | Self::LitFurnace
+                    | Self::LitSmoker
+                    | Self::LitBlastFurnace
+                    | Self::Fire
+                    | Self::Bedrock
             )
             && !matches!(self, Self::EndPortal | Self::EndFrame | Self::FullEndFrame)
             && self != Self::EndGateway

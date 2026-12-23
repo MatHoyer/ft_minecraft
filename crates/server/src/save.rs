@@ -308,6 +308,14 @@ impl Save {
         std::iter::from_fn(|| Some((Wire::read(&mut input)?, Wire::read(&mut input)?))).collect()
     }
 
+    pub fn save_campfires(&self, bytes: &[u8]) -> io::Result<()> {
+        replace_file(&self.folder.join("campfires"), bytes)
+    }
+
+    pub fn load_campfires(&self) -> Vec<u8> {
+        fs::read(self.folder.join("campfires")).unwrap_or_default()
+    }
+
     pub fn save_displays(&self, displays: &[Display]) -> io::Result<()> {
         let mut bytes = Vec::new();
         for display in displays {

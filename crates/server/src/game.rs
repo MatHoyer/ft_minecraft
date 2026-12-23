@@ -1,6 +1,7 @@
 mod beacons;
 mod boats;
 mod boxes;
+mod campfires;
 mod carts;
 mod chat;
 mod circuits;
@@ -60,6 +61,7 @@ use crate::{
 };
 
 pub use boxes::Boxes;
+use campfires::Campfires;
 use circuits::Circuits;
 use fires::Fires;
 use fishing::Bobber;
@@ -150,6 +152,7 @@ pub struct Game {
     /// Columns that already got their animals.
     herds: HashSet<IVec2>,
     furnaces: HashMap<IVec3, Furnace>,
+    campfires: Campfires,
     stands: HashMap<IVec3, Stand>,
     chests: HashMap<IVec3, Vec<Stack>>,
     boxes: Boxes,
@@ -244,6 +247,7 @@ impl Game {
             fires: Fires::default(),
             withering: HashMap::new(),
             furnaces: save.load_furnaces(),
+            campfires: Campfires::new(),
             stands: save.load_stands(),
             chests: save.load_chests(),
             boxes: save.load_boxes(),
@@ -277,6 +281,8 @@ impl Game {
         };
         game.load_withers();
         game.load_chest_carts();
+        let campfires = game.save.load_campfires();
+        game.load_campfires(&campfires);
         game
     }
 
@@ -589,6 +595,12 @@ impl Game {
                     player.pockets.window = Window::Hopper(block);
                     self.fill_chest(block);
                     self.show_chest(block);
+                } else if kind.base() == Block::Barrel {
+                    player.pockets.window = Window::Chest(block, None);
+                    self.fill_chest(block);
+                    self.show_chest(block);
+                } else if kind.base() == Block::Campfire {
+                    self.use_campfire(index, block);
                 } else if kind.has_slots() {
                     player.pockets.window = Window::Dispenser(block);
                     self.fill_chest(block);
@@ -1199,7 +1211,11 @@ impl Game {
             // It looks where the player does.
             Block::Observer => vec![(position, block.facing_to(-player.closest_side()))],
             // Toward them.
-            Block::Piston | Block::StickyPiston | Block::Dispenser | Block::Dropper => {
+            Block::Piston
+            | Block::StickyPiston
+            | Block::Dispenser
+            | Block::Dropper
+            | Block::Barrel => {
                 vec![(position, block.facing_to(player.closest_side()))]
             }
             _ => vec![(position, block.facing_to(side))],
@@ -1568,28 +1584,18 @@ impl Game {
                 continue;
             }
             let before = furnace.progress();
-            if furnace.tick(seconds as f32) || furnace.progress() != before {
+            if furnace.tick(block, seconds as f32) || furnace.progress() != before {
                 changes.push(*position);
             }
-            let wanted = if furnace.is_lit() {
-                Block::LitFurnace
-            } else {
-                Block::Furnace
-            };
-            if block != wanted.facing_to(block.facing()) {
+            if block != block.with_fire(furnace.is_lit()) {
                 changes.push(*position);
             }
         }
         for position in changes {
             self.show_furnace(position);
             let is_lit = self.furnaces.get(&position).is_some_and(Furnace::is_lit);
-            let block = if is_lit {
-                Block::LitFurnace
-            } else {
-                Block::Furnace
-            };
             let before = self.world.block(position);
-            let block = block.facing_to(before.facing());
+            let block = before.with_fire(is_lit);
             if before != block {
                 self.set_block(position, block);
             }
@@ -1651,6 +1657,9 @@ impl Game {
         }
         if block != Block::Beacon {
             self.beacons.remove(&position);
+        }
+        if block.base() != Block::Campfire {
+            self.clear_campfire(position);
         }
         if !block.is_sign() {
             self.signs.remove(&position);
@@ -3317,6 +3326,7 @@ impl Game {
             .retain_mut(|item| item.tick(&self.world, seconds));
         self.pick_up_items();
         self.tick_furnaces(seconds);
+        self.tick_campfires(seconds);
         self.tick_hoppers(seconds);
         self.tick_beacons(seconds);
         self.tick_stands(seconds);
@@ -3405,6 +3415,7 @@ impl Game {
             .chain(self.crystals.iter().map(Crystal::entity))
             .chain(self.boats.iter().map(Boat::entity))
             .chain(self.displays.iter().map(Display::entity))
+            .chain(self.meals())
             .chain(self.bobbers.iter().map(Bobber::entity))
             .chain(self.clouds.iter().map(Cloud::entity))
             .collect();
@@ -3569,6 +3580,9 @@ impl Game {
         }
         if let Err(error) = self.save.save_stands(&self.stands) {
             log::error!("cannot save the brewing stands: {error}");
+        }
+        if let Err(error) = self.save.save_campfires(&campfires::write(&self.campfires)) {
+            log::error!("cannot save the campfires: {error}");
         }
         if let Err(error) = self.save.save_furnaces(&self.furnaces) {
             log::error!("cannot save the furnaces: {error}");

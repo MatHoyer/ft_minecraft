@@ -149,6 +149,7 @@ impl Block {
                     | Self::Comparator
                     | Self::RedstoneRepeater
                     | Self::NoteBlock
+                    | Self::Campfire
             )
     }
 
