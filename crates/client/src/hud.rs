@@ -38,6 +38,10 @@ pub enum Window {
     Chest,
     /// With a villager, see `offers`.
     Trade,
+    /// Every block there is, from this row on.
+    Creative {
+        row: usize,
+    },
 }
 
 const FUEL_SLOT: usize = FURNACE_START + 1;
@@ -58,7 +62,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
     let size = match window {
         Window::Inventory => 2,
         Window::Table => 3,
-        Window::Furnace { .. } | Window::Chest | Window::Trade => 0,
+        Window::Furnace { .. } | Window::Chest | Window::Trade | Window::Creative { .. } => 0,
     };
     // The small grid is in the middle of the place of the big one.
     let margin = (3 - size) as f32 * SLOT / 2.0;
@@ -92,6 +96,7 @@ fn places(ui: &Ui, window: Window) -> (f32, f32, Vec<(usize, f32, f32)>) {
             }
             // What can be held is at the bottom.
             0..HAND_SLOTS => (slot as f32, 6.6),
+            _ if matches!(window, Window::Creative { .. }) => return None,
             _ => ((slot % HAND_SLOTS) as f32, (slot / HAND_SLOTS) as f32 + 2.4),
         };
         let shift = if (GRID_START..RESULT_SLOT).contains(&slot) {
@@ -115,8 +120,50 @@ pub fn slot_at(ui: &Ui, window: Window, (x, y): (f32, f32)) -> Option<u8> {
     }
     places
         .into_iter()
-        .find(|(_, left, top)| (*left..left + SLOT).contains(&x) && (*top..top + SLOT).contains(&y))
+        .find(|(_, left, top)| is_in_slot((*left, *top), (x, y)))
         .map(|(slot, ..)| slot as u8)
+}
+
+fn is_in_slot((left, top): (f32, f32), (x, y): (f32, f32)) -> bool {
+    (left..left + SLOT).contains(&x) && (top..top + SLOT).contains(&y)
+}
+
+const INVENTORY_LINK: &str = "Inventory";
+const OFFERED_ROWS: usize = 6;
+
+/// The last row to start from.
+pub fn last_row() -> usize {
+    let count = Block::ALL.iter().filter(|b| b.is_offered()).count();
+    count.div_ceil(HAND_SLOTS).saturating_sub(OFFERED_ROWS)
+}
+
+/// The blocks of the creative screen, and their corners.
+fn offered(left: f32, top: f32, row: usize) -> impl Iterator<Item = (Block, f32, f32)> {
+    let blocks = Block::ALL.into_iter().filter(|block| block.is_offered());
+    let shown = blocks.skip(row * HAND_SLOTS);
+    shown
+        .take(OFFERED_ROWS * HAND_SLOTS)
+        .enumerate()
+        .map(move |(i, block)| {
+            let (column, row) = ((i % HAND_SLOTS) as f32, (i / HAND_SLOTS) as f32);
+            (block, left + 8.0 + column * SLOT, top + 17.0 + row * SLOT)
+        })
+}
+
+/// The block of the creative screen under the mouse.
+pub fn offered_at(ui: &Ui, row: usize, mouse: (f32, f32)) -> Option<Block> {
+    let (left, top, _) = places(ui, Window::Creative { row });
+    let mut blocks = offered(left, top, row);
+    blocks
+        .find(|(_, x, y)| is_in_slot((*x, *y), mouse))
+        .map(|(block, ..)| block)
+}
+
+/// Whether the mouse is on the way from the creative screen to the usual one.
+pub fn is_on_link(ui: &Ui, (x, y): (f32, f32)) -> bool {
+    let (left, top, _) = places(ui, Window::Creative { row: 0 });
+    let right = left + PANEL_WIDTH;
+    (right - 8.0 - text_width(INVENTORY_LINK)..right).contains(&x) && (top..top + 15.0).contains(&y)
 }
 
 pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) {
@@ -131,6 +178,7 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         Window::Chest => "Chest",
         // See `offers`.
         Window::Trade => "",
+        Window::Creative { .. } => "Creative",
     };
     ui.text(left + 8.0, top + 5.0, title, WHITE);
     if let Window::Furnace { fire, done } = window {
@@ -151,7 +199,30 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
     } else if matches!(window, Window::Inventory | Window::Table) {
         ui.text(left + 8.0 + 5.2 * SLOT, top + 23.0 + SLOT, "->", WHITE);
     }
-    ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
+    if let Window::Creative { row } = window {
+        let link = INVENTORY_LINK;
+        ui.text(
+            left + PANEL_WIDTH - 8.0 - text_width(link),
+            top + 5.0,
+            link,
+            GREEN,
+        );
+        for (block, x, y) in offered(left, top, row) {
+            let is_hovered = is_in_slot((x, y), mouse);
+            let light = if is_hovered {
+                [110, 112, 118, 255]
+            } else {
+                DARK
+            };
+            ui.rectangle(x, y, SLOT - 1.0, SLOT - 1.0, light);
+            // Without a number, there is no end to them.
+            let size = if block.is_flat() { 16.0 } else { 12.0 };
+            let margin = (SLOT - 1.0 - size) / 2.0;
+            ui.icon(x + margin, y + margin, size, block);
+        }
+    } else {
+        ui.text(left + 8.0, top + 7.0 + 3.4 * SLOT, "Inventory", WHITE);
+    }
     for (slot, x, y) in places {
         let color = if hovered == Some(slot as u8) {
             [110, 112, 118, 255]
@@ -176,6 +247,10 @@ pub fn pockets(ui: &mut Ui, slots: &[Stack], window: Window, mouse: (f32, f32)) 
         && slot.count > 0
     {
         tooltip(ui, mouse, &slot.title());
+    } else if let Window::Creative { row } = window
+        && let Some(block) = offered_at(ui, row, mouse)
+    {
+        tooltip(ui, mouse, &block.name());
     }
 }
 
@@ -516,6 +591,24 @@ pub fn message(ui: &mut Ui, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_offered_block_can_be_clicked_once() {
+        let ui = Ui::new(1280, 720);
+        let mut found = std::collections::HashSet::new();
+        for row in 0..=last_row() {
+            let (left, top, _) = places(&ui, Window::Creative { row });
+            for (block, x, y) in offered(left, top, row) {
+                let mouse = (x + 5.0, y + 5.0);
+                assert_eq!(offered_at(&ui, row, mouse), Some(block));
+                assert_eq!(slot_at(&ui, Window::Creative { row }, mouse), None);
+                assert!(!is_on_link(&ui, mouse));
+                found.insert(block as u16);
+            }
+        }
+        let all = Block::ALL.iter().filter(|block| block.is_offered());
+        assert_eq!(found.len(), all.count());
+    }
 
     #[test]
     fn hearts_and_food_are_above_the_hand() {

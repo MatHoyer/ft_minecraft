@@ -12,7 +12,7 @@ use wire::wire;
 pub use wire::{Wire, receive, send};
 
 /// Changes when old clients can't talk to new servers anymore.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 pub const DEFAULT_PORT: u16 = 4242;
 /// How often the server sends news, and the client its position.
 pub const TICKS_PER_SECOND: u32 = 20;
@@ -61,6 +61,8 @@ wire! {
         Hold { slot: u8 },
         /// In the inventory screen.
         Click { slot: u8, click: Click },
+        /// In creative mode: as many as fit, one, or straight to the inventory.
+        Pick { block: Block, click: Click },
         /// Opens the screen of a crafting table, a furnace or a chest.
         /// Also opens and closes doors, and sleeps in beds.
         Open { block: IVec3 },
