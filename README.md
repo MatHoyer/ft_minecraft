@@ -92,6 +92,8 @@ When you die, what you had stays there for 5 minutes.
 | Right button with an ender pearl | Throw it, and land where it does |
 | Right button on an animal, with its food | Two fed animals have a young one |
 | Right button on a sheep, with shears | Take its wool |
+| Right button on a pumpkin, with shears | Carve it. On a T of 4 iron blocks, it wakes an iron golem up |
+| Right button on a golem, with an iron ingot | Repair it |
 | Q | Throw one of what you hold |
 | Tab | Show who is connected |
 | F3 | Show or hide the stats |

@@ -1,6 +1,7 @@
 mod chat;
 mod circuits;
 mod fires;
+mod golems;
 mod outer_end;
 mod potions;
 mod trees;
@@ -649,6 +650,11 @@ impl Game {
             let left = player.pockets.give(Stack::new(full, 1));
             player.send_inventory();
             self.throw(index, left);
+        } else if held == Block::Shears && block == Block::Pumpkin {
+            let side = self.players[index].side();
+            self.set_block(position, Block::CarvedPumpkin.facing_to(side));
+            self.drop(Block::PumpkinSeeds, 4, position.as_dvec3());
+            self.use_tool(index, 1);
         } else if held == Block::GlassBottle && block.is_water() {
             let player = &mut self.players[index];
             player.take_from_hand();
@@ -870,6 +876,7 @@ impl Game {
             for (place, block) in parts {
                 self.set_block(place, block);
             }
+            self.wake_golem(position);
             if block == Block::Fire {
                 self.open_portal(position);
             } else if block == Block::Water && Realm::at(position.x) == Realm::Nether {
@@ -1435,6 +1442,10 @@ impl Game {
             if let Some(monster) = self.monsters.iter_mut().find(|m| m.id == target) {
                 monster.hunter = Some(looting);
             }
+            let is_guarded = |animal: &Animal| animal.id == target && animal.kind.has_home();
+            if self.animals.iter().any(is_guarded) {
+                self.anger_golems(self.players[attacker].id, from);
+            }
             self.use_tool(attacker, uses);
             self.strike(target, damage, from);
         }
@@ -1509,8 +1520,10 @@ impl Game {
             ^ self.save.seed;
         let luck = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d) >> 8;
         let villagers = self.generator.villagers(column);
+        let golem = self.generator.golem(column);
         let has_herd = luck.is_multiple_of(HERDS);
-        if !has_herd && villagers.is_empty() || !self.herds.insert(column) {
+        let is_empty = villagers.is_empty() && golem.is_none();
+        if !has_herd && is_empty || !self.herds.insert(column) {
             return;
         }
         for (place, job) in villagers {
@@ -1520,6 +1533,10 @@ impl Game {
                 self.animals
                     .push(Animal::new(id, AnimalKind::with_job(job), place));
             }
+        }
+        if let Some(place) = golem.and_then(|place| self.floor_near(place.as_dvec3())) {
+            let id = self.new_id();
+            self.animals.push(Animal::new(id, AnimalKind::Golem, place));
         }
         if !has_herd {
             return;
@@ -1548,6 +1565,7 @@ impl Game {
             .iter()
             .map(|player| (player.body.position, player.in_hand()))
             .collect();
+        self.guard(seconds);
         let mut acts = Vec::new();
         for index in 0..self.animals.len() {
             let animal = &self.animals[index];
@@ -1579,7 +1597,7 @@ impl Game {
     fn goal(&self, animal: &Animal, lures: &[(DVec3, Block)]) -> Option<DVec3> {
         const FAR_FROM_HOME: f64 = 14.0;
         let position = animal.body.position;
-        if animal.kind.job().is_some() {
+        if animal.kind.has_home() {
             return Some(animal.home).filter(|home| home.distance(position) > FAR_FROM_HOME);
         }
         let food = lures.iter().filter(|(_, held)| *held == animal.kind.food());

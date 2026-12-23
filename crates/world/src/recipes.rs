@@ -95,6 +95,8 @@ pub const RECIPES: &[Recipe] = &[
     recipe(1, Block::GoldenCarrot, &["nnn", "nKn", "nnn"]),
     recipe(1, Block::Melon, &["NNN", "NNN", "NNN"]),
     recipe(1, Block::MelonSeeds, &["N"]),
+    recipe(4, Block::PumpkinSeeds, &["U"]),
+    recipe(1, Block::JackOLantern, &["F", "Z"]),
     recipe(1, Block::EndCrystal, &["hhh", "hEh", "hTh"]),
     recipe(4, Block::Purpur, &["xx", "xx"]),
     recipe(1, Block::Shears, &[" I", "I "]),
@@ -147,6 +149,9 @@ fn matches(letter: u8, block: Block) -> bool {
         b'k' => block == SpiderEye,
         b'M' => block == BrownMushroom,
         b'N' => block == MelonSlice,
+        b'U' => block == Pumpkin,
+        b'F' => block == CarvedPumpkin,
+        b'Z' => block == Torch,
         b'K' => block == Carrot,
         b'E' => block == EyeOfEnder,
         b'T' => block == GhastTear,
@@ -248,6 +253,7 @@ mod tests {
             ChorusFruit,
             SpiderEye,
             Carrot,
+            CarvedPumpkin,
         ];
         for _ in 0..10 {
             for block in Block::ALL.into_iter().filter(|block| block.is_natural()) {

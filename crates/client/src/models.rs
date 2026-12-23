@@ -620,6 +620,35 @@ impl Boxes {
                 self.block(place, *block, 0.25, light);
             }
             EntityKind::Animal {
+                species: Species::Golem {},
+                ..
+            } => {
+                let hide = look(Skin::GolemHide, Skin::GolemHide);
+                limb(-0.24, 1.0, 0.0, step * 0.7, 0.17, 1.0, hide);
+                limb(0.24, 1.0, 0.0, step * -0.7, 0.17, 1.0, hide);
+                // Long arms, both up when it hits.
+                limb(-0.74, 2.1, 0.0, step * -0.5 + hit * 2.2, 0.15, 1.6, hide);
+                limb(0.74, 2.1, 0.0, step * 0.5 + hit * 2.2, 0.15, 1.6, hide);
+                let mut part = |min: [f32; 3], max: [f32; 3], look| {
+                    self.part(feet, min.into(), max.into(), look);
+                };
+                part([-0.36, 1.0, -0.2], [0.36, 1.35, 0.2], hide);
+                part([-0.6, 1.35, -0.32], [0.6, 2.15, 0.32], hide);
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, 2.1, -0.16)) * head;
+                self.part(
+                    neck,
+                    Vec3::new(-0.25, 0.0, -0.25),
+                    Vec3::new(0.25, 0.6, 0.25),
+                    look(Skin::GolemFace, Skin::GolemHide),
+                );
+                self.part(
+                    neck,
+                    Vec3::new(-0.06, 0.04, -0.37),
+                    Vec3::new(0.06, 0.28, -0.25),
+                    hide,
+                );
+            }
+            EntityKind::Animal {
                 species: Species::Villager { job },
                 ..
             } => {
