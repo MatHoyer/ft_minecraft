@@ -297,6 +297,7 @@ dependencies = [
  "wgpu",
  "winit",
  "world",
+ "worldgen",
 ]
 
 [[package]]
@@ -2628,6 +2629,14 @@ name = "world"
 version = "0.1.0"
 dependencies = [
  "glam",
+]
+
+[[package]]
+name = "worldgen"
+version = "0.1.0"
+dependencies = [
+ "glam",
+ "world",
 ]
 
 [[package]]

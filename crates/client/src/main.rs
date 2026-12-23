@@ -1,8 +1,12 @@
 mod app;
 mod camera;
 mod chunks;
+mod frustum;
 mod gpu;
 mod mesh;
+#[cfg(test)]
+mod render_tests;
+mod terrain;
 mod textures;
 
 use std::process::ExitCode;

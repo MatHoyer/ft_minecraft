@@ -26,5 +26,5 @@ cargo run --release
 
 ```sh
 cargo test                        # no graphics card needed
-cargo test -- --include-ignored   # also draws a block and checks the pixels
+cargo test -- --include-ignored   # also draws the world and checks the pixels
 ```

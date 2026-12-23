@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use glam::{DVec3, IVec3, Vec3};
+use glam::{DVec3, Vec3};
 use winit::{
     application::ApplicationHandler,
     event::{DeviceEvent, DeviceId, ElementState, KeyEvent, MouseButton, WindowEvent},
@@ -14,10 +14,9 @@ use winit::{
     window::{CursorGrabMode, Fullscreen, Window, WindowId},
 };
 
-use world::{Block, CHUNK_SIZE, Chunk, World};
+use crate::{camera::Camera, chunks::Chunks, gpu::Gpu, terrain::Terrain};
 
-use crate::{camera::Camera, chunks::Chunks, gpu::Gpu};
-
+const SEED: u32 = 42;
 /// Cubes per second, from the ft_vox subject.
 const SPEED: f32 = 1.0;
 const FAST_MULTIPLIER: f32 = 20.0;
@@ -45,6 +44,7 @@ struct Game {
     window: Arc<Window>,
     gpu: Gpu,
     chunks: Chunks,
+    terrain: Terrain,
     camera: Camera,
     /// Physical positions, so WASD is ZQSD on an AZERTY keyboard.
     held_keys: HashSet<KeyCode>,
@@ -59,17 +59,14 @@ impl Game {
             .with_inner_size(winit::dpi::PhysicalSize::new(1920, 1080));
         let window = Arc::new(event_loop.create_window(attributes)?);
         let gpu = Gpu::new(window.clone())?;
-        let mut chunks = Chunks::new(&gpu.device, &gpu.queue, gpu.config.format);
-        let world = placeholder_world();
-        for position in world.chunks.keys() {
-            chunks.update(&gpu.device, &world, *position);
-        }
+        let chunks = Chunks::new(&gpu.device, &gpu.queue, gpu.config.format);
         window.request_redraw();
         Ok(Self {
             window,
             gpu,
             chunks,
-            camera: Camera::new(DVec3::new(0.5, 50.0, 60.0)),
+            terrain: Terrain::new(SEED),
+            camera: Camera::new(DVec3::new(0.5, 120.0, 0.5)),
             held_keys: HashSet::new(),
             mouse_captured: false,
             last_frame: Instant::now(),
@@ -81,6 +78,8 @@ impl Game {
         self.last_frame = Instant::now();
         self.move_camera(elapsed.as_secs_f32());
 
+        self.terrain
+            .update(&self.gpu.device, &mut self.chunks, self.camera.position);
         self.chunks
             .look_from(&self.gpu.queue, &self.camera, self.gpu.aspect());
         if !self.gpu.draw(&self.window, |pass| self.chunks.draw(pass)) {
@@ -141,34 +140,6 @@ impl Game {
         self.window.set_cursor_visible(!capture);
         self.mouse_captured = capture;
     }
-}
-
-/// Small hills. Placeholder until the terrain generator.
-fn placeholder_world() -> World {
-    let mut world = World::default();
-    for (x, y, z) in (-4..4).flat_map(|x| (0..2).flat_map(move |y| (-4..4).map(move |z| (x, y, z))))
-    {
-        let position = IVec3::new(x, y, z);
-        let mut chunk = Chunk::empty();
-        for x in 0..CHUNK_SIZE {
-            for z in 0..CHUNK_SIZE {
-                let column = position * CHUNK_SIZE + IVec3::new(x, 0, z);
-                let hills = (column.x as f32 / 13.0).sin() + (column.z as f32 / 17.0).cos();
-                let ground = 32 + (hills * 6.0) as i32;
-                for y in 0..CHUNK_SIZE {
-                    let block = match ground - (column.y + y) {
-                        ..0 => Block::Air,
-                        0 => Block::Grass,
-                        1..4 => Block::Dirt,
-                        _ => Block::Stone,
-                    };
-                    chunk.set(IVec3::new(x, y, z), block);
-                }
-            }
-        }
-        world.chunks.insert(position, chunk);
-    }
-    world
 }
 
 impl ApplicationHandler for App {

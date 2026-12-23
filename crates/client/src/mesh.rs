@@ -1,5 +1,5 @@
 use glam::IVec3;
-use world::{Block, CHUNK_SIZE, World};
+use world::{Block, CHUNK_SIZE, Chunk, World};
 
 use crate::textures::Texture;
 
@@ -48,15 +48,20 @@ const fn face(out: IVec3, right: IVec3, up: IVec3, light: u8) -> Face {
 /// of a triangle to skip.
 pub fn chunk_mesh(world: &World, chunk_position: IVec3) -> Vec<Vertex> {
     let mut vertices = Vec::new();
-    let Some(chunk) = world.chunks.get(&chunk_position) else {
+    let Some(chunk) = world.chunk(chunk_position) else {
         return vertices;
     };
+    if chunk.is_only(Block::Air) {
+        return vertices;
+    }
     let origin = chunk_position * CHUNK_SIZE;
     // Looking in our own chunk first avoids a slow map lookup per neighbour.
     let block_at = |local| {
-        chunk
-            .get(local)
-            .unwrap_or_else(|| world.block(origin + local))
+        if Chunk::contains(local) {
+            chunk.get(local)
+        } else {
+            world.block(origin + local)
+        }
     };
     for y in 0..CHUNK_SIZE {
         for z in 0..CHUNK_SIZE {
@@ -95,25 +100,25 @@ fn add_face(vertices: &mut Vec<Vertex>, local: IVec3, block: Block, face: &Face)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use glam::IVec2;
     use glam::Vec3;
-    use world::Chunk;
+    use std::sync::Arc;
 
-    fn face_count(world: &World, chunk: IVec3) -> usize {
-        chunk_mesh(world, chunk).len() / 4
-    }
-
-    fn chunk_with(block: IVec3) -> Chunk {
-        let mut chunk = Chunk::empty();
-        chunk.set(block, Block::Stone);
-        chunk
+    fn world_with(blocks: impl IntoIterator<Item = IVec3>) -> World {
+        let mut world = World::default();
+        for x in -1..1 {
+            let air = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+            world.columns.insert(IVec2::new(x, 0), air);
+        }
+        for position in blocks {
+            assert!(world.set_block(position, Block::Stone));
+        }
+        world
     }
 
     #[test]
     fn every_face_of_a_lone_block_faces_outward() {
-        let mut world = World::default();
-        world
-            .chunks
-            .insert(IVec3::ZERO, chunk_with(IVec3::splat(31)));
+        let world = world_with([IVec3::splat(31)]);
         let vertices = chunk_mesh(&world, IVec3::ZERO);
         assert_eq!(vertices.len(), 6 * 4);
         for corners in vertices.chunks(4) {
@@ -127,24 +132,15 @@ mod tests {
 
     #[test]
     fn faces_between_two_chunks_are_hidden() {
-        let mut world = World::default();
-        world
-            .chunks
-            .insert(IVec3::NEG_X, chunk_with(IVec3::new(31, 0, 0)));
-        world.chunks.insert(IVec3::ZERO, chunk_with(IVec3::ZERO));
-        assert_eq!(face_count(&world, IVec3::NEG_X), 5);
-        assert_eq!(face_count(&world, IVec3::ZERO), 5);
+        let world = world_with([IVec3::new(-1, 5, 0), IVec3::new(0, 5, 0)]);
+        assert_eq!(chunk_mesh(&world, IVec3::NEG_X).len() / 4, 5);
+        assert_eq!(chunk_mesh(&world, IVec3::ZERO).len() / 4, 5);
     }
 
     #[test]
     fn a_full_chunk_only_shows_its_outside() {
-        let mut chunk = Chunk::empty();
-        for i in 0..CHUNK_SIZE.pow(3) {
-            let local = IVec3::new(i % 32, i / 32 % 32, i / 1024);
-            chunk.set(local, Block::Stone);
-        }
-        let mut world = World::default();
-        world.chunks.insert(IVec3::ZERO, chunk);
-        assert_eq!(face_count(&world, IVec3::ZERO), 6 * 32 * 32);
+        let blocks = (0..CHUNK_SIZE.pow(3)).map(|i| IVec3::new(i % 32, 32 + i / 32 % 32, i / 1024));
+        let world = world_with(blocks);
+        assert_eq!(chunk_mesh(&world, IVec3::Y).len() / 4, 6 * 32 * 32);
     }
 }

@@ -12,3 +12,4 @@ pollster = "1.0.3"
 wgpu = "31.0.1"
 winit = "0.30"
 world = { path = "../world" }
+worldgen = { path = "../worldgen" }
