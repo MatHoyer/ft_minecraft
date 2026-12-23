@@ -927,6 +927,75 @@ impl Boxes {
                 );
             }
             EntityKind::Animal {
+                species:
+                    Species::Wolf {
+                        tame,
+                        sitting,
+                        angry,
+                        collar,
+                        health,
+                    },
+                ..
+            } => {
+                let hide = look(Skin::WolfHide, Skin::WolfHide);
+                let face = if *angry {
+                    Skin::AngryWolfFace
+                } else {
+                    Skin::WolfFace
+                };
+                for (x, z) in [(-0.12, -0.28), (0.12, -0.28), (-0.12, 0.3), (0.12, 0.3)] {
+                    let angle = if x * z > 0.0 { step } else { -step };
+                    match (sitting, z > 0.0) {
+                        (true, true) => limb(x, 0.08, 0.34, 1.5, 0.075, 0.4, hide),
+                        _ => limb(x, 0.46, z, angle, 0.07, 0.46, hide),
+                    }
+                }
+                // Sits on the back of it, the chest up.
+                let lean = if *sitting { 0.62 } else { 0.0 };
+                let hips = Vec3::new(0.0, if *sitting { 0.2 } else { 0.56 }, 0.36);
+                let body = feet * Mat4::from_translation(hips) * Mat4::from_rotation_x(lean);
+                let mut bit = |place, min: [f32; 3], max: [f32; 3], look| {
+                    self.part(place, min.into(), max.into(), look);
+                };
+                bit(body, [-0.17, -0.15, -0.5], [0.17, 0.17, 0.04], hide);
+                bit(body, [-0.22, -0.18, -0.82], [0.22, 0.22, -0.44], hide);
+                // Low when it is hurt.
+                let droop = if *tame {
+                    *health as f32 / 20.0 * 1.3
+                } else {
+                    0.5
+                };
+                let tail = body
+                    * Mat4::from_translation(Vec3::new(0.0, 0.1, 0.02))
+                    * Mat4::from_rotation_x(-0.35 - droop);
+                bit(tail, [-0.05, -0.45, -0.05], [0.05, 0.0, 0.05], hide);
+                let height = if *sitting { 0.86 } else { 0.68 };
+                let front = if *sitting { -0.32 } else { -0.44 };
+                let neck = feet * Mat4::from_translation(Vec3::new(0.0, height, front)) * head;
+                let front = look(face, Skin::WolfHide);
+                bit(neck, [-0.17, -0.12, -0.3], [0.17, 0.2, 0.02], front);
+                bit(neck, [-0.08, -0.11, -0.52], [0.08, 0.03, -0.3], hide);
+                bit(
+                    neck,
+                    [-0.035, -0.01, -0.535],
+                    [0.035, 0.04, -0.47],
+                    plain([40; 3]),
+                );
+                for x in [-0.15, 0.05] {
+                    bit(neck, [x, 0.2, -0.12], [x + 0.1, 0.33, -0.06], hide);
+                }
+                if let Some(color) = COLORS.get(*collar as usize).filter(|_| *tame) {
+                    let layer = block_layer(color.wool, IVec3::Y);
+                    let band = Look {
+                        front: layer,
+                        rest: layer,
+                        tint,
+                        light,
+                    };
+                    bit(body, [-0.24, -0.2, -0.76], [0.24, 0.24, -0.66], band);
+                }
+            }
+            EntityKind::Animal {
                 species: Species::Chicken {},
                 ..
             } => {

@@ -395,6 +395,16 @@ fn creatures_and_broken_blocks_are_drawn() {
         young,
         loving: young,
     };
+    let wolf = |tame, sitting| {
+        let species = Species::Wolf {
+            tame,
+            sitting,
+            angry: !tame,
+            collar: Block::RedWool.color().unwrap() as u8,
+            health: 20,
+        };
+        animal(species, false)
+    };
     let kinds = [
         EntityKind::Player {
             hidden: false,
@@ -425,17 +435,25 @@ fn creatures_and_broken_blocks_are_drawn() {
         EntityKind::Slime { size: 2 },
         EntityKind::Enderman { angry: true },
         EntityKind::Arrow {},
+        wolf(false, false),
+        wolf(true, true),
+        wolf(true, false),
     ];
     let entity = |(i, kind): (usize, &EntityKind), moved: f64| Entity {
         id: i as u32,
         kind: kind.clone(),
         // The last ones behind the others.
         position: spawn
-            + DVec3::new(
-                (i % 8) as f64 * 1.15 - 3.6 + (i / 8) as f64 * 1.8,
-                (i / 8) as f64 * 0.01 + (i / 11) as f64,
-                -4.0 - (i / 8) as f64 * 2.5 + moved,
-            ),
+            + if i < 16 {
+                DVec3::new(
+                    (i % 8) as f64 * 1.15 - 3.6 + (i / 8) as f64 * 1.8,
+                    (i / 8) as f64 * 0.01 + (i / 11) as f64,
+                    -4.0 - (i / 8) as f64 * 2.5 + moved,
+                )
+            } else {
+                // The wolves, closer.
+                DVec3::new((i - 16) as f64 * 0.9 - 2.0, 0.0, -2.0 + moved)
+            },
         yaw: 2.7,
         pitch: 0.0,
         swings: 0,

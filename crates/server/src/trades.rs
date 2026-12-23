@@ -47,7 +47,8 @@ fn trades(kind: AnimalKind) -> &'static [Trade] {
         | AnimalKind::Cow
         | AnimalKind::Pig
         | AnimalKind::Chicken
-        | AnimalKind::Golem => &[],
+        | AnimalKind::Golem
+        | AnimalKind::Wolf => &[],
     }
 }
 
