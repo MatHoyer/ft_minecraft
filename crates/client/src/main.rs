@@ -1,7 +1,9 @@
 mod app;
 mod camera;
-mod cube;
+mod chunks;
 mod gpu;
+mod mesh;
+mod textures;
 
 use std::process::ExitCode;
 

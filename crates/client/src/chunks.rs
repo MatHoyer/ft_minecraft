@@ -1,43 +1,66 @@
-use glam::{Mat4, Vec3};
+use std::collections::HashMap;
+
+use glam::IVec3;
 use wgpu::util::DeviceExt;
+use world::{CHUNK_SIZE, CHUNK_VOLUME, World};
 
-use crate::gpu::DEPTH_FORMAT;
+use crate::{
+    camera::Camera,
+    gpu::DEPTH_FORMAT,
+    mesh::{Vertex, chunk_mesh},
+    textures::create_texture_array,
+};
 
-const TEXTURE_SIZE: u32 = 16;
+/// Reached when every other block is air, like a 3D checkerboard.
+const MAX_FACES_PER_CHUNK: u32 = CHUNK_VOLUME as u32 / 2 * 6;
 
+/// Same layout as `View` in the shader.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct Vertex {
-    position: [f32; 3],
-    uv: [f32; 2],
-    light: f32,
+struct View {
+    to_screen: [f32; 16],
+    camera_chunk: [i32; 3],
+    padding: i32,
 }
 
-/// One textured cube, from (0, 0, 0) to (1, 1, 1).
-pub struct Cube {
+/// Draws the chunks of the world.
+pub struct Chunks {
     pipeline: wgpu::RenderPipeline,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    index_count: u32,
-    to_screen: wgpu::Buffer,
+    view: wgpu::Buffer,
     bindings: wgpu::BindGroup,
+    /// Every face is 2 triangles over 4 corners, so all chunks share these.
+    indices: wgpu::Buffer,
+    meshes: HashMap<IVec3, GpuMesh>,
 }
 
-impl Cube {
+struct GpuMesh {
+    vertices: wgpu::Buffer,
+    chunk_position: wgpu::Buffer,
+    index_count: u32,
+}
+
+impl Chunks {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("cube.wgsl"));
+        let shader = device.create_shader_module(wgpu::include_wgsl!("chunks.wgsl"));
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cube"),
+            label: Some("chunks"),
             layout: None,
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
-                })],
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<Vertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Uint8x4, 1 => Unorm8x4],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: size_of::<IVec3>() as u64,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &wgpu::vertex_attr_array![2 => Sint32x3],
+                    }),
+                ],
             },
             primitive: wgpu::PrimitiveState {
                 cull_mode: Some(wgpu::Face::Back),
@@ -61,27 +84,26 @@ impl Cube {
             cache: None,
         });
 
-        let (vertices, indices) = cube_mesh();
-        let to_screen = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("to_screen"),
-            size: size_of::<Mat4>() as u64,
+        let view = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("view"),
+            size: size_of::<View>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let texture = create_dirt_texture(device, queue).create_view(&Default::default());
+        let textures = create_texture_array(device, queue);
         // Default sampler = nearest pixel: keeps the blocky look.
         let sampler = device.create_sampler(&Default::default());
         let bindings = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cube"),
+            label: Some("chunks"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: to_screen.as_entire_binding(),
+                    resource: view.as_entire_binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&texture),
+                    resource: wgpu::BindingResource::TextureView(&textures),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -90,121 +112,84 @@ impl Cube {
             ],
         });
 
+        let indices: Vec<u32> = (0..MAX_FACES_PER_CHUNK)
+            .flat_map(|face| [0, 1, 2, 0, 2, 3].map(|corner| face * 4 + corner))
+            .collect();
+
         Self {
-            vertices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cube vertices"),
-                contents: bytemuck::cast_slice(&vertices),
-                usage: wgpu::BufferUsages::VERTEX,
-            }),
+            pipeline,
+            view,
+            bindings,
             indices: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cube indices"),
+                label: Some("face indices"),
                 contents: bytemuck::cast_slice(&indices),
                 usage: wgpu::BufferUsages::INDEX,
             }),
-            index_count: indices.len() as u32,
-            pipeline,
-            to_screen,
-            bindings,
+            meshes: HashMap::new(),
         }
     }
 
-    pub fn place(&self, queue: &wgpu::Queue, to_screen: Mat4) {
-        queue.write_buffer(
-            &self.to_screen,
-            0,
-            bytemuck::cast_slice(&to_screen.to_cols_array()),
-        );
+    /// Call when a chunk appears, disappears or changes, and for its neighbours:
+    /// their border faces depend on it.
+    pub fn update(&mut self, device: &wgpu::Device, world: &World, chunk_position: IVec3) {
+        let vertices = chunk_mesh(world, chunk_position);
+        if vertices.is_empty() {
+            self.meshes.remove(&chunk_position);
+            return;
+        }
+        let buffer = |label, contents| {
+            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some(label),
+                contents,
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+        };
+        let mesh = GpuMesh {
+            vertices: buffer("chunk vertices", bytemuck::cast_slice(&vertices)),
+            chunk_position: buffer(
+                "chunk position",
+                bytemuck::cast_slice(&chunk_position.to_array()),
+            ),
+            index_count: vertices.len() as u32 / 4 * 6,
+        };
+        self.meshes.insert(chunk_position, mesh);
+    }
+
+    pub fn look_from(&self, queue: &wgpu::Queue, camera: &Camera, aspect: f32) {
+        let size = CHUNK_SIZE as f64;
+        let chunk = (camera.position / size).floor();
+        let to_screen = camera.matrix_for(chunk * size, aspect);
+        let view = View {
+            to_screen: to_screen.to_cols_array(),
+            camera_chunk: chunk.as_ivec3().to_array(),
+            padding: 0,
+        };
+        queue.write_buffer(&self.view, 0, bytemuck::bytes_of(&view));
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bindings, &[]);
-        pass.set_vertex_buffer(0, self.vertices.slice(..));
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(0..self.index_count, 0, 0..1);
-    }
-}
-
-/// 4 corners and 2 triangles per face. Corners go counter-clockwise seen from
-/// outside: that is how the GPU knows which side of a triangle to skip.
-fn cube_mesh() -> (Vec<Vertex>, Vec<u16>) {
-    // (outward direction, texture right, texture up, light)
-    let faces = [
-        (Vec3::Y, Vec3::X, Vec3::NEG_Z, 1.0),
-        (Vec3::NEG_Y, Vec3::X, Vec3::Z, 0.4),
-        (Vec3::X, Vec3::NEG_Z, Vec3::Y, 0.6),
-        (Vec3::NEG_X, Vec3::Z, Vec3::Y, 0.6),
-        (Vec3::Z, Vec3::X, Vec3::Y, 0.8),
-        (Vec3::NEG_Z, Vec3::NEG_X, Vec3::Y, 0.8),
-    ];
-    let mut vertices = Vec::with_capacity(24);
-    let mut indices = Vec::with_capacity(36);
-    for (out, right, up, light) in faces {
-        let first = vertices.len() as u16;
-        for (u, v) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
-            let position =
-                Vec3::splat(0.5) + (out + right * (2.0 * u - 1.0) + up * (2.0 * v - 1.0)) / 2.0;
-            vertices.push(Vertex {
-                position: position.to_array(),
-                uv: [u, 1.0 - v],
-                light,
-            });
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for mesh in self.meshes.values() {
+            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+            pass.set_vertex_buffer(1, mesh.chunk_position.slice(..));
+            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
         }
-        indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
     }
-    (vertices, indices)
-}
-
-/// Brown pixels of varying brightness. Placeholder until real block textures.
-fn create_dirt_texture(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Texture {
-    let pixels: Vec<u8> = (0..TEXTURE_SIZE * TEXTURE_SIZE)
-        .flat_map(|i| {
-            let shade = (i.wrapping_mul(2_654_435_761) >> 27) as u8;
-            [118 + shade, 80 + shade, 50 + shade, 255]
-        })
-        .collect();
-    device.create_texture_with_data(
-        queue,
-        &wgpu::TextureDescriptor {
-            label: Some("dirt"),
-            size: wgpu::Extent3d {
-                width: TEXTURE_SIZE,
-                height: TEXTURE_SIZE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8UnormSrgb,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        },
-        Default::default(),
-        &pixels,
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{camera::Camera, gpu};
+    use crate::gpu;
     use glam::DVec3;
-
-    #[test]
-    fn every_triangle_faces_outward() {
-        let (vertices, indices) = cube_mesh();
-        for triangle in indices.chunks(3) {
-            let [a, b, c] = [0, 1, 2].map(|i| Vec3::from(vertices[triangle[i] as usize].position));
-            let outward = (a + b + c) / 3.0 - Vec3::splat(0.5);
-            assert!((b - a).cross(c - a).dot(outward) > 0.0);
-        }
-    }
+    use world::{Block, Chunk};
 
     /// Draws into an image instead of a window, then reads the pixels back.
     #[test]
     #[ignore = "needs a graphics card"]
-    fn cube_is_visible_in_front_of_the_camera() {
+    fn block_is_visible_in_front_of_the_camera() {
         const SIZE: u32 = 256;
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -235,12 +220,21 @@ mod tests {
             mapped_at_creation: false,
         });
 
-        let mut camera = Camera::new(DVec3::new(-0.7, 1.8, 2.2));
+        // As far as the world goes, and with the camera in another chunk.
+        let chunk_position = IVec3::new(156_000, 2, -156_000);
+        let corner = (chunk_position * CHUNK_SIZE).as_dvec3();
+        let mut camera = Camera::new(corner + DVec3::new(-0.7, 1.8, 2.2));
         camera.turn(0.6, -0.6);
-        let cube = Cube::new(&device, &queue, format);
-        cube.place(&queue, camera.matrix_for(DVec3::ZERO, 1.0));
+        let mut chunk = Chunk::empty();
+        chunk.set(IVec3::ZERO, Block::Grass);
+        let mut world = World::default();
+        world.chunks.insert(chunk_position, chunk);
+
+        let mut chunks = Chunks::new(&device, &queue, format);
+        chunks.update(&device, &world, chunk_position);
+        chunks.look_from(&queue, &camera, 1.0);
         let mut encoder = device.create_command_encoder(&Default::default());
-        cube.draw(&mut gpu::begin_pass(
+        chunks.draw(&mut gpu::begin_pass(
             &mut encoder,
             &image.create_view(&Default::default()),
             &gpu::create_depth(&device, SIZE, SIZE),
@@ -269,11 +263,11 @@ mod tests {
             let ppm = format!("P6 {SIZE} {SIZE} 255\n").into_bytes();
             std::fs::write(path, ppm.into_iter().chain(rgb).collect::<Vec<_>>()).unwrap();
         }
-        let is_brown = |x: u32, y: u32| {
+        let is_block = |x: u32, y: u32| {
             let i = ((y * SIZE + x) * 4) as usize;
-            data[i] > data[i + 2]
+            data[i + 1] > data[i + 2]
         };
-        assert!(is_brown(SIZE / 2, SIZE / 2), "cube missing");
-        assert!(!is_brown(2, 2), "sky missing");
+        assert!(is_block(SIZE / 2, SIZE / 2), "block missing");
+        assert!(!is_block(2, 2), "sky missing");
     }
 }

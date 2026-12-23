@@ -13,6 +13,7 @@ clean enough to go further than the subject.
 | Solo | Local server inside the game | Same rules and same code as multiplayer |
 | Positions | `f64`, drawn relative to the camera | `f32` is only precise to half a cube at 5 million |
 | World size | 5 million cubes per axis | Strictest reading of "5,000,000 cubes on the XZ plane" |
+| Chunk size | 32x32x32 cubes | Few enough to draw one by one, small enough to rebuild one quickly |
 | Terrain noise | Written by us | Libraries are forbidden for generation |
 
 ## Crates
@@ -30,7 +31,7 @@ Each one is created when a step first needs it.
 Part 1, the ft_vox base:
 
 1. [x] Window, textured cube, camera
-2. [ ] Chunks: store cubes, draw only visible faces
+2. [x] Chunks: store cubes, draw only visible faces
 3. [ ] Generated terrain, background loading, frustum culling, 260-cube view
 4. [ ] Caves, sky, start in fullscreen, on-screen stats
 
