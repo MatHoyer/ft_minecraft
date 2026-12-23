@@ -228,9 +228,11 @@ fn add_shaped(
             };
             // Its side is what it looks like in hand.
             let side = match material.base() {
-                Block::Anvil | Block::ChorusPlant | Block::ChorusFlower | Block::BrewingStand => {
-                    IVec3::Y
-                }
+                Block::Anvil
+                | Block::ChorusPlant
+                | Block::ChorusFlower
+                | Block::BrewingStand
+                | Block::EndRod => IVec3::Y,
                 _ => face.out,
             };
             let (texture, layer_and_face) = pack(block_layer(material, side), index as u8);

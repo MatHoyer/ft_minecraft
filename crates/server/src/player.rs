@@ -77,6 +77,9 @@ pub struct Player {
     pub biome: Option<Biome>,
     pub creative: bool,
     pub effects: Effects,
+    pub gliding: bool,
+    /// Seconds in the air since the wings last wore out.
+    until_worn: f64,
     /// Can use commands.
     pub is_operator: bool,
     /// The connection is dead: remove them.
@@ -117,6 +120,8 @@ impl Player {
             biome: None,
             creative: saved.creative,
             effects: saved.effects,
+            gliding: false,
+            until_worn: 1.0,
             is_operator: false,
             gone: false,
         }
@@ -132,8 +137,17 @@ impl Player {
         if self.effects.pass(seconds as f32) {
             self.send_effects();
         }
+        self.gliding &= self.pockets.wings().is_some();
         if self.creative {
             return;
+        }
+        if self.gliding {
+            self.until_worn -= seconds;
+            if self.until_worn <= 0.0 {
+                self.until_worn = 1.0;
+                self.pockets.wear_wings_down();
+                self.send_inventory();
+            }
         }
         if won > 0 {
             self.heal(won);
@@ -383,6 +397,7 @@ impl Player {
             id: self.id,
             kind: EntityKind::Player {
                 held: self.in_hand(),
+                gliding: self.gliding,
                 hidden: self.effects.level(Effect::Invisibility) > 0,
                 armor: Armor {
                     helmet,

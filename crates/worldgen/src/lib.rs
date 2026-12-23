@@ -1,4 +1,5 @@
 mod biome;
+mod city;
 mod end;
 mod features;
 mod nether;
@@ -10,6 +11,7 @@ use glam::{DVec3, IVec2, IVec3};
 use world::{Block, CHUNK_SIZE, Column, Realm, SEA_LEVEL, WORLD_HEIGHT};
 
 pub use biome::{Biome, Surface};
+pub use city::City;
 pub use end::{ARRIVAL, GATEWAYS, exit, exit_portal, gateway, landing, pillars};
 use features::Draft;
 pub use features::tree;
@@ -96,6 +98,9 @@ impl Generator {
             }
             Realm::End => {
                 end::fill(self.seed, &mut draft);
+                if let Some(city) = City::near(self.seed, position) {
+                    city.draw(&mut draft);
+                }
                 return draft.finish();
             }
         }
@@ -580,6 +585,58 @@ mod tests {
             assert!(world.is_held(place), "it floats at {place}");
         }
         assert!(stems > 20 && flowers > 3, "{stems} {flowers}");
+    }
+
+    #[test]
+    fn cities_can_be_climbed_and_some_have_a_ship() {
+        let middle = IVec2::new((Realm::End.center() + 3000) / CHUNK_SIZE, 0);
+        let squares = world::columns_around(6);
+        let cities = squares.iter().map(|square| middle + square * 16);
+        let cities: Vec<City> = cities.filter_map(|at| City::near(42, at)).collect();
+        eprintln!("{} cities in {} squares", cities.len(), squares.len());
+        assert!(cities.len() > squares.len() / 6);
+        let city = cities.iter().find(|city| city.ship_chest().is_some());
+        let city = city.unwrap();
+        let mut world = World::default();
+        let home = world::split(city.center).0;
+        for side in world::columns_around(3) {
+            let column = IVec2::new(home.x, home.z) + side;
+            world
+                .columns
+                .insert(column, Generator::new(42).column(column));
+        }
+        for chest in city.chests().into_iter().chain(city.ship_chest()) {
+            assert_eq!(world.block(chest).base(), Block::Chest, "{chest}");
+        }
+        // From inside the door to the chests, on foot and up the ladder.
+        let start = city.center + IVec3::Y;
+        let mut seen = std::collections::HashSet::from([start]);
+        let mut next = vec![start];
+        while let Some(place) = next.pop() {
+            for side in world::AROUND {
+                let there = place + side;
+                let is_ladder = |at: IVec3| world.block(at).base() == Block::Ladder;
+                let is_free = |at: IVec3| is_ladder(at) || !world.is_solid(at);
+                let holds = is_ladder(there)
+                    || is_ladder(there - IVec3::Y)
+                    || world.is_solid(there - IVec3::Y);
+                let is_far = (there - city.center).abs().max_element() > 60;
+                if !is_far
+                    && is_free(there)
+                    && is_free(there + IVec3::Y)
+                    && holds
+                    && seen.insert(there)
+                {
+                    next.push(there);
+                }
+            }
+        }
+        for chest in city.chests() {
+            let is_close = world::AROUND
+                .iter()
+                .any(|side| seen.contains(&(chest + side)));
+            assert!(is_close, "can't reach {chest}");
+        }
     }
 
     #[test]

@@ -56,6 +56,7 @@ impl Block {
         match self {
             Self::Shears => Some(238),
             Self::Bow => Some(384),
+            Self::Elytra => Some(432),
             Self::FlintAndSteel => Some(64),
             _ => {
                 let tool = self.tool().map(|(_, level)| TOOLS[level as usize - 1]);
@@ -70,6 +71,9 @@ impl Block {
         use Block::*;
         const TOOLS: [Block; 4] = [Planks, Cobblestone, IronIngot, Diamond];
         const ARMOR: [Block; 4] = [Leather, IronIngot, GoldIngot, Diamond];
+        if self == Elytra {
+            return Some(Leather);
+        }
         let tool = self.tool().map(|(_, level)| TOOLS[level as usize - 1]);
         tool.or(self.armor().map(|(material, _)| ARMOR[material]))
     }

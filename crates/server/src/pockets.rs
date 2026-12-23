@@ -200,9 +200,20 @@ impl Pockets {
     pub fn wear_armor_down(&mut self, uses: u16, luck: u32) -> bool {
         let mut has_broken = false;
         for piece in &mut self.slots[ARMOR_START..ARMOR_START + 4] {
-            has_broken |= wear_down(piece, uses, luck);
+            // Wings only wear out in the air.
+            has_broken |= piece.block != Block::Elytra && wear_down(piece, uses, luck);
         }
         has_broken
+    }
+
+    /// What they wear on their back.
+    pub fn wings(&self) -> Option<&Stack> {
+        Some(&self.slots[ARMOR_START + 1]).filter(|slot| slot.can_glide())
+    }
+
+    /// For a second in the air.
+    pub fn wear_wings_down(&mut self) {
+        self.slots[ARMOR_START + 1].wear += 1;
     }
 
     /// The sum of the levels of a power on the body.
@@ -468,6 +479,9 @@ fn wear_down(stack: &mut Stack, uses: u16, luck: u32) -> bool {
 }
 
 fn armor_slot(block: Block) -> Option<usize> {
+    if block == Block::Elytra {
+        return Some(ARMOR_START + 1);
+    }
     block.armor().map(|(_, place)| ARMOR_START + place)
 }
 

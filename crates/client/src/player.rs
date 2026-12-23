@@ -33,6 +33,11 @@ pub struct Player {
     pub can_sprint: bool,
     /// Of potions: how many times faster we walk.
     pub haste: f64,
+    /// Wears wings that work.
+    pub has_wings: bool,
+    pub gliding: bool,
+    /// Seconds left of the push of a rocket.
+    pub boost: f64,
     /// The highest place since we left the ground.
     top: f64,
     /// How far our bow is drawn, from 0 to 1. We walk slowly then.
@@ -53,6 +58,9 @@ impl Player {
             sprinting: false,
             can_sprint: true,
             haste: 1.0,
+            has_wings: false,
+            gliding: false,
+            boost: 0.0,
             top: position.y,
             drawn: 0.0,
             bob: 0.0,
@@ -88,9 +96,27 @@ impl Player {
             jump: held(KeyCode::Space),
             dive: held(KeyCode::ShiftLeft),
             fly: self.flying,
+            glide: self.gliding.then(|| self.camera.look().as_dvec3()),
+            boost: self.boost > 0.0,
         };
+        self.boost -= seconds;
         let (was_on_ground, before) = (self.body.on_ground, self.body.position.y);
+        let velocity = self.body.velocity;
         self.body.step(world, motion, seconds);
+        let mut crash = 0.0;
+        if self.gliding {
+            // Into a wall: what we lose of our speed hurts like a fall.
+            if self.body.blocked {
+                crash = (velocity.with_y(0.0).length() - self.body.velocity.with_y(0.0).length())
+                    .max(0.0)
+                    * 0.5;
+            }
+            // Going down slowly is not falling.
+            if velocity.y > -10.0 {
+                self.top = self.body.position.y;
+            }
+            self.gliding = self.can_glide();
+        }
         if was_on_ground && self.body.on_ground {
             self.climb += (self.body.position.y - before).max(0.0);
         }
@@ -107,7 +133,21 @@ impl Player {
         if self.body.on_ground || is_held || self.flying {
             self.top = self.body.position.y;
         }
-        if self.body.on_ground { fallen } else { 0.0 }
+        if self.body.on_ground {
+            fallen.max(crash)
+        } else {
+            crash
+        }
+    }
+
+    fn can_glide(&self) -> bool {
+        let is_held = self.body.in_water || self.body.in_lava || self.body.on_ladder;
+        self.has_wings && !self.body.on_ground && !is_held && !self.flying
+    }
+
+    /// Opens the wings, in the air.
+    pub fn open_wings(&mut self) {
+        self.gliding |= self.can_glide();
     }
 
     /// Moves the head with the steps. Returns how the hand moves, on the screen.
@@ -130,6 +170,7 @@ impl Player {
     pub fn teleport(&mut self, position: DVec3) {
         self.body.position = position;
         self.body.velocity = DVec3::ZERO;
+        self.gliding = false;
         self.top = position.y;
     }
 
@@ -146,6 +187,39 @@ mod tests {
     use glam::{IVec2, IVec3};
     use std::sync::Arc;
     use world::{Block, Chunk};
+
+    #[test]
+    fn wings_open_in_the_air_and_only_hurt_when_we_crash() {
+        let mut world = World::default();
+        let mut column: world::Column =
+            std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        for x in 0..6 {
+            world.columns.insert(IVec2::X * x, column.clone());
+        }
+        let fly = |world: &World, pitch: f32| {
+            let mut player = Player::new(DVec3::new(2.5, 60.0, 5.5));
+            player.open_wings();
+            assert!(!player.gliding, "without wings");
+            player.has_wings = true;
+            player.open_wings();
+            player.camera.yaw = std::f32::consts::FRAC_PI_2;
+            player.camera.pitch = pitch;
+            let keys = HashSet::new();
+            let mut worst = 0.0f64;
+            while player.gliding {
+                worst = worst.max(player.update(world, &keys, 1.0 / 60.0));
+            }
+            (worst, player.body.position)
+        };
+        let (fallen, end) = fly(&world, -0.35);
+        assert!(end.x > 25.0 && fallen < 3.0, "{fallen} {end}");
+        assert!(fly(&world, -1.5).0 > 10.0, "head first");
+        for i in 0..32 * 30 {
+            world.set_block(IVec3::new(30, 32 + i / 32, i % 32), Block::Stone);
+        }
+        assert!(fly(&world, -0.35).0 > 3.0, "into a wall");
+    }
 
     #[test]
     fn falls_are_measured_from_the_top_unless_something_stops_them() {

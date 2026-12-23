@@ -85,6 +85,7 @@ Part 6, a richer world:
 31. [x] Potions, brewing stands, melons and nether wart
 32. [x] Iron golems, and pumpkins
 33. [x] A password for servers
+34. [x] Cities of the End, elytra and firework rockets
 
 ## Rules
 

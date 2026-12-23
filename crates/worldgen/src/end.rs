@@ -13,7 +13,7 @@ use crate::{
 pub const ARRIVAL: IVec3 = IVec3::new(Realm::End.center() + 80, 61, 0);
 const RADIUS: f32 = 94.0;
 /// Nothing between the first island and this distance.
-const OUTER: f32 = 900.0;
+pub const OUTER: f32 = 900.0;
 /// Each dragon opens one more way to the outer islands, up to this.
 pub const GATEWAYS: u8 = 20;
 
