@@ -56,9 +56,40 @@ impl Game {
         self.boats.iter().find(is_there).map(Boat::trunk)
     }
 
-    // shortcut: carts go through each other, until someone wants trains.
+    /// Those that touch go on at the same speed, a bit apart: one can push a
+    /// whole train.
+    fn bump_carts(&mut self, seconds: f64) {
+        const LENGTH: f64 = 1.05;
+        const PUSH: f64 = 30.0;
+        let is_moving = |cart: &Boat| {
+            let chunk = world::split(cart.body.position.floor().as_ivec3()).0;
+            cart.is_cart && self.world.chunk(chunk).is_some()
+        };
+        let carts: Vec<usize> = (0..self.boats.len())
+            .filter(|index| is_moving(&self.boats[*index]))
+            .collect();
+        for (i, first) in carts.iter().enumerate() {
+            for second in &carts[i + 1..] {
+                // `second` is always further in the list.
+                let (before, after) = self.boats.split_at_mut(*second);
+                let (a, b) = (&mut before[*first].body, &mut after[0].body);
+                let line = b.position - a.position;
+                let distance = line.length();
+                if distance >= LENGTH {
+                    continue;
+                }
+                let out = line.normalize_or(DVec3::X);
+                let closing = (a.velocity - b.velocity).dot(out).max(0.0);
+                let push = out * (closing / 2.0 + (LENGTH - distance) * PUSH * seconds);
+                a.velocity -= push;
+                b.velocity += push;
+            }
+        }
+    }
+
     pub(super) fn move_carts(&mut self, seconds: f64) {
         const PUSH: f64 = 12.0;
+        self.bump_carts(seconds);
         for cart in self.boats.iter_mut().filter(|boat| boat.is_cart) {
             let position = cart.body.position;
             let chunk = world::split(position.floor().as_ivec3()).0;
@@ -210,6 +241,48 @@ mod tests {
         assert!(game.players[0].seat.is_none());
         assert!(game.break_boat(target));
         assert_eq!(game.items[0].stack.block, Block::Minecart);
+        drop(game);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_minecart_pushes_a_train() {
+        let folder =
+            std::env::temp_dir().join(format!("ft_minecraft_bumps_{}", std::process::id()));
+        let mut game = Game::new(Save::open(&folder, 1).unwrap());
+        let mut column: Column = std::array::from_fn(|_| Arc::new(Chunk::filled(Block::Air)));
+        column[0] = Arc::new(Chunk::filled(Block::Stone));
+        game.world.columns.insert(IVec2::ZERO, column);
+        for x in 0..32 {
+            game.set_block(IVec3::new(x, 32, 5), Block::RailEast);
+        }
+        // Two that wait, and one that comes fast. Another is in no loaded place.
+        for (id, x) in [(1, 10.0), (2, 11.1), (3, 4.0), (4, 900.0), (5, 900.0)] {
+            let position = DVec3::new(x, 32.1, 5.5);
+            game.boats.push(Boat::new(id, position, 0.0, true));
+        }
+        game.boats[2].body.velocity.x = 8.0;
+        let places = |game: &Game| [2, 0, 1].map(|i| game.boats[i].body.position.x);
+        for _ in 0..20 * 3 {
+            game.move_carts(0.05);
+            let [pusher, first, second] = places(&game);
+            assert!(pusher < first && first < second, "never through another");
+        }
+        let [pusher, first, second] = places(&game);
+        assert!(first > 11.0 && second > 12.5, "{first} {second}");
+        assert!(first - pusher > 0.8 && second - first > 0.8);
+        assert_eq!(game.boats[3].body.velocity, DVec3::ZERO);
+        // Head on, they stop.
+        game.boats.truncate(2);
+        for (index, x, speed) in [(0, 8.0, 6.0), (1, 14.0, -6.0)] {
+            let body = &mut game.boats[index].body;
+            (body.position.x, body.velocity) = (x, DVec3::X * speed);
+        }
+        for _ in 0..20 * 3 {
+            game.move_carts(0.05);
+        }
+        let [left, right] = [0, 1].map(|i| game.boats[i].body.position.x);
+        assert!(left < right && left > 8.0 && right < 14.0, "{left} {right}");
         drop(game);
         std::fs::remove_dir_all(folder).unwrap();
     }
